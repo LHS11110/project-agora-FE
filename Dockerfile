@@ -21,7 +21,7 @@ ARG VITE_WEBRTC_ICE_SERVERS=
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 ENV VITE_WS_BASE_URL=${VITE_WS_BASE_URL}
 ENV VITE_WEBRTC_ICE_SERVERS=${VITE_WEBRTC_ICE_SERVERS}
-RUN npm run build
+RUN NODE_OPTIONS="--max-old-space-size=3584" npm run build
 
 # Export only the built SPA; project-agora-Wall owns Nginx.
 FROM build AS production
