@@ -4308,6 +4308,7 @@ export default {
   "Agora AI 에이전트 이용약관에 동의합니다.": "I agree to the Agora AI Agent Terms.",
   "Agora AI 에이전트 이용약관에 동의한 뒤 사용해주세요.": "Accept the Agora AI Agent Terms before using the agent.",
   "요청은 Agora 서버의 로컬 모델에서 처리됩니다. 대화와 작업 결과에는 캔버스 권한이 적용됩니다.": "The local model runs on the Agora server. Canvas permissions apply to conversations and results.",
+  "에이전트 약관 상태를 확인하지 못했습니다.": "Could not check the agent terms status.",
   "캔버스에 연결해야 AI 에이전트를 사용할 수 있습니다.": "Connect to the canvas to use the AI agent.",
   "Agora AI 에이전트 이용약관에 동의함": "Agora AI Agent Terms accepted",
   "요청은 Agora 서버의 로컬 모델에서 처리됩니다. 모델 API 키나 외부 모델 호출 없이 실행됩니다. 대화와 작업 결과에는 Agora의 캔버스 권한이 적용됩니다.": "Requests run on a local model hosted on the Agora server. No model API key or external model call is required. Agora canvas permissions apply to conversations and results.",

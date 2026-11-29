@@ -465,11 +465,11 @@ export default function CanvasAgentPanel({ open, onClose, request, anchor, canva
           {consented && (
             <div className="canvas-agent-delete-controls">
               <label>
-                <input type="checkbox" checked={Boolean(editTarget)} disabled={working || !editableSelection} onChange={event => setEditApproval(event.target.checked ? editableSelection : null)} />
+                <input type="checkbox" name="agent-allow-selected-edit" checked={Boolean(editTarget)} disabled={working || !editableSelection} onChange={event => setEditApproval(event.target.checked ? editableSelection : null)} />
                 {ui('선택한 객체만 수정 허용')}
               </label>
               <label>
-                <input type="checkbox" checked={deleteEnabled} disabled={working} onChange={event => setDeleteEnabled(event.target.checked)} />
+                <input type="checkbox" name="agent-allow-selected-delete" checked={deleteEnabled} disabled={working} onChange={event => setDeleteEnabled(event.target.checked)} />
                 {ui('선택 객체 삭제 허용')}
               </label>
               {deleteEnabled && (

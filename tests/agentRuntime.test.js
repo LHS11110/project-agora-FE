@@ -20,7 +20,9 @@ test('agent request uses existing websocket and routes streamed output and final
   assert.equal(sent.type, 'runtime_execute');
   assert.equal(sent.action, 'agent');
   assert.equal(sent.consent_version, 'claude-prompt-v1');
-  for (const field of ['selected_ids', 'history', 'allow_delete', 'api_key']) {
+  // Selection-scoped edits send the selected object ids; nothing else from the panel state.
+  assert.deepEqual(sent.selected_ids, ['code-a']);
+  for (const field of ['history', 'allow_delete', 'api_key']) {
     assert.equal(Object.hasOwn(sent, field), false);
   }
   assert.equal(sent.operation, 'run');
