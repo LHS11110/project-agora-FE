@@ -6,6 +6,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState, startTransitio
 import { applyGridProjection, gridProjection } from './gridProjection.js';
 import { axisOrigin } from './axisTicks.js';
 import { clampCanvasScale, formatCanvasZoom } from './canvasSpace.js';
+import { needsLayerReraster } from './layerRasterScale.js';
 
 // Camera motion is a compositor update. React refreshes scene membership at
 // viewport coverage changes, without a fixed refresh interval.
@@ -13,7 +14,7 @@ export function useCanvasCamera(boardRef, sceneRef) {
   const current = useRef({ x: 0, y: 0, scale: 1 }), committed = useRef(current.current);
   const [revision, setRevision] = useState(0);
   const work = useRef({
-    frame: 0, idle: null, detailScale: 1, observer: null, size: null,
+    frame: 0, idle: null, detailScale: 1, observer: null, size: null, raster: { frame: 0, layers: new Set() },
     refs: { stage: null, grid: null, axes: null, coordX: null, coordY: null, coordOrigin: null, laser: null, laserMissing: false, minimapRect: null, minimapMissing: false, zoom: null },
     last: { x: NaN, y: NaN, scale: NaN, width: 0, height: 0, gx: 0, gy: 0, layers: 0, axisChildren: 0, stageChildCount: -1, gridSpec: '', gridTransform: '', gridBgPos: '', wasActive: false, zoomText: '', coordXTr: '', coordYTr: '', coordOriginShown: null, coordOriginTr: '' },
   });
@@ -27,6 +28,28 @@ export function useCanvasCamera(boardRef, sceneRef) {
     } else {
       startTransition(() => setRevision(value => value + 1));
     }
+  }, []);
+  // See layerRasterScale.js: dropping will-change for two frames makes Chrome
+  // re-rasterize the scaled DOM layers at the current camera scale.
+  const reraster = useCallback(scene => {
+    const raster = work.current.raster;
+    const targets = scene.querySelectorAll('.canvas-world-layer, .canvas-object.selected');
+    for (let i = 0; i < targets.length; i++) {
+      targets[i].style.willChange = 'auto';
+      raster.layers.add(targets[i]);
+    }
+    if (raster.frame) return;
+    raster.frame = requestAnimationFrame(() => {
+      raster.frame = requestAnimationFrame(() => {
+        raster.frame = 0;
+        const scale = current.current.scale;
+        for (const layer of raster.layers) {
+          layer.style.willChange = '';
+          if (layer.classList.contains('canvas-world-layer')) layer.__agoraRasterScale = scale;
+        }
+        raster.layers.clear();
+      });
+    });
   }, []);
   const apply = useCallback(() => {
     const stage = boardRef.current, scene = sceneRef.current, camera = current.current;
@@ -55,9 +78,15 @@ export function useCanvasCamera(boardRef, sceneRef) {
     const camMoved = last.x !== camera.x || last.y !== camera.y || last.scale !== camera.scale;
     const viewChanged = camMoved || last.width !== width || last.height !== height;
     const transform = `translate3d(${camera.x}px,${camera.y}px,0) scale(${camera.scale})`;
+    let stale = false;
     for (let i = 0; i < worldLayers.length; i++) {
-      if (worldLayers[i].style.transform !== transform) worldLayers[i].style.transform = transform;
+      const layer = worldLayers[i];
+      if (layer.style.transform !== transform) layer.style.transform = transform;
+      // A new layer is first rasterized at the scale it appears with.
+      if (layer.__agoraRasterScale === undefined) layer.__agoraRasterScale = camera.scale;
+      else if (!state.raster.layers.has(layer) && needsLayerReraster(layer.__agoraRasterScale, camera.scale, !stageActive)) stale = true;
     }
+    if (stale) reraster(scene);
     const grid = refs.grid?.parentElement === stage ? refs.grid : stage.querySelector('.canvas-grid-surface');
     const gridChanged = refs.grid !== grid || stageChanged;
     refs.grid = grid;
@@ -157,7 +186,7 @@ export function useCanvasCamera(boardRef, sceneRef) {
       stage.dispatchEvent(new CustomEvent('agora-camera', { detail: { camera: { x: camera.x, y: camera.y, scale: camera.scale }, viewport: { width, height }, settled: !stageActive } }));
     }
     last.x = camera.x; last.y = camera.y; last.scale = camera.scale; last.width = width; last.height = height; last.gx = gx; last.gy = gy; last.layers = worldLayers.length; last.axisChildren = axisChildren; last.stageChildCount = stageChildCount; last.wasActive = stageActive;
-  }, [boardRef, sceneRef]);
+  }, [boardRef, sceneRef, reraster]);
   const setCamera = useCallback(update => {
     const raw = typeof update === 'function' ? update(current.current) : update;
     if (!raw || ![raw.x, raw.y, raw.scale].every(Number.isFinite) || raw.scale <= 0) return;
@@ -195,6 +224,10 @@ export function useCanvasCamera(boardRef, sceneRef) {
   useLayoutEffect(() => {
     work.current.disposed = false;
     return () => {
+      const raster = work.current.raster;
+      cancelAnimationFrame(raster.frame); raster.frame = 0;
+      for (const layer of raster.layers) layer.style.willChange = '';
+      raster.layers.clear();
       work.current.disposed = true; work.current.frame = 0; work.current.idle?.cancel(); work.current.idle = null; work.current.observer?.disconnect(); work.current.observer = null; work.current.size = null;
       const target = boardRef.current;
       if (target && (target.classList.contains('camera-moving') || target.classList.contains('camera-zooming'))) {
