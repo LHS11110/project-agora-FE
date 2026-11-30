@@ -668,3 +668,7 @@ body .app-shell.is-canvas-shell .app-sidebar>.brand-lockup>.frelog-wordmark{disp
 .canvas-object-highlight.is-pulsing{animation:canvas-object-highlight-pulse 700ms ease-in-out 3}
 @keyframes canvas-object-highlight-pulse{50%{opacity:.3}}
 @media(prefers-reduced-motion:reduce){.canvas-object-highlight.is-pulsing{animation:none}}
+.alignment-guides-layer{position:absolute;inset:0;overflow:visible;pointer-events:none;z-index:5}
+.alignment-guides-layer .alignment-guide-line{stroke:#e5486f}
+.alignment-guides-layer .alignment-gap line{stroke:#e5486f}
+.alignment-guides-layer .alignment-gap text{fill:#e5486f;stroke:none;font-family:var(--fl-font,system-ui,sans-serif);font-weight:600;paint-order:stroke}

@@ -4365,4 +4365,8 @@ export default {
   "링크를 바꾸지 못했어요. 연결 상태와 편집 권한을 확인해주세요.": "Couldn’t change the link. Check your connection and edit permission.",
   "YouTube·동영상 주소를 넣으면 플레이어로, 그 밖의 주소는 웹 링크로 표시됩니다.": "YouTube and video addresses show a player; other addresses show a web link.",
   "연결이 복구되면 링크를 다시 편집해주세요.": "Edit the link again after reconnecting.",
+  // Placement assistant
+  "배치 어시스턴트": "Placement assistant",
+  "격자에 맞춰 배치 중에는 꺼집니다.": "Off while snapping to the grid.",
+  "드래그할 때 정렬선과 간격을 표시합니다. Alt를 누르면 잠시 끕니다.": "Shows alignment lines and spacing while dragging. Hold Alt to turn it off temporarily.",
 };

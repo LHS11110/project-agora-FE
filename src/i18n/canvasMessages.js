@@ -2695,6 +2695,10 @@ const messages = {
   '링크를 바꾸지 못했어요. 연결 상태와 편집 권한을 확인해주세요.': ['无法更改链接。请检查连接状态和编辑权限。', 'リンクを変更できませんでした。接続状態と編集権限を確認してください。', 'Impossible de modifier le lien. Vérifiez la connexion et vos droits de modification.'],
   'YouTube·동영상 주소를 넣으면 플레이어로, 그 밖의 주소는 웹 링크로 표시됩니다.': ['YouTube 和视频地址会显示为播放器，其他地址显示为网页链接。', 'YouTube・動画のアドレスはプレーヤーとして、その他のアドレスはウェブリンクとして表示されます。', 'Les adresses YouTube et vidéo affichent un lecteur ; les autres affichent un lien web.'],
   '연결이 복구되면 링크를 다시 편집해주세요.': ['重新连接后，请再次编辑链接。', '再接続後にリンクをもう一度編集してください。', 'Modifiez de nouveau le lien après la reconnexion.'],
+  // Placement assistant
+  '배치 어시스턴트': ['布局助手', '配置アシスタント', 'Assistant de placement'],
+  '격자에 맞춰 배치 중에는 꺼집니다.': ['对齐网格时会关闭。', 'グリッドに合わせて配置している間はオフになります。', 'Désactivé pendant l’alignement sur la grille.'],
+  '드래그할 때 정렬선과 간격을 표시합니다. Alt를 누르면 잠시 끕니다.': ['拖动时显示对齐线和间距。按住 Alt 可暂时关闭。', 'ドラッグ中に整列線と間隔を表示します。Alt を押している間はオフになります。', 'Affiche les lignes d’alignement et l’espacement pendant le glissement. Maintenez Alt pour le désactiver temporairement.'],
 };
 
 export default messages;

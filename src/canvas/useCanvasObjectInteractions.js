@@ -14,10 +14,12 @@ import { isCollaborativeItem } from './collaborativeSync.js';
 import { shapeArrowControlFromPointer } from '../components/shapeArrowGeometry.js';
 import { rotateGroup } from './groupGeometry.js';
 import { inheritConnectorObjectSize } from './connectors/objectMetrics.js';
+import { boxFromBounds, GUIDE_SNAP_PX, nearestCandidates, resolveAlignment, unionBoxes } from './alignmentGuides.js';
 
 export function useCanvasObjectInteractions(options) {
   const {
     activeTool, frameMemberIds=()=>[], canWriteItem = () => true, snapToGrid=false, gridSpacing=BASE_GRID_INTERVAL,
+    alignmentGuides = false, guideStore = null, getCameraScale = () => 1,
     addItem,
     boardRef,
     boardSize,
@@ -300,6 +302,39 @@ export function useCanvasObjectInteractions(options) {
       cancelScheduledMove();
     };
   }, []);
+  // Placement assistant: measured once per drag from the spatial index, then reused per move.
+  const prepareGuides = (drag) => {
+    if (drag.guides !== undefined) return drag.guides;
+    drag.guides = null;
+    const index = spatialIndexRef?.current;
+    if (!index?.entries) return null;
+    const ids = (drag.ids || [drag.id]).map(String);
+    const moving = unionBoxes(ids.map(id => { const entry = index.entries.get(id); return entry?.bounds ? boxFromBounds(entry.bounds, boardSize) : null; }));
+    if (!moving) return null;
+    const scale = Math.max(0.01, Number(getCameraScale()) || 1);
+    const rect = boardRef.current?.getBoundingClientRect?.();
+    const reachX = Math.max(rect?.width || 1200, 400) / scale, reachY = Math.max(rect?.height || 800, 400) / scale;
+    const region = { minX: (moving.minX - reachX) / boardSize.width, minY: (moving.minY - reachY) / boardSize.height, maxX: (moving.maxX + reachX) / boardSize.width, maxY: (moving.maxY + reachY) / boardSize.height };
+    const exclude = new Set([...ids, ...(drag.movingSet || [])].map(String));
+    const boxes = [];
+    for (const entry of index.query(region)) {
+      const item = itemsRef.current[String(entry.id)] || entry.item;
+      if (!entry.bounds || exclude.has(String(entry.id)) || !item || item.kind === 'connector') continue;
+      boxes.push(boxFromBounds(entry.bounds, boardSize));
+    }
+    drag.guides = { moving, candidates: nearestCandidates(moving, boxes), threshold: GUIDE_SNAP_PX / scale, scale };
+    return drag.guides;
+  };
+  const guidedTranslation = (drag, dx, dy, event) => {
+    if (!alignmentGuides || snapToGrid || event.altKey || !guideStore) { guideStore?.clear(); return { dx, dy }; }
+    const context = prepareGuides(drag);
+    if (!context) return { dx, dy };
+    const { width, height } = boardSize;
+    const moving = context.moving;
+    const result = resolveAlignment({ minX: moving.minX + dx * width, minY: moving.minY + dy * height, maxX: moving.maxX + dx * width, maxY: moving.maxY + dy * height }, context.candidates, context.threshold);
+    guideStore.set({ alignments: result.alignments, gaps: result.gaps, scale: context.scale });
+    return { dx: dx + result.dx / width, dy: dy + result.dy / height };
+  };
   const moveObject = (event) => {
     if (!dragRef.current || dragRef.current.pointerId !== event.pointerId) return;
     const movingIds = dragRef.current.ids || [dragRef.current.id];
@@ -327,7 +362,8 @@ export function useCanvasObjectInteractions(options) {
       const point = pointerPosition(event);
       const rawDx=point.x-startPoint.x,rawDy=point.y-startPoint.y;
       const first=initialItems[ids[0]],anchor=gridAnchorFor(first);
-      const {dx,dy}=anchor?snappedTranslation(anchor,rawDx,rawDy,moveGridSpacing,boardSize):{dx:rawDx,dy:rawDy};
+      const guided=snapToGrid?{dx:rawDx,dy:rawDy}:guidedTranslation(dragRef.current,rawDx,rawDy,event);
+      const {dx,dy}=anchor?snappedTranslation(anchor,guided.dx,guided.dy,moveGridSpacing,boardSize):guided;
       scheduleObjectMovePreview(dragRef.current, dx, dy);
       return;
     }
@@ -349,7 +385,8 @@ export function useCanvasObjectInteractions(options) {
     if(mode==='move'){
       const anchor=gridAnchorFor(initial);
       const raw={dx:point.x-startX,dy:point.y-startY};
-      const delta=anchor?snappedTranslation(anchor,raw.dx,raw.dy,moveGridSpacing,boardSize):raw;
+      const guided=snapToGrid?raw:guidedTranslation(dragRef.current,raw.dx,raw.dy,event);
+      const delta=anchor?snappedTranslation(anchor,guided.dx,guided.dy,moveGridSpacing,boardSize):guided;
       scheduleObjectMovePreview(dragRef.current, delta.dx, delta.dy);return;
     }
     let next = mode === 'resize'
@@ -375,6 +412,7 @@ export function useCanvasObjectInteractions(options) {
     }
     const drag = dragRef.current;
     dragRef.current = null;
+    guideStore?.clear();
     releaseObjectPointer(drag);
     if(['move','multi-move'].includes(drag.mode)){
       clearFastDragPreview(drag);

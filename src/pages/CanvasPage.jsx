@@ -188,6 +188,8 @@ import { DEFAULT_ARROW_END_HEAD, DEFAULT_ARROW_START_HEAD, normalizeArrowHead } 
 import { DEFAULT_SHAPE_ARROW_BEND, shapeArrowGeometry, resizeShapeArrowControls, shapeArrowBendPatch } from '../components/shapeArrowGeometry.js';
 import { normalizeTableCount, resizeTableData, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS } from '../components/tableModel.js';
 import { initialVideoFields } from '../canvas/media/mediaModel.js';
+import { createGuideStore } from '../canvas/alignmentGuides.js';
+import AlignmentGuidesOverlay from '../canvas/AlignmentGuidesOverlay.jsx';
 import { installSoundUnlock, playSoundCue } from '../canvas/audio/soundEffects.js';
 import { useAuth } from '../state/AuthContext.jsx';
 
@@ -385,6 +387,8 @@ function CanvasWorkspace() {
   const [dirtyItems, setDirtyItems] = useState(() => new Set());
   const [copiedStyle, setCopiedStyle] = useState(() => loadCopiedStyle());
   const [camera, applyCanvasCamera] = useCanvasCamera(boardRef, sceneRef);
+  const cameraScaleRef = useRef(camera.scale);
+  cameraScaleRef.current = camera.scale;
   const setCamera = useCallback(update => { if (!watchingRef.current) applyCanvasCamera(update); }, [applyCanvasCamera]);
   const boardSize = CANVAS_SPACE;
   const [zoomSensitivity, setZoomSensitivity] = useState(() => {
@@ -426,6 +430,9 @@ function CanvasWorkspace() {
   const [gridSpacing, setGridSpacing] = useState(() => ({ x: gridInterval(localStorage.getItem('agora_canvas_grid_spacing_x') ?? localStorage.getItem('agora_canvas_grid_spacing') ?? BASE_GRID_INTERVAL), y: gridInterval(localStorage.getItem('agora_canvas_grid_spacing_y') ?? localStorage.getItem('agora_canvas_grid_spacing') ?? BASE_GRID_INTERVAL) }));
   const [snapToGrid, setSnapToGrid] = useState(() => localStorage.getItem('agora_canvas_snap_grid') === 'true');
   const changeGridSpacing = (value, axis = 'x') => { const next = gridInterval(value); setGridSpacing(current => { const updated = { ...current, [axis]: next }; for (const key of ['x', 'y']) localStorage.setItem('agora_canvas_grid_spacing_' + key, String(updated[key])); localStorage.setItem('agora_canvas_grid_spacing', String(updated.x)); return updated; }); };
+  const [alignmentGuides, setAlignmentGuides] = useState(() => localStorage.getItem('agora_canvas_alignment_guides') !== 'false');
+  const toggleAlignmentGuides = () => setAlignmentGuides(current => { localStorage.setItem('agora_canvas_alignment_guides', String(!current)); return !current; });
+  const guideStore = useMemo(createGuideStore, []);
   const toggleSnapToGrid = () => setSnapToGrid(current => { localStorage.setItem('agora_canvas_snap_grid', String(!current)); return !current; });
   const [showXAxis, setShowXAxis] = useState(() => localStorage.getItem('agora_canvas_x_axis') !== 'false');
   const [showYAxis, setShowYAxis] = useState(() => localStorage.getItem('agora_canvas_y_axis') !== 'false');
@@ -2006,6 +2013,7 @@ function CanvasWorkspace() {
       startGroupRotation,
     } = useCanvasObjectInteractions({
       frameMemberIds: id => frameStore.getSnapshot().find(frame => frame.id === id)?.objectIds || [], canWriteItem, snapToGrid, gridSpacing,
+      alignmentGuides, guideStore, getCameraScale: () => cameraScaleRef.current,
       moveItems, flushMoves, beginObjectMove, previewObjectMove, finishObjectMove,
       activeTool,
       spatialIndexRef,
@@ -2708,6 +2716,7 @@ function CanvasWorkspace() {
       updateShapeFill: (...args) => updateShapeFill(...args),
       changeGridSpacing: (...args) => changeGridSpacing(...args),
       toggleSnapToGrid: (...args) => toggleSnapToGrid(...args),
+      toggleAlignmentGuides: (...args) => toggleAlignmentGuides(...args),
       toggleXAxis: (...args) => toggleXAxis(...args),
       toggleYAxis: (...args) => toggleYAxis(...args),
       changePenBrush: (...args) => changePenBrush(...args),
@@ -2810,6 +2819,7 @@ function CanvasWorkspace() {
                   <div className="canvas-world-layer" style={worldLayerStyle}><PresentationContext.Provider value={portfolioViewing}><VisibilityContext.Provider value={visibilityContextValue}><Suspense fallback={null}><CanvasLayerObjects pendingEntrance={pendingEntrance} objects={layer.domObjects} allItems={items} domSelection={domSelection} editingId={editingId} connectionStartId={connectionStartId} world={boardSize} scale={representationScale} token={token} runtimeStore={runtimeStore} multiAgentStore={multiAgentStore} selected={selectedObjectIdSet} singleSelection={hasSingleSelection} activeTool={activeTool} dirtyItems={dirtyItems} editorsByItem={editorsByItem} actions={objectActions} access={capabilities} canWriteItem={uiActions.canWriteItem} canExecuteItem={canExecuteItem} /></Suspense></VisibilityContext.Provider></PresentationContext.Provider></div>
                 </div>)}
                 <div className="canvas-world-layer" style={worldLayerOverlayStyle}>
+                  <AlignmentGuidesOverlay store={guideStore} width={boardSize.width} height={boardSize.height} />
                   {activeTool === 'connect' && connectionStartId != null && items[connectionStartId] && <ConnectorCreationPreview boardRef={boardRef} itemsRef={itemsRef} startId={connectionStartId} boardSize={boardSize} pointerPosition={pointerPosition} spatialIndex={spatialIndex} vectorHitOrder={vectorHitOrder} cameraScale={camera.scale} representationScale={representationScale} />}
                   {selectedItem && (!isObjectInvisibleAtTime(selectedItem, revealNow) || previewHiddenEffective) && canWriteItem(selectedItem) && !isObjectLocked(selectedItem) && !['connector', 'frame'].includes(selectedItem.kind) && activeTool === 'select' && !editingId && <RotationHandles sceneRef={sceneRef} id={String(primarySelectedItemId)} item={selectedItem} viewSize={boardSize} onPointerDown={startObjectRotation} onPointerMove={moveObject} onPointerUp={stopObjectDrag} />}
                   {selectionIsSingleGroup && selectedObjectIds.every(id => canWriteItem(items[id]) && !isObjectLocked(items[id]) && (!isObjectInvisibleAtTime(items[id], revealNow) || previewHiddenEffective)) && selectedObjectIds.length > 1 && activeTool === 'select' && !editingId && <GroupRotationHandles sceneRef={sceneRef} ids={selectedObjectIds} items={items} viewSize={boardSize} onPointerDown={startGroupRotation} onPointerMove={moveObject} onPointerUp={stopObjectDrag} />}
@@ -2922,7 +2932,7 @@ function CanvasWorkspace() {
             connectorVisualStyle, setConnectorVisualStyle: uiActions.setConnectorVisualStyle,
             setShapeFillColor: uiActions.setShapeFillColor,
             updateShapeFill: uiActions.updateShapeFill,
-            showGrid, gridSpacing, changeGridSpacing: uiActions.changeGridSpacing, snapToGrid, toggleSnapToGrid: uiActions.toggleSnapToGrid, showXAxis, showYAxis, toggleXAxis: uiActions.toggleXAxis, toggleYAxis: uiActions.toggleYAxis,
+            showGrid, gridSpacing, changeGridSpacing: uiActions.changeGridSpacing, snapToGrid, toggleSnapToGrid: uiActions.toggleSnapToGrid, alignmentGuides, toggleAlignmentGuides: uiActions.toggleAlignmentGuides, showXAxis, showYAxis, toggleXAxis: uiActions.toggleXAxis, toggleYAxis: uiActions.toggleYAxis,
             strokeWidth,
             penBrush, penOpacity, changePenBrush: uiActions.changePenBrush, changePenOpacity: uiActions.changePenOpacity,
             tableConfig,
