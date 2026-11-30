@@ -2671,6 +2671,22 @@ const messages = {
   "현재 OpenRouter 공식 HTTPS 엔드포인트와 운영자가 승인한 Claude 모델만 이용할 수 있습니다. 요청당 최대 10단계, 단계당 출력 8,192토큰, 계정당 UTC 하루 최대 80단계를 적용합니다.": ["目前仅可使用 OpenRouter 官方 HTTPS 端点和运营方批准的 Claude 模型。每个请求最多 10 步，每步最多输出 8,192 个令牌，每个账户每个 UTC 日最多 80 步。", "現在は OpenRouter の公式 HTTPS エンドポイントと運営者が承認した Claude モデルのみ利用できます。1 リクエストあたり最大 10 ステップ、1 ステップあたり出力 8,192 トークン、アカウントごとに UTC 1 日最大 80 ステップの制限があります。", "Seuls le point de terminaison HTTPS officiel d’OpenRouter et les modèles Claude approuvés par l’opérateur sont disponibles. Limites : 10 étapes par requête, 8 192 jetons de sortie par étape et 80 étapes par compte et par jour UTC."],
   "AI 에이전트 생성 응답": ["AI 代理生成的回复", "AI エージェントの応答", "Réponse de l’agent IA"],
   "OpenRouter 중계와 Anthropic 모델 처리에 각 공급자의 데이터 정책이 적용됩니다. 설정에 입력한 키는 OpenRouter 인증에만 사용합니다. 본인 명의의 개발자 API 키를 사용하세요.": ["OpenRouter 的中转和 Anthropic 的模型处理分别适用各自的数据政策。设置中输入的密钥仅用于 OpenRouter 认证。请使用以您本人名义申请的开发者 API 密钥。", "OpenRouter による中継と Anthropic によるモデル処理には、それぞれの提供者のデータポリシーが適用されます。設定で入力したキーは OpenRouter の認証にのみ使用します。ご本人名義の開発者 API キーを使用してください。", "Les politiques de données d’OpenRouter (relais) et d’Anthropic (traitement par le modèle) s’appliquent. La clé saisie dans les paramètres sert uniquement à l’authentification auprès d’OpenRouter. Utilisez une clé API de développeur à votre nom."],
+  // Canvas explore favorites and recents
+  '방금 전': ['刚刚', 'たった今', 'À l’instant'],
+  '전체': ['全部', 'すべて', 'Tous'],
+  '즐겨찾기': ['收藏', 'お気に入り', 'Favoris'],
+  '최근 이용': ['最近使用', '最近使用', 'Récents'],
+  '최근 이용한 캔버스': ['最近打开的画布', '最近開いたキャンバス', 'Canevas ouverts récemment'],
+  '{v0} 즐겨찾기 해제': ['将 {v0} 移出收藏', '{v0} をお気に入りから外す', 'Retirer {v0} des favoris'],
+  '{v0} 즐겨찾기에 추가': ['将 {v0} 加入收藏', '{v0} をお気に入りに追加', 'Ajouter {v0} aux favoris'],
+  '모두 보기': ['查看全部', 'すべて表示', 'Tout afficher'],
+  '기록 지우기': ['清除记录', '履歴を消去', 'Effacer l’historique'],
+  '캔버스 보기': ['画布视图', 'キャンバスの表示', 'Affichage des canevas'],
+  '즐겨찾기한 캔버스가 없어요.': ['还没有收藏的画布。', 'お気に入りのキャンバスはまだありません。', 'Aucun canevas favori pour l’instant.'],
+  '카드의 별 아이콘을 눌러 자주 쓰는 캔버스를 모아두세요.': ['点击卡片上的星标，把常用画布收集到这里。', 'カードの星アイコンを押して、よく使うキャンバスをここに集めましょう。', 'Touchez l’étoile d’une carte pour regrouper ici vos canevas fréquents.'],
+  '최근 이용한 캔버스가 없어요.': ['没有最近打开的画布。', '最近開いたキャンバスはありません。', 'Aucun canevas ouvert récemment.'],
+  '캔버스를 열면 이곳에 순서대로 모여요.': ['打开的画布会按顺序显示在这里。', '開いたキャンバスがここに順番に表示されます。', 'Les canevas que vous ouvrez apparaîtront ici dans l’ordre.'],
+  '전체 캔버스 보기': ['查看全部画布', 'すべてのキャンバスを表示', 'Voir tous les canevas'],
 };
 
 export default messages;

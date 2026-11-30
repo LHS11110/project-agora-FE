@@ -1,7 +1,8 @@
 import GlobalYoutubePlayer from './media/GlobalYoutubePlayer.jsx';
 import { ui } from './i18n/locale.js';
 import { useUiLocale } from './i18n/useUiLocale.js';
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
+import { recordCanvasVisit } from './state/canvasShortcuts.js';
 import { Navigate, Route, Routes, useLocation, useParams } from './routing.jsx';
 import { useAuth } from './state/AuthContext.jsx';
 import AppShell from './components/AppShell.jsx';
@@ -30,6 +31,9 @@ function Protected({ children }) {
 function CanvasRoute() {
 
   const { canvasId } = useParams();
+  const { user } = useAuth();
+  const userId = user?.user_id;
+  useEffect(() => { if (userId != null) recordCanvasVisit(userId, canvasId); }, [userId, canvasId]);
   return <CanvasPage key={canvasId} />;
 }
 
