@@ -4,6 +4,7 @@ import {canvasCodecUrl,installSocketCodec} from './sync/socketCodec.js';
 import { registerGroupLayout } from './permissions/groupBits.js';
 import { deriveUserCapabilitiesFromSettings } from './permissions/creationGroups.js';
 import { RtcMembershipRecovery } from './RtcMembershipRecovery.js';
+import { createSocketAuthRefresh } from './socketAuthRefresh.js';
 import { useEffect, useRef } from 'react';
 import { retryableConnectionError } from './connectionRetry.js';
 import CanvasBrokerPeers from '../components/CanvasBrokerPeers.js';
@@ -125,6 +126,7 @@ export function useCanvasConnection(options) {
     let rtcReconnectTimer = null;
     let lastCanvasMessageAt = Date.now();
     let keepaliveTimer = null;
+    let authRefresh = null;
     let lastCanvasActivityAt = Date.now();
     let rtcJoined = false;
     let pendingKeepalivePongs = 0;
@@ -346,6 +348,31 @@ export function useCanvasConnection(options) {
         wsRef.current = socket;
         lastCanvasActivityAt = lastCanvasMessageAt = Date.now();
         let lastRtcMessageAt = Date.now();
+        const authSocket = socket;
+        authRefresh?.stop();
+        const renewal = authRefresh = createSocketAuthRefresh({
+          isCurrent: () => !cancelled && wsRef.current === authSocket && authSocket.readyState === WebSocket.OPEN,
+          fetchToken: async () => {
+            const grant = canvasSettings.password_protected ? readCanvasPasswordGrant(passwordGrantKey) : null;
+            if (canvasSettings.password_protected && !grant) return null;
+            const next = await api(`/api/canvases/${canvasId}/access`, {
+              method: 'POST', token, signal: connectAbort.signal, ...(grant ? { body: { canvas_password_token: grant } } : {}),
+            });
+            // A token for another server cannot extend these sockets.
+            if (!next?.canvas_access_token || String(next.ws_port) !== String(access.ws_port)) return null;
+            // RTC sockets reopened later must also use the fresh token.
+            access = { ...access, canvas_access_token: next.canvas_access_token };
+            return next.canvas_access_token;
+          },
+          sendAll: message => {
+            const text = JSON.stringify(message);
+            for (const target of [authSocket, rtcSocket]) {
+              if (target?.readyState !== WebSocket.OPEN) continue;
+              try { target.send(text); } catch { /* Closed mid-send; the expiry reconnect covers it. */ }
+            }
+          },
+        });
+        renewal.start();
         let rtcReconnectAttempts = 0;
         const canReconnectRtc = () => !cancelled && !autoReconnectRef.current
           && wsRef.current === socket && socket.readyState === WebSocket.OPEN && Boolean(canvasConnectionId);
@@ -404,6 +431,7 @@ export function useCanvasConnection(options) {
           lastRtcMessageAt = Date.now();
           let data;
           try { data = typeof event.data==='string'?JSON.parse(event.data):event.data; } catch { return; }
+          if (data.type === 'auth_refreshed' || data.type === 'auth_refresh_rejected') return;
           voiceCallRef?.current?.handle(data);
           if(data.type==='agent_sessions_changed'){window.dispatchEvent(new CustomEvent('agora:agent-sessions-changed',{detail:{canvasId:String(canvasId),revision:data.session_revision}}));return;}
           if (receiveServerEvent(data)) return;
@@ -498,6 +526,7 @@ export function useCanvasConnection(options) {
           lastCanvasActivityAt = lastCanvasMessageAt = Date.now();
           let data;
           try { data = typeof event.data==='string'?JSON.parse(event.data):event.data; } catch { return; }
+          if (renewal.handle(data)) return;
           if(settleRuntimeSocketResponse(runtimeSocketRequestsRef.current,data))return;
           if(data.type?.startsWith('canvas_watch_')||(data.type==='error'&&data.code?.startsWith('WATCH_'))){window.dispatchEvent(new CustomEvent('agora:canvas-watch',{detail:{canvasId:String(canvasId),data}}));return;}
           if(data.type==='agent_sessions_changed'){window.dispatchEvent(new CustomEvent('agora:agent-sessions-changed',{detail:{canvasId:String(canvasId),revision:data.session_revision}}));return;}
@@ -815,6 +844,8 @@ export function useCanvasConnection(options) {
       const preservePeerMesh = autoReconnectRef.current && canvasSnapshotLoadedRef.current && reconnectTimer === null;
       rtcMembershipRecovery.dispose();
       if (keepaliveTimer !== null) { window.clearInterval(keepaliveTimer); keepaliveTimer = null; }
+      authRefresh?.stop();
+      authRefresh = null;
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
       if (rtcReconnectTimer !== null) window.clearTimeout(rtcReconnectTimer);
       rtcReady = false;
