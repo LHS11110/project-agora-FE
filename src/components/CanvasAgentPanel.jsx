@@ -19,7 +19,7 @@ function ConsentCard({ terms, onAccept, disabled }) {
   const [accepted, setAccepted] = useState(false);
   return <section className="canvas-agent-consent" aria-label={ui('AI 에이전트 이용약관')}>
     <strong>{ui('AI 에이전트 이용약관')}</strong>
-    <p>{ui('요청은 Agora 서버의 로컬 모델에서 처리됩니다. 대화와 작업 결과에는 캔버스 권한이 적용됩니다.')}</p>
+    <p>{ui('요청과 작업에 필요한 캔버스 내용은 AI 에이전트가 처리합니다. 대화와 작업 결과에는 캔버스 권한이 적용됩니다.')}</p>
     <details>
       <summary>{ui('Agora AI 에이전트 이용약관')} ({terms.version})</summary>
       {terms.body.split('\n').map((paragraph, index) => <p key={index}>{paragraph}</p>)}
@@ -481,7 +481,7 @@ export default function CanvasAgentPanel({ open, onClose, request, anchor, canva
           )}
           <footer>
             <span>
-              {`${provider.label} · ${status?.model || provider.defaultModel} · ${ui('Enter 보내기 · Shift+Enter 줄바꿈')}`}
+              {`${ui(provider.label)} · ${ui('Enter 보내기 · Shift+Enter 줄바꿈')}`}
             </span>
               <button type="submit" disabled={blocked}>
               {busy ? ui('작업 중…') : ui('보내기')}

@@ -7,7 +7,8 @@ export const AGENT_DEFAULTS = {
 };
 
 export const LOCAL_AGENT_PROVIDER = {
-  id: 'local', label: '로컬 Gemma', defaultModel: 'gemma4:12b', models: ['gemma4:12b'],
+  // The canvas names only the AI agent; the server decides which model backs it.
+  id: 'local', label: 'AI 에이전트', defaultModel: 'gemma4:12b', models: ['gemma4:12b'],
 };
 export const DEFAULT_AGENT_PROVIDER = LOCAL_AGENT_PROVIDER.id;
 export function agentProvider() { return LOCAL_AGENT_PROVIDER; }

@@ -46,7 +46,7 @@ export function reviewAgentPrompt(message, signal) {
     const dialog = document.createElement('dialog');
     const title = document.createElement('h2');
     title.id = 'canvas-agent-review-title';
-    title.textContent = ui('로컬 모델에 보낼 내용 확인');
+    title.textContent = ui('AI 에이전트에 보낼 내용 확인');
     dialog.setAttribute('aria-labelledby', title.id);
     const notice = document.createElement('p');
     notice.textContent = ui('전송할 권한이 있는 내용만 보내세요. 개인정보나 기밀정보가 포함된 경우 취소하세요.');

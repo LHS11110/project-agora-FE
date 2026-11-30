@@ -74,7 +74,7 @@ export default function CanvasAgentNode({
             : ui('준비');
 
   const provider = agentProvider(config.provider);
-  const engineLabel = config.engine === 'mock' ? ui('모형 에이전트') : `${provider.label}${config.model || provider.defaultModel ? ` · ${config.model || provider.defaultModel}` : ''}`;
+  const engineLabel = config.engine === 'mock' ? ui('모형 에이전트') : ui(provider.label);
 
   const inputItems = [...connections.inputNodes, ...connections.routerNodes, ...connections.promptInputs, ...connections.dataInputs, ...connections.upstreamAgents, ...connections.feedbackAgents];
   const outputItems = [...connections.outgoingRouters, ...connections.downstreamAgents, ...connections.feedbackTargets, ...connections.outputSinks];

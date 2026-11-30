@@ -2625,6 +2625,7 @@ const messages = {
   "AI 에이전트 이용약관": ["AI 智能体使用条款","AIエージェント利用規約","Conditions d’utilisation de l’agent IA"],
   "Agora AI 에이전트 이용약관에 동의합니다.": ["我同意 Agora AI 智能体使用条款。","Agora AIエージェント利用規約に同意します。","J’accepte les conditions d’utilisation de l’agent IA Agora."],
   "요청은 Agora 서버의 로컬 모델에서 처리됩니다. 대화와 작업 결과에는 캔버스 권한이 적용됩니다.": ["请求由 Agora 服务器上的本地模型处理。对话和结果适用画布权限。","リクエストは Agora サーバーのローカルモデルで処理されます。会話と結果にはキャンバスの権限が適用されます。","Les requêtes sont traitées par le modèle local du serveur Agora. Les autorisations du canevas s’appliquent aux conversations et aux résultats."],
+  "요청과 작업에 필요한 캔버스 내용은 AI 에이전트가 처리합니다. 대화와 작업 결과에는 캔버스 권한이 적용됩니다.": ["请求及所需的画布内容由 AI 代理处理。对话和结果适用画布权限。","リクエストと作業に必要なキャンバスの内容は AI エージェントが処理します。会話と結果にはキャンバスの権限が適用されます。","L’agent IA traite la requête et le contenu du canevas nécessaire. Les autorisations du canevas s’appliquent aux conversations et aux résultats."],
   "요청은 Agora 서버에서 처리되고, 결과에는 캔버스 권한이 적용됩니다.": ["请求在 Agora 服务器上处理，结果适用画布权限。","リクエストは Agora サーバーで処理され、結果にはキャンバスの権限が適用されます。","Les requêtes sont traitées sur le serveur Agora et les résultats suivent les autorisations du canevas."],
   "다시 시도": ["重试","再試行","Réessayer"],
   "에이전트 약관 상태를 확인하지 못했습니다.": ["无法确认智能体条款状态。","エージェント規約の状態を確認できませんでした。","Impossible de vérifier l’état des conditions de l’agent."],
