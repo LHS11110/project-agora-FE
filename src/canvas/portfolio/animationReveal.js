@@ -1,6 +1,6 @@
 import ItemSubset from '../ItemSubset.js';
 import { createContext, useContext } from 'react';
-import { animationFrames, defaultAnimation, hasAnimation } from './portfolioModel.js';
+import { animationFrames, defaultAnimation, hasAnimation, playbackStart } from './portfolioModel.js';
 import { readObjectVisibility } from '../styling/objectStyleModel.js';
 
 export const VisibilityContext = createContext({ previewHidden: false });
@@ -11,7 +11,7 @@ export function useVisibilityPreview() {
 
 /**
  * Evaluate the current visibility and reveal-after-animation phase of a canvas item.
- * Deterministic across author and viewer clients using committed `animationPlayback.startedAt`.
+ * Timed from when this client started the playback (see `playbackStart`).
  */
 export function getObjectRevealPhase(item, now = Date.now()) {
   const { hidden, revealAfterAnimation } = readObjectVisibility(item);
@@ -44,7 +44,7 @@ export function getObjectRevealPhase(item, now = Date.now()) {
   const config = playback?.config || item?.animation || defaultAnimation();
   const delay = Math.max(0, Number(config?.delay) || 0);
   const duration = Math.max(100, Number(config?.duration) || 1000);
-  const startedAt = Number(playback?.startedAt) || 0;
+  const startedAt = playback?.action === 'play' ? playbackStart(playback, now) : 0;
 
   if (!playback || playback.action !== 'play' || startedAt <= 0) {
     return {

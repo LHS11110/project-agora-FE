@@ -43,9 +43,9 @@ try{
  await admin.page.waitForFunction(()=>document.querySelector('[data-item-id=board]')?.classList.contains('presentation-entrance-pending'));
  assert.equal(await admin.page.locator('[data-item-id=final]').count(),0);assert.equal(await admin.page.locator('[data-item-id=f1]').count(),0,'frame border is excluded from presentation');
  const clip=await admin.page.locator('.canvas-scene').evaluate(el=>getComputedStyle(el).clipPath);assert.notEqual(clip,'none');
- // First Space starts both priority-zero objects after the committed broadcast.
- await pressSpace(admin);await new Promise(r=>setTimeout(r,60));assert.equal((await count(admin,'board')).length,0);assert.equal(await admin.page.locator('[data-item-id=board]').evaluate(el=>el.classList.contains('presentation-entrance-pending')),true);
- await wait(()=>latest['portfolio-settings'].portfolioCursor.step===1);await admin.page.waitForFunction(()=>document.querySelector('[data-item-id=board]').getAnimations().some(a=>a.id.startsWith('portfolio:')));await viewer.page.waitForFunction(()=>document.querySelector('[data-item-id=peer]').getAnimations().some(a=>a.id.startsWith('portfolio:')));
+ // First Space starts both priority-zero objects: at once for the presenter, on the committed broadcast for viewers.
+ await pressSpace(admin);await new Promise(r=>setTimeout(r,60));assert.ok((await count(admin,'board')).length>0,'presenter animation starts without waiting for the server');assert.equal(await admin.page.locator('[data-item-id=board]').evaluate(el=>el.classList.contains('presentation-entrance-pending')),false);
+ await wait(()=>latest['portfolio-settings'].portfolioCursor.step===1);await viewer.page.waitForFunction(()=>document.querySelector('[data-item-id=peer]').getAnimations().some(a=>a.id.startsWith('portfolio:')));
  assert.equal(latest.board.animationPlayback.runId,latest.peer.animationPlayback.runId);assert.equal(latest.note.animationPlayback,undefined);assert.ok(await viewer.page.locator('[data-item-id=note]').evaluate(el=>el.classList.contains('presentation-entrance-pending')));
  // Repeated presses while a group is running cannot skip the next priority.
  await pressSpace(admin);assert.equal(latest['portfolio-settings'].portfolioCursor.step,1);await new Promise(r=>setTimeout(r,650));

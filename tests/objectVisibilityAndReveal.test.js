@@ -99,12 +99,13 @@ test('reveal-after-animation timeline deterministically transitions hidden -> de
   assert.equal(shouldOmitFromScene(item, { previewHidden: true, now: 10000 }), false);
   assert.equal(shouldUseVisibilityDom(item, { previewHidden: true, now: 10000 }), true);
 
-  // Playback queued optimistically (startedAt === 0)
+  // The author's optimistic playback (startedAt === 0) starts as soon as this client sees it.
   const optimistic = { ...item, animationPlayback: { runId: 'r1', action: 'play', startedAt: 0, config: base.animation } };
-  assert.equal(getObjectRevealPhase(optimistic, 10000).phase, 'hidden');
+  assert.equal(getObjectRevealPhase(optimistic, 10000).phase, 'delayed');
 
-  // Committed playback: startedAt = 10000, delay = 500 (revealAt = 10500), duration = 700 (completeAt = 11200)
-  const playing = { ...item, animationPlayback: { runId: 'r1', action: 'play', startedAt: 10000, config: base.animation } };
+  // The commit's server timestamp does not move that start: delay = 500 (revealAt = 10500),
+  // duration = 700 (completeAt = 11200), counted from 10000.
+  const playing = { ...item, animationPlayback: { runId: 'r1', action: 'play', startedAt: 10300, config: base.animation } };
 
   // During delay
   assert.equal(getObjectRevealPhase(playing, 10200).phase, 'delayed');

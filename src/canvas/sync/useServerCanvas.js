@@ -59,10 +59,10 @@ export function useServerCanvas({ accessRef, itemsRef, wsRef, collaborativeDocsR
       assertAccessOperations(previous, operations, accessRef?.current);
       assertObjectOperations(previous, operations);
       for (const operation of operations) if (operation.doc && !isLockOnlyOperation(operation)) {
-        const doc = loadEncodedDocument(operation.doc);
         const base = previous[operation.id]?.automerge_snapshot || operation.base || operation.doc;
         operation.patch.automerge_snapshot = base;
-        operation.patch.automerge_changes = Automerge.getChanges(loadEncodedDocument(base), doc).map(change => ({ field: collaborativeField(next[operation.id]), change: encodeBase64(change) }));
+        // An unchanged document has no changes since its snapshot; skip decoding it twice.
+        operation.patch.automerge_changes = operation.doc === base ? [] : Automerge.getChanges(loadEncodedDocument(base), loadEncodedDocument(operation.doc)).map(change => ({ field: collaborativeField(next[operation.id]), change: encodeBase64(change) }));
       }
       if (!operations.length || session.submit(operations)) { working.current = next; itemsRef.current = next; if (operations.length) { session.redraw(); if(!undoing.current && options.history !== false){ history.current.record(previous,working.current,operations.flatMap(operationIds));setUndoCount(history.current.entries.length); } } }
       else { itemsRef.current = previous; return false; }

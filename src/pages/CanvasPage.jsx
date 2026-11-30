@@ -525,7 +525,7 @@ function CanvasWorkspace() {
     return trackUpload(name);
   };
   const { beginObjectMove, previewObjectMove, finishObjectMove, undo, undoCount, items, setItems, patchItems, moveItems, flushMoves, committedItemsRef, status: hostStatus, sessionRef: hostSessionRef, receiveServerItems, receiveServerEvent } = useServerCanvas({
-    accessRef, itemsRef, peerMeshRef, wsRef, rtcWsRef, collaborativeDocsRef, collaborativeBaseDocsRef, setToast, setDirtyItems, reconnectRequestRef, onItemsPublished: (draft, ids) => { webAssetStore.update(draft, ids); projectStore.update(draft, ids); frameStore.update(draft, ids); }, onCommittedItems: (committed, ids) => animationStore.update(committed, ids),
+    accessRef, itemsRef, peerMeshRef, wsRef, rtcWsRef, collaborativeDocsRef, collaborativeBaseDocsRef, setToast, setDirtyItems, reconnectRequestRef, onItemsPublished: (draft, ids) => { webAssetStore.update(draft, ids); projectStore.update(draft, ids); frameStore.update(draft, ids); animationStore.update(draft, ids); },
   });
   projectStore.actions = {
     admin: () => accessRef.current?.is_admin === true,
@@ -677,7 +677,7 @@ function CanvasWorkspace() {
     } catch (error) { setToast(ui(error.message)); }
   };
   const cursor = committedItemsRef.current[PORTFOLIO_ID]?.portfolioCursor;
-  useEffect(() => { if (!cursor?.startedAt) return; if (presentationPendingRef.current === cursor.runId) { presentationPendingRef.current = null; setPresentationSending(false); } if (!portfolioViewing || seenCursor.current === cursor.runId) return; const index = framePages.findIndex(page => page.frameId === cursor.frameId); if (index < 0) return; seenCursor.current = cursor.runId; showPortfolioPage(index, false); const groups = animationGroups(framePages[index], itemsRef.current), group = groups[cursor.step - 1]; presentationBusy.current = group && !group.ids.every(id => itemsRef.current[id]?.animationPlayback?.action === 'stop') ? cursor.startedAt + Math.max(...group.ids.map(id => { const a = itemsRef.current[id]?.animation; return (a?.duration || 0) + (a?.delay || 0); })) : 0; }, [cursor, portfolioViewing, framePages]);
+  useEffect(() => { if (!cursor?.startedAt) return; if (presentationPendingRef.current === cursor.runId) { presentationPendingRef.current = null; setPresentationSending(false); } if (!portfolioViewing || seenCursor.current === cursor.runId) return; const index = framePages.findIndex(page => page.frameId === cursor.frameId); if (index < 0) return; seenCursor.current = cursor.runId; showPortfolioPage(index, false); const groups = animationGroups(framePages[index], itemsRef.current), group = groups[cursor.step - 1]; presentationBusy.current = group && !group.ids.every(id => itemsRef.current[id]?.animationPlayback?.action === 'stop') ? Date.now() + Math.max(...group.ids.map(id => { const a = itemsRef.current[id]?.animation; return (a?.duration || 0) + (a?.delay || 0); })) : 0; }, [cursor, portfolioViewing, framePages]);
   const portfolioActionsRef = useRef(null);
   portfolioActionsRef.current = {
     canManage: () => itemsRef.current[PORTFOLIO_ID] ? portfolioWritable(itemsRef.current[PORTFOLIO_ID]) : Boolean(hostSessionRef.current?.editable && canUseCanvas(accessRef.current, 'write')),
@@ -1601,7 +1601,9 @@ function CanvasWorkspace() {
       : visibleEntries;
   }, [visibleEntries, previewHiddenEffective, revealNow, hiddenCandidates]);
   const portfolioEntries = useMemo(() => { if (!portfolioViewing) return stageEntries; const ids = new Set(presentationPage?.objectIds || []); return stageEntries.filter(entry => ids.has(entry.id)); }, [stageEntries, portfolioViewing, presentationPage]);
-  const pendingEntrance = useMemo(() => portfolioViewing ? new Set(animationGroups(presentationPage, items).slice(cursor?.frameId === presentationPage?.frameId ? cursor?.step || 0 : 0).flatMap(g => g.ids).filter(id => ['fade', 'slide-up', 'slide-left', 'zoom'].includes(items[id]?.animation?.effect))) : null, [portfolioViewing, presentationPage, cursor, items]);
+  const pendingEntrance = useMemo(() => portfolioViewing ? new Set(animationGroups(presentationPage, items).slice(cursor?.frameId === presentationPage?.frameId ? cursor?.step || 0 : 0).flatMap(g => g.ids).filter(id => ['fade', 'slide-up', 'slide-left', 'zoom'].includes(items[id]?.animation?.effect)
+    // An entrance that is already playing (the presenter's starts before its commit) is no longer pending.
+    && items[id]?.animationPlayback?.action !== 'play')) : null, [portfolioViewing, presentationPage, cursor, items]);
   const usesOverview = useMemo(() => portfolioEntries.some(({ item }) => Boolean(item.runtimeRole) || !['shape', 'stroke', 'connector'].includes(item.kind)), [portfolioEntries, items[selectedItemId]?.renderMode]);
   const representationScale = usesOverview ? overviewScale(zoomingActive ? (camera.detailScale ?? camera.scale) : Math.min(camera.scale, camera.detailScale ?? camera.scale)) : 1;
   const selectedObjectIdsKey = selectedItemIds.filter(id => Boolean(items[id])).join('|');

@@ -41,6 +41,14 @@ export function loadItemDoc(item) {
   rememberItemDocument(item,doc);return doc;
 }
 
+// The collaborative text document is identical when its encoded state and text are.
+function sameItemDocument(before, after) {
+  return Boolean(before) && before.kind === after.kind
+    && before.automerge_snapshot === after.automerge_snapshot
+    && before.automerge_changes === after.automerge_changes
+    && before[collaborativeField(before)] === after[collaborativeField(after)];
+}
+
 export function storedHostItem(record) {
   return record.item ? { ...record.item, [HOST_VERSION_FIELD]: record.version }
     : { kind: HOST_TOMBSTONE_KIND, permission: record.permission, [HOST_VERSION_FIELD]: record.version };
@@ -77,8 +85,11 @@ export function itemOperations(previous, next, docs, changedIds = null) {
       if(before&&patch.notebookResults)operation.notebookResultBase=before.notebookResults||{};
       if(before&&patch.notebookCells)operation.notebookBase=before.notebookCells;
       if (isCollaborativeItem(after)) {
-        const document = doc || loadItemDoc(after);
-        operation.doc = encodeDocument(document);
+        const unchanged = sameItemDocument(before, after);
+        // Metadata-only patches (animation, style, position) leave the text document as it was.
+        // Reuse it instead of rebuilding and re-encoding it, which costs milliseconds per object.
+        if (!doc && unchanged && before.automerge_snapshot && !before.automerge_changes?.length) operation.doc = before.automerge_snapshot;
+        else operation.doc = encodeDocument(doc || loadItemDoc(unchanged ? before : after));
         if (!before && after.automerge_snapshot && after.automerge_snapshot !== operation.doc) operation.base = after.automerge_snapshot;
       }
       operations.push(operation);
