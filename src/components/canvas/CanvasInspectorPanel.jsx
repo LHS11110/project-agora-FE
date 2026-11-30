@@ -35,6 +35,8 @@ import ShapePicker from '../../canvas/ShapePicker.jsx';
 import EraserSizeControl from '../../canvas/EraserSizeControl.jsx';
 import EraserModeControl from '../../canvas/EraserModeControl.jsx';
 import ChartControls from '../../canvas/charts/ChartControls.jsx';
+import LinkUrlControls from '../../canvas/media/LinkUrlControls.jsx';
+import { canEditLinkUrl, retargetLink } from '../../canvas/media/linkUrl.js';
 import { isVolumeShape } from '../../canvas/volumeGeometry.js';
 import CanvasColorPicker from '../../canvas/CanvasColorPicker.jsx';
 import AdvancedStylingInspector from './styling/AdvancedStylingInspector.jsx';
@@ -258,6 +260,7 @@ const InspectorBody = memo(function CanvasInspectorPanel({
             {isAgentInputItem(selectedItem) && <AgentInputInspector key={primarySelectedItemId} id={primarySelectedItemId} item={selectedItem} items={items} store={multiAgentStore} onPatchItem={(targetId, patch) => updateAgentItem?.(targetId, patch)} onNavigateObject={onNavigateObject} />}
             {isAgentRouterItem(selectedItem) && <AgentRouterInspector key={primarySelectedItemId} id={primarySelectedItemId} item={selectedItem} items={items} store={multiAgentStore} isAdmin={Boolean(capabilities?.is_admin)} onPatchItem={(targetId, patch) => updateAgentItem?.(targetId, patch)} onPatchConnector={(connId, patch) => updateAgentItem?.(connId, patch)} onNavigateObject={onNavigateObject} />}
             {isAgentOutputItem(selectedItem) && <AgentOutputInspector key={primarySelectedItemId} id={primarySelectedItemId} item={selectedItem} items={items} onPatchItem={(targetId, patch) => updateAgentItem?.(targetId, patch)} onNavigateObject={onNavigateObject} />}
+            {selectedObjectIds.length === 1 && canEditLinkUrl(selectedItem) && <LinkUrlControls key={primarySelectedItemId} item={selectedItem} disabled={selectedItem.locked === true || !canWriteItem(selectedItem)} onSubmit={url => updateChartItem(primarySelectedItemId, previous => retargetLink(previous, url))} />}
             {selectedItem?.kind === 'chart' && <ChartControls key={primarySelectedItemId} item={selectedItem} onChange={patch => updateChartItem(primarySelectedItemId, patch)} />}
             {portfolioActions && <PortfolioControls items={items} selectedIds={selectedObjectIds} canWriteItem={canWriteItem} frames={portfolioFrames} actions={portfolioActions} viewing={portfolioViewing} activeTool={activeTool} />}
             {showBatchCornerControls && <ObjectCornerControls item={selectedItem || items[cornerState.targetIds[0]]} value={cornerState.value} count={cornerState.targetIds.length} onChange={value => updateObjectCornerStyle(cornerState.targetIds, value)} />}

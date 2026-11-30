@@ -2687,6 +2687,14 @@ const messages = {
   '최근 이용한 캔버스가 없어요.': ['没有最近打开的画布。', '最近開いたキャンバスはありません。', 'Aucun canevas ouvert récemment.'],
   '캔버스를 열면 이곳에 순서대로 모여요.': ['打开的画布会按顺序显示在这里。', '開いたキャンバスがここに順番に表示されます。', 'Les canevas que vous ouvrez apparaîtront ici dans l’ordre.'],
   '전체 캔버스 보기': ['查看全部画布', 'すべてのキャンバスを表示', 'Voir tous les canevas'],
+  // Link object URL editing
+  '링크 주소': ['链接地址', 'リンクのアドレス', 'Adresse du lien'],
+  '주소': ['地址', 'アドレス', 'Adresse'],
+  '링크 적용': ['应用链接', 'リンクを適用', 'Appliquer le lien'],
+  'https://로 시작하는 올바른 주소를 입력해주세요.': ['请输入以 https:// 开头的有效地址。', 'https:// で始まる正しいアドレスを入力してください。', 'Saisissez une adresse valide commençant par https://.'],
+  '링크를 바꾸지 못했어요. 연결 상태와 편집 권한을 확인해주세요.': ['无法更改链接。请检查连接状态和编辑权限。', 'リンクを変更できませんでした。接続状態と編集権限を確認してください。', 'Impossible de modifier le lien. Vérifiez la connexion et vos droits de modification.'],
+  'YouTube·동영상 주소를 넣으면 플레이어로, 그 밖의 주소는 웹 링크로 표시됩니다.': ['YouTube 和视频地址会显示为播放器，其他地址显示为网页链接。', 'YouTube・動画のアドレスはプレーヤーとして、その他のアドレスはウェブリンクとして表示されます。', 'Les adresses YouTube et vidéo affichent un lecteur ; les autres affichent un lien web.'],
+  '연결이 복구되면 링크를 다시 편집해주세요.': ['重新连接后，请再次编辑链接。', '再接続後にリンクをもう一度編集してください。', 'Modifiez de nouveau le lien après la reconnexion.'],
 };
 
 export default messages;

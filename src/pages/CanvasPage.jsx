@@ -961,7 +961,7 @@ function CanvasWorkspace() {
       itemsRef.current = changeItems(itemsRef.current, { [key]: previous });
       setItems((current) => changeItems(current, { [key]: previous }), [key]);
       refreshSpatialIndex([key]);
-      setToast(previous.kind === 'question' ? '연결이 복구되면 문제를 다시 편집해주세요.' : previous.kind === 'chart' ? '연결이 복구되면 그래프를 다시 편집해주세요.' : '연결이 복구되면 테이블을 다시 편집해주세요.');
+      setToast(previous.kind === 'question' ? '연결이 복구되면 문제를 다시 편집해주세요.' : previous.kind === 'link' ? '연결이 복구되면 링크를 다시 편집해주세요.' : previous.kind === 'chart' ? '연결이 복구되면 그래프를 다시 편집해주세요.' : '연결이 복구되면 테이블을 다시 편집해주세요.');
       return false;
     }
     return true;

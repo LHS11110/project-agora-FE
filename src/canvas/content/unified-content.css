@@ -24,3 +24,7 @@
 .unified-content-object.code-object .syntax-function{color:var(--code-plain)}
 
 .canvas-stage .markdown-text-object .simple-markdown p{font-size:inherit;line-height:inherit}
+.link-url-controls input{width:100%;padding:7px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink-strong);font:11px/1.5 var(--display)}
+.link-url-controls input[aria-invalid="true"]{border-color:#d9a29e}
+.link-url-controls .form-error{display:block;margin:-4px 0 8px;color:#a8433e;font-size:10px}
+.link-url-actions{display:flex;justify-content:flex-end;margin-bottom:8px}

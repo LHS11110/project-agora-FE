@@ -4358,4 +4358,11 @@ export default {
   "최근 이용한 캔버스가 없어요.": "No recently opened canvases.",
   "캔버스를 열면 이곳에 순서대로 모여요.": "Canvases you open will appear here in order.",
   "전체 캔버스 보기": "View all canvases",
+  // Link object URL editing
+  "링크 주소": "Link address",
+  "링크 적용": "Apply link",
+  "https://로 시작하는 올바른 주소를 입력해주세요.": "Enter a valid address that starts with https://.",
+  "링크를 바꾸지 못했어요. 연결 상태와 편집 권한을 확인해주세요.": "Couldn’t change the link. Check your connection and edit permission.",
+  "YouTube·동영상 주소를 넣으면 플레이어로, 그 밖의 주소는 웹 링크로 표시됩니다.": "YouTube and video addresses show a player; other addresses show a web link.",
+  "연결이 복구되면 링크를 다시 편집해주세요.": "Edit the link again after reconnecting.",
 };
