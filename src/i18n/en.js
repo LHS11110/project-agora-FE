@@ -4371,4 +4371,13 @@ export default {
   "배치 어시스턴트": "Placement assistant",
   "격자에 맞춰 배치 중에는 꺼집니다.": "Off while snapping to the grid.",
   "드래그할 때 정렬선과 간격을 표시합니다. Alt를 누르면 잠시 끕니다.": "Shows alignment lines and spacing while dragging. Hold Alt to turn it off temporarily.",
+  // Agent images, review dialog and delegation
+  "첨부 이미지를 준비하는 중": "Preparing attached images",
+  "첨부 이미지": "Attached images",
+  "프롬프트 {count}자": "Prompt · {count} characters",
+  "프롬프트 {count}자 · 이미지 {index}개": "Prompt · {count} characters · {index} images",
+  "불러오지 못해 제외된 이미지: {label}": "Left out because they could not be loaded: {label}",
+  "이미지를 업로드하지 못했습니다: {label}": "Could not upload these images: {label}",
+  "{label}의 위임": "delegated by {label}",
+  "다른 에이전트에게 작업 위임·핸드오프·피드백 허용": "Allow delegating work, handoffs and feedback to other agents",
 };

@@ -42,14 +42,19 @@ export default function CanvasAgentInputNode({
   const [showUrlForm, setShowUrlForm] = useState(false);
   const [urlDraft, setUrlDraft] = useState('');
   const [urlNameDraft, setUrlNameDraft] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [attachError, setAttachError] = useState('');
 
   useEffect(() => {
     if (!textFocusedRef.current) setTextDraft(item.text || '');
   }, [item.text]);
 
+  // Uploads finish after re-renders; patch the latest object, not the one from the click.
+  const latestItem = useRef(item);
+  latestItem.current = item;
   const commitPatch = (patch) => {
     if (readOnly || !onChange) return;
-    const nextPatch = writeAgentInputPatch(item, patch);
+    const nextPatch = writeAgentInputPatch(latestItem.current, patch);
     if (nextPatch) onChange(id, nextPatch);
   };
 
@@ -59,8 +64,23 @@ export default function CanvasAgentInputNode({
     if (!files.length || readOnly) return;
 
     const added = [];
+    const failedImages = [];
+    setAttachError('');
+    setUploading(true);
     for (const file of files) {
       const formatType = detectFileFormatType(file.name, file.type, '');
+      // Only the file's metadata is stored on the object, so images go to canvas
+      // media first; the agent run loads them from that URL.
+      let url = '';
+      if (formatType === 'image') {
+        try {
+          if (!store?.uploadAgentImage) throw new Error('upload unavailable');
+          url = await store.uploadAgentImage(file);
+        } catch {
+          failedImages.push(file.name);
+          continue;
+        }
+      }
       let textSnippet = '';
       if ((file.type.startsWith('text/') || TEXT_SNIPPET_RE.test(file.name)) && file.size <= 131072) {
         try {
@@ -75,10 +95,13 @@ export default function CanvasAgentInputNode({
         name: file.name,
         mimeType: file.type || '',
         sizeBytes: file.size,
+        ...(url ? { url } : {}),
         ...(textSnippet ? { textSnippet } : {}),
       });
     }
-    commitPatch({ attachments: [...config.attachments, ...added] });
+    setUploading(false);
+    if (failedImages.length) setAttachError(ui('이미지를 업로드하지 못했습니다: {label}', { label: failedImages.join(', ') }));
+    if (added.length) commitPatch(prev => ({ attachments: [...prev.attachments, ...added] }));
   };
 
   const handleAddUrlAttachment = () => {
@@ -203,9 +226,10 @@ export default function CanvasAgentInputNode({
                     type="button"
                     className="agent-micro-btn"
                     data-object-action="agent"
+                    disabled={uploading}
                     onClick={() => fileInputRef.current?.click()}
                   >
-                    + {ui('파일')}
+                    {uploading ? ui('업로드 중…') : `+ ${ui('파일')}`}
                   </button>
                   <button
                     type="button"
@@ -253,6 +277,8 @@ export default function CanvasAgentInputNode({
                 </div>
               </div>
             )}
+
+            {attachError && <p className="agent-attach-error" role="alert">{attachError}</p>}
 
             {config.attachments.length > 0 && (
               <div className="agent-chip-list">

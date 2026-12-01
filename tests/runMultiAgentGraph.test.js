@@ -708,3 +708,97 @@ test('an account without canvas access cannot start agent work from any graph en
   assert.equal(await store.runRouter('router'), null);
   assert.equal(await store.runOrchestrator('orchestrator'), null);
 });
+
+test('an agent in a plain flow delegates a subtask and integrates the returned result', async () => {
+  const items = {
+    in: createAgentInputItem({ text: '시장 보고서를 작성하세요.' }),
+    lead: createAgentNodeItem({ title: 'Lead', role: 'writer' }),
+    analyst: createAgentNodeItem({ title: 'Analyst', role: 'analyst' }),
+    e1: edge('in', 'lead'),
+    e2: edge('lead', 'analyst'),
+  };
+  const prompts = [];
+  const events = [];
+  const result = await runFromInputNode({
+    items,
+    inputId: 'in',
+    executeAgent: async payload => {
+      if (payload.operation === 'sessions') return { draft: { id: 'sess' } };
+      prompts.push(payload.message);
+      if (payload.message.includes('[위임받은 작업]')) return { answer: '시장 규모는 12조 원입니다.' };
+      if (payload.message.includes('[위임 결과]')) return { answer: '최종 보고서: 시장 규모 12조 원' };
+      if (payload.message.includes('- 이름: Lead')) return { answer: '초안\n[DELEGATE: Analyst] 시장 규모를 조사하세요.' };
+      return { answer: 'Analyst 후속 검토' };
+    },
+    onEvent: event => events.push(event),
+  });
+
+  assert.match(prompts[0], /\[작업 위임\][\s\S]*Analyst/);
+  assert.match(prompts[1], /\[위임받은 작업\][\s\S]*시장 규모를 조사하세요/);
+  assert.doesNotMatch(prompts[1], /\[작업 위임\]/, 'a delegated agent cannot delegate again');
+  assert.match(prompts[2], /\[위임 결과\][\s\S]*12조 원입니다/);
+  assert.equal(prompts.length, 4, 'the analyst still runs its own pipeline step afterwards');
+  const delegate = events.find(event => event.type === 'agent_delegate');
+  assert.deepEqual([delegate.agentId, delegate.toId, delegate.task], ['lead', 'analyst', '시장 규모를 조사하세요.']);
+  assert.equal(events.find(event => event.type === 'agent_start' && event.delegatedBy)?.agentId, 'analyst');
+  const leadDone = events.find(event => event.type === 'agent_complete' && event.agentId === 'lead');
+  assert.equal(leadDone.answer, '최종 보고서: 시장 규모 12조 원');
+  assert.equal(result.answer, 'Analyst 후속 검토');
+});
+
+test('delegation is skipped when disabled and in collaborative turns runs before the turn completes', async () => {
+  const disabled = {
+    in: createAgentInputItem({ text: 'go' }),
+    a: createAgentNodeItem({ engine: 'mock', canDelegate: false, mockResponse: 'A\n[DELEGATE: b] help' }),
+    b: createAgentNodeItem({ engine: 'mock', mockResponse: 'B' }),
+    e1: edge('in', 'a'),
+    e2: edge('a', 'b'),
+  };
+  const events = [];
+  await runFromInputNode({ items: disabled, inputId: 'in', onEvent: event => events.push(event) });
+  assert.equal(events.some(event => event.type === 'agent_delegate'), false);
+
+  const collab = {
+    orch: createOrchestratorItem({ mode: 'collaborative', maxRounds: 1 }),
+    a: createAgentNodeItem({ title: 'A', engine: 'mock', mockResponse: 'draft\n[DELEGATE: B] check numbers', mockFollowup: 'A final' }),
+    b: createAgentNodeItem({ title: 'B', engine: 'mock', mockResponse: 'numbers ok' }),
+    e1: edge('orch', 'a'),
+    e2: edge('orch', 'b'),
+  };
+  const run = await runMultiAgentOrchestration({ items: collab, orchestratorId: 'orch' });
+  const aEntry = run.runSummary.log.find(entry => entry.agentId === 'a');
+  assert.equal(aEntry.summary, 'A final');
+  assert.deepEqual(aEntry.directives.map(d => [d.type, d.toId, d.completed]), [['delegate', 'b', true]]);
+});
+
+test('agent requests carry image references from input attachments and connected image objects', async () => {
+  const input = createAgentInputItem({ text: '이 이미지를 설명하세요.' });
+  Object.assign(input, writeAgentInputPatch(input, {
+    attachments: [
+      { id: 'att1', formatType: 'image', name: 'chart.png', mimeType: 'image/png', url: '/api/canvases/7/media/a.png' },
+      { id: 'att2', formatType: 'pdf', name: 'doc.pdf', mimeType: 'application/pdf' },
+    ],
+  }));
+  const items = {
+    in: input,
+    photo: { kind: 'image', src: '/api/canvases/7/media/b.png', filename: 'photo.jpg' },
+    a: createAgentNodeItem({ title: 'Vision' }),
+    e1: edge('in', 'a'),
+    e2: edge('photo', 'a'),
+  };
+  let payload;
+  await runSingleAgent({
+    items,
+    agentId: 'a',
+    executeAgent: async request => {
+      if (request.operation === 'sessions') return {};
+      payload = request;
+      return { answer: 'ok' };
+    },
+  });
+  assert.deepEqual(payload.image_refs.map(ref => [ref.name, ref.url]), [
+    ['chart.png', '/api/canvases/7/media/a.png'],
+    ['photo.jpg', '/api/canvases/7/media/b.png'],
+  ]);
+  assert.ok(payload.selected_ids.length <= 10);
+});

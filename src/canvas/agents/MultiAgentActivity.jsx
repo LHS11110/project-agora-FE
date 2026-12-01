@@ -70,6 +70,9 @@ export default function MultiAgentActivity({ store, onFocusObject }) {
                 >
                   R{entry.round} · {entry.agentName}
                 </button>
+                {entry.delegatedBy && (
+                  <small className="multi-agent-step-delegated">{ui('{label}의 위임', { label: entry.delegatedBy })}</small>
+                )}
                 <span>
                   {entry.approved ? ui('승인됨') : entry.done ? ui('완료') : ui(entry.status === 'running' ? '진행 중' : entry.status === 'error' ? '실패' : '완료')}
                 </span>

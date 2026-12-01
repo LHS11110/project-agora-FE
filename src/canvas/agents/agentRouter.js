@@ -1423,7 +1423,7 @@ export async function evaluateAgentRouter({
   const selectedIds = (inputEnvelope?.items || [])
     .map(entry => entry.sourceId)
     .filter((sid, idx, arr) => sid && arr.indexOf(sid) === idx && items[sid])
-    .slice(0, 20);
+    .slice(0, 10);
 
   const payload = {
     operation: 'run',

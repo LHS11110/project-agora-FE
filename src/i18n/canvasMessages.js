@@ -2700,6 +2700,15 @@ const messages = {
   '배치 어시스턴트': ['布局助手', '配置アシスタント', 'Assistant de placement'],
   '격자에 맞춰 배치 중에는 꺼집니다.': ['对齐网格时会关闭。', 'グリッドに合わせて配置している間はオフになります。', 'Désactivé pendant l’alignement sur la grille.'],
   '드래그할 때 정렬선과 간격을 표시합니다. Alt를 누르면 잠시 끕니다.': ['拖动时显示对齐线和间距。按住 Alt 可暂时关闭。', 'ドラッグ中に整列線と間隔を表示します。Alt を押している間はオフになります。', 'Affiche les lignes d’alignement et l’espacement pendant le glissement. Maintenez Alt pour le désactiver temporairement.'],
+  // Agent images, review dialog and delegation
+  '첨부 이미지를 준비하는 중': ['正在准备附加图片', '添付画像を準備しています', 'Préparation des images jointes'],
+  '첨부 이미지': ['附加图片', '添付画像', 'Images jointes'],
+  '프롬프트 {count}자': ['提示词 · {count} 个字符', 'プロンプト · {count} 文字', 'Consigne · {count} caractères'],
+  '프롬프트 {count}자 · 이미지 {index}개': ['提示词 · {count} 个字符 · {index} 张图片', 'プロンプト · {count} 文字 · 画像 {index} 枚', 'Consigne · {count} caractères · {index} images'],
+  '불러오지 못해 제외된 이미지: {label}': ['因无法加载而排除的图片：{label}', '読み込めず除外された画像: {label}', 'Images exclues car impossibles à charger : {label}'],
+  '이미지를 업로드하지 못했습니다: {label}': ['无法上传以下图片：{label}', '次の画像をアップロードできませんでした: {label}', 'Impossible de téléverser ces images : {label}'],
+  '{label}의 위임': ['由 {label} 委派', '{label} からの委任', 'délégué par {label}'],
+  '다른 에이전트에게 작업 위임·핸드오프·피드백 허용': ['允许向其他代理委派任务、交接和反馈', '他のエージェントへの作業委任・引き継ぎ・フィードバックを許可', 'Autoriser la délégation, les transferts et les retours vers d’autres agents'],
 };
 
 export default messages;

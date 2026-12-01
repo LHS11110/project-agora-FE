@@ -736,7 +736,7 @@ export function AgentNodeInspector({
           checked={config.canDelegate}
           onChange={e => update({ canDelegate: e.target.checked })}
         />
-        <span>{ui('다른 에이전트에게 핸드오프·피드백 전송 허용')}</span>
+        <span>{ui('다른 에이전트에게 작업 위임·핸드오프·피드백 허용')}</span>
       </label>
       {store?.startConnectorFrom && (
         <button

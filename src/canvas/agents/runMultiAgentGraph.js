@@ -18,6 +18,7 @@ import {
   collectInputEnvelope,
   evaluateAgentRouter,
 } from './agentRouter.js';
+import { collectAgentImageRefs, imageSourceIds } from './agentImages.js';
 import {
   resolveFlowFromNode,
   resolveMultiAgentGraph,
@@ -72,9 +73,11 @@ function createRunExecution(items, agentIds, executeAgent) {
   return {
     mock,
     acquireSession: () => mock ? undefined : acquireSessionId(executeAgent),
+    canRun: id => (readAgentNodeConfig(items[id]).engine === 'mock') === mock,
     executorFor: id => {
       if (!mock) return executeAgent;
-      const config = mockAgents.get(id);
+      const config = mockAgents.get(id) || readAgentNodeConfig(items[id]);
+      if (config.engine !== 'mock') throw new Error('모형 테스트에는 모형 에이전트만 연결하세요.');
       return async (_payload, onOutput) => {
         const turn = (turns.get(id) || 0) + 1;
         turns.set(id, turn);
@@ -238,6 +241,157 @@ function buildRouterInputEnvelope(items, routerId, { orchestratorInputs = [], ..
   return collectInputEnvelope(items, orchestratorInputs, options);
 }
 
+const MAX_DELEGATIONS_PER_TURN = 3;
+
+function buildRunPayload({ items, prompt, selectedIds, imageSources, agentConfig, anchor, turnId, sessionId }) {
+  const imageRefs = agentConfig?.attachInputsAsSelection === false ? [] : collectAgentImageRefs(items, imageSources);
+  return {
+    operation: 'run',
+    message: prompt,
+    selected_ids: selectedIds,
+    ...(imageRefs.length ? { image_refs: imageRefs } : {}),
+    anchor: anchor ?? null,
+    include_history: false,
+    allow_delete: Boolean(agentConfig?.allow_delete),
+    options: agentModelOptions(agentConfig),
+    turn_id: turnId,
+    ...(sessionId ? { session_id: sessionId } : {}),
+  };
+}
+
+function newTurnId(fallback) {
+  return globalThis.crypto?.randomUUID?.() || `${fallback}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** Agents directly connected to `agentId`, in either direction. */
+function connectedAgentIds(graph) {
+  const ids = [];
+  const connections = graph.connections || {};
+  for (const entry of [
+    ...(connections.upstreamAgents || []),
+    ...(connections.downstreamAgents || []),
+    ...(connections.feedbackAgents || []),
+    ...(connections.feedbackTargets || []),
+  ]) {
+    const id = String(entry.otherId || '');
+    if (id && id !== graph.agentId && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
+function delegationRequests(parsed, allowedIds, fromId) {
+  const requests = [];
+  for (const directive of parsed?.directives || []) {
+    if (directive.type !== 'delegate' || !directive.toId || directive.toId === fromId || !allowedIds.has(directive.toId)) continue;
+    requests.push(directive);
+    if (requests.length >= MAX_DELEGATIONS_PER_TURN) break;
+  }
+  return requests;
+}
+
+async function runDelegatedTask({ items, execution, toId, fromId, fromName, task, round, maxRounds, runId, sessionId, getAnchor, signal, onEvent, onDeliver }) {
+  const graph = resolveSingleAgentGraph(items, toId);
+  const name = graph.item.title || graph.config.role || 'AI 에이전트';
+  onEvent({ type: 'agent_start', runId, agentId: toId, agentName: name, round, maxRounds, delegatedBy: fromName, delegatedById: fromId });
+  const prompt = compileAgentPrompt({
+    agentId: toId,
+    agentItem: graph.item,
+    agentConfig: graph.config,
+    items,
+    inputNodes: graph.inputNodes,
+    promptInputs: graph.promptInputs,
+    dataInputs: graph.dataInputs,
+    mode: 'single',
+    delegatedTask: { fromName, message: task },
+  });
+  const selectedIds = collectSelectedIdsForAgent({
+    agentConfig: graph.config,
+    inputNodes: graph.inputNodes,
+    promptInputs: graph.promptInputs,
+    dataInputs: graph.dataInputs,
+  });
+  try {
+    const { answer, raw } = await callAgentWithRetry({
+      executeAgent: execution.executorFor(toId),
+      signal,
+      payload: buildRunPayload({
+        items,
+        prompt,
+        selectedIds,
+        imageSources: imageSourceIds(graph.inputNodes, graph.promptInputs, graph.dataInputs),
+        agentConfig: graph.config,
+        anchor: getAnchor?.(toId),
+        turnId: newTurnId(`${runId}-delegate-${toId}`),
+        sessionId,
+      }),
+      onOutput: progress => onEvent({ type: 'agent_progress', runId, agentId: toId, agentName: name, round, progress }),
+    });
+    const result = parseCollaborationDirectives(answer, []).cleanAnswer || answer;
+    await onDeliver({
+      type: 'agent',
+      targetId: toId,
+      sourceId: toId,
+      runId,
+      text: result,
+      meta: { updatedAt: Date.now(), status: 'success', runId, mode: 'delegated', round, engine: graph.config.engine, model: raw?.model || '', delegatedBy: fromName },
+    });
+    onEvent({ type: 'agent_complete', runId, agentId: toId, agentName: name, round, answer: result, summary: summarizeText(result), delegatedBy: fromName });
+    return { toId, toName: name, task, result, sessionId: raw?.session_id || sessionId };
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    onEvent({ type: 'agent_error', runId, agentId: toId, agentName: name, round, error: error.message, delegatedBy: fromName });
+    return { toId, toName: name, task, error: error.message, sessionId };
+  }
+}
+
+/**
+ * Call-and-return delegation: runs each `[DELEGATE: name] task` the agent wrote
+ * on that teammate, then asks the delegating agent once more with the results
+ * so its final answer integrates them. Delegated agents cannot delegate again.
+ */
+async function resolveDelegations({
+  items, execution, agentId, agentName, parsed, allowedIds, promptArgs, selectedIds, imageSources, agentConfig,
+  round = 1, maxRounds = 1, runId, sessionId, getAnchor, signal, onEvent, onDeliver,
+}) {
+  if (agentConfig?.canDelegate === false) return null;
+  const requests = delegationRequests(parsed, allowedIds, agentId);
+  if (!requests.length) return null;
+  const results = [];
+  let session = sessionId;
+  for (const request of requests) {
+    onEvent({ type: 'agent_delegate', runId, agentId, agentName, toId: request.toId, toName: request.toName, task: request.message, round });
+    onEvent({ type: 'agent_progress', runId, agentId, agentName, round, progress: `${request.toName}에게 작업 위임` });
+    const outcome = await runDelegatedTask({
+      items, execution, toId: request.toId, fromId: agentId, fromName: agentName, task: request.message,
+      round, maxRounds, runId, sessionId: session, getAnchor, signal, onEvent, onDeliver,
+    });
+    session = outcome.sessionId || session;
+    results.push(outcome);
+  }
+  onEvent({ type: 'agent_progress', runId, agentId, agentName, round, progress: '위임 결과를 통합하는 중' });
+  const prompt = compileAgentPrompt({ ...promptArgs, delegationResults: results });
+  const { answer, raw } = await callAgentWithRetry({
+    executeAgent: execution.executorFor(agentId),
+    signal,
+    payload: buildRunPayload({
+      items, prompt, selectedIds, imageSources, agentConfig,
+      anchor: getAnchor?.(agentId),
+      turnId: newTurnId(`${runId}-${agentId}-integrate`),
+      sessionId: session,
+    }),
+    onOutput: progress => onEvent({ type: 'agent_progress', runId, agentId, agentName, round, progress }),
+  });
+  const followUp = parseCollaborationDirectives(answer, []);
+  return {
+    answer,
+    raw,
+    parsed: { ...followUp, directives: parsed.directives.filter(d => d.type !== 'delegate') },
+    cleanAnswer: followUp.cleanAnswer || answer,
+    delegations: results.map(({ sessionId: _s, ...entry }) => entry),
+    sessionId: raw?.session_id || session,
+  };
+}
+
 export async function runSingleAgent({
   items,
   agentId,
@@ -257,7 +411,8 @@ export async function runSingleAgent({
 
   const sessionId = await execution.acquireSession();
   const envelope = collectInputEnvelope(items, agentId);
-  const prompt = compileAgentPrompt({
+  const team = buildTeamRoster(items, [agentId, ...connectedAgentIds(graph).filter(execution.canRun)]);
+  const promptArgs = {
     agentId,
     agentItem: graph.item,
     agentConfig: graph.config,
@@ -267,7 +422,9 @@ export async function runSingleAgent({
     dataInputs: graph.dataInputs,
     upstreamAgents: [...graph.upstreamAgents, ...graph.feedbackAgents],
     mode: 'single',
-  });
+    delegationTargets: team,
+  };
+  const prompt = compileAgentPrompt(promptArgs);
 
   if (!execution.mock && !prompt.trim()) {
     throw new Error('에이전트 기본 프롬프트 또는 연결된 입력 객체가 필요합니다.');
@@ -280,26 +437,31 @@ export async function runSingleAgent({
     dataInputs: graph.dataInputs,
     outputSinks: graph.outputSinks,
   });
+  const imageSources = imageSourceIds(graph.inputNodes, graph.promptInputs, graph.dataInputs);
 
   try {
-    const { answer, raw } = await callAgentWithRetry({
+    const first = await callAgentWithRetry({
       executeAgent: execution.executorFor(agentId),
       signal,
-      payload: {
-        operation: 'run',
-        message: prompt,
-        selected_ids: selectedIds,
-        anchor: getAnchor?.(agentId) ?? null,
-        include_history: false,
-        allow_delete: Boolean(graph.config.allow_delete),
-        options: agentModelOptions(graph.config),
-        turn_id: globalThis.crypto?.randomUUID?.() || `${runId}-1`,
-        ...(sessionId ? { session_id: sessionId } : {}),
-      },
+      payload: buildRunPayload({
+        items, prompt, selectedIds, imageSources,
+        agentConfig: graph.config,
+        anchor: getAnchor?.(agentId),
+        turnId: newTurnId(`${runId}-1`),
+        sessionId,
+      }),
       onOutput: progress => onEvent({ type: 'agent_progress', runId, agentId, agentName: name, progress }),
     });
+    const firstParsed = parseCollaborationDirectives(first.answer, team);
+    const delegated = await resolveDelegations({
+      items, execution, agentId, agentName: name, parsed: firstParsed,
+      allowedIds: new Set(team.map(peer => peer.id)), promptArgs, selectedIds, imageSources,
+      agentConfig: graph.config, runId, sessionId: first.raw?.session_id || sessionId, getAnchor, signal, onEvent, onDeliver,
+    });
+    const answer = delegated ? delegated.answer : first.answer;
+    const raw = delegated ? delegated.raw : first.raw;
 
-    const parsed = parseCollaborationDirectives(answer, []);
+    const parsed = delegated ? delegated.parsed : firstParsed;
     const finalOutput = parsed.cleanAnswer || answer;
     await onDeliver({
       type: 'agent',
@@ -546,7 +708,7 @@ export async function runMultiAgentOrchestration({
     const downstreamPeers = node.downstreamAgentIds.map(id => rosterById.get(id)).filter(Boolean);
     const routedInputs = routedInputsForTarget.get(agentId) || [];
     const routeContext = routeContextForTarget.get(agentId) || null;
-    const prompt = compileAgentPrompt({
+    const promptArgs = {
       agentId,
       agentItem: node.item,
       agentConfig,
@@ -570,7 +732,8 @@ export async function runMultiAgentOrchestration({
       maxRounds,
       mode: config.mode,
       isSupervisor,
-    });
+    };
+    const prompt = compileAgentPrompt(promptArgs);
 
     const selectedIds = collectSelectedIdsForAgent({
       agentConfig,
@@ -581,27 +744,39 @@ export async function runMultiAgentOrchestration({
       routedInputs,
       outputSinks: node.outputSinks,
     });
+    const imageSources = imageSourceIds(node.inputNodes, node.promptInputs, node.dataInputs, orchestratorInputs, routedInputs);
 
     try {
-      const { answer, raw } = await callAgentWithRetry({
+      const first = await callAgentWithRetry({
         executeAgent: execution.executorFor(agentId),
         signal,
-        payload: {
-          operation: 'run',
-          message: prompt,
-          selected_ids: selectedIds,
-          anchor: getAnchor?.(agentId) ?? null,
-          include_history: false,
-          allow_delete: Boolean(agentConfig.allow_delete),
-          options: agentModelOptions(agentConfig),
-          turn_id: globalThis.crypto?.randomUUID?.() || `${runId}-${round}-${agentId}`,
-          ...(sessionId ? { session_id: sessionId } : {}),
-        },
+        payload: buildRunPayload({
+          items, prompt, selectedIds, imageSources, agentConfig,
+          anchor: getAnchor?.(agentId),
+          turnId: newTurnId(`${runId}-${round}-${agentId}`),
+          sessionId,
+        }),
         onOutput: progress => onEvent({ type: 'agent_progress', runId, agentId, agentName, round, progress }),
       });
 
-      if (raw?.session_id) sessionId = raw.session_id;
-      const parsed = parseCollaborationDirectives(answer, teamRoster);
+      if (first.raw?.session_id) sessionId = first.raw.session_id;
+      const firstParsed = parseCollaborationDirectives(first.answer, teamRoster);
+      // A supervisor's DELEGATE schedules workers for the round; everyone else
+      // gets the teammate's result back before finishing the turn.
+      const delegated = isSupervisor ? null : await resolveDelegations({
+        items, execution, agentId, agentName, parsed: firstParsed,
+        allowedIds: new Set(agentIds), promptArgs, selectedIds, imageSources, agentConfig,
+        round, maxRounds, runId, sessionId, getAnchor, signal, onEvent, onDeliver,
+      });
+      if (delegated) {
+        sessionId = delegated.sessionId || sessionId;
+        for (const entry of delegated.delegations) {
+          if (!entry.error) freshAgentOutputs.set(entry.toId, entry.result);
+        }
+      }
+      const answer = delegated ? delegated.answer : first.answer;
+      const raw = delegated ? delegated.raw : first.raw;
+      const parsed = delegated ? delegated.parsed : firstParsed;
       const cleanAnswer = parsed.cleanAnswer || answer;
       freshAgentOutputs.set(agentId, cleanAnswer);
       lastSucceededId = agentId;
@@ -626,6 +801,9 @@ export async function runMultiAgentOrchestration({
           });
           routedDirectives.push({ type: directive.type, toId: directive.toId, toName: directive.toName, message: directive.message });
         }
+      }
+      for (const entry of delegated?.delegations || []) {
+        routedDirectives.push({ type: 'delegate', toId: entry.toId, toName: entry.toName, message: entry.task, completed: !entry.error });
       }
 
       const logEntry = {
@@ -1166,7 +1344,7 @@ async function runResolvedFlow({
 
           const routedInputs = routedInputsForTarget.get(nodeId) || [];
           const routeContext = routeContextForTarget.get(nodeId) || null;
-          const prompt = compileAgentPrompt({
+          const promptArgs = {
             agentId: nodeId,
             agentItem: node.item,
             agentConfig,
@@ -1180,7 +1358,9 @@ async function runResolvedFlow({
             upstreamAgents: node.externalUpstreamAgents,
             upstreamAgentIds: node.upstreamAgentIds,
             mode: 'single',
-          });
+            delegationTargets: teamRoster,
+          };
+          const prompt = compileAgentPrompt(promptArgs);
           const selectedIds = collectSelectedIdsForAgent({
             agentConfig,
             inputNodes: node.inputNodes,
@@ -1189,26 +1369,36 @@ async function runResolvedFlow({
             routedInputs,
             outputSinks: node.outputSinks,
           });
+          const imageSources = imageSourceIds(node.inputNodes, node.promptInputs, node.dataInputs, routedInputs);
 
           try {
-            const { answer, raw } = await callAgentWithRetry({
+            const first = await callAgentWithRetry({
               executeAgent: execution.executorFor(nodeId),
               signal,
-              payload: {
-                operation: 'run',
-                message: prompt,
-                selected_ids: selectedIds,
-                anchor: getAnchor?.(nodeId) ?? null,
-                include_history: false,
-                allow_delete: Boolean(agentConfig.allow_delete),
-                options: agentModelOptions(agentConfig),
-                turn_id: globalThis.crypto?.randomUUID?.() || `${runId}-${nodeId}`,
-                ...(sessionId ? { session_id: sessionId } : {}),
-              },
+              payload: buildRunPayload({
+                items, prompt, selectedIds, imageSources, agentConfig,
+                anchor: getAnchor?.(nodeId),
+                turnId: newTurnId(`${runId}-${nodeId}`),
+                sessionId,
+              }),
               onOutput: progress => onEvent({ type: 'agent_progress', runId, agentId: nodeId, agentName, round: 1, progress }),
             });
-            if (raw?.session_id) sessionId = raw.session_id;
-            const parsed = parseCollaborationDirectives(answer, teamRoster);
+            if (first.raw?.session_id) sessionId = first.raw.session_id;
+            const firstParsed = parseCollaborationDirectives(first.answer, teamRoster);
+            const delegated = await resolveDelegations({
+              items, execution, agentId: nodeId, agentName, parsed: firstParsed,
+              allowedIds: new Set(agentIds), promptArgs, selectedIds, imageSources, agentConfig,
+              runId, sessionId, getAnchor, signal, onEvent, onDeliver,
+            });
+            if (delegated) {
+              sessionId = delegated.sessionId || sessionId;
+              for (const entry of delegated.delegations) {
+                if (!entry.error) freshAgentOutputs.set(entry.toId, entry.result);
+              }
+            }
+            const answer = delegated ? delegated.answer : first.answer;
+            const raw = delegated ? delegated.raw : first.raw;
+            const parsed = delegated ? delegated.parsed : firstParsed;
             const finalOutput = parsed.cleanAnswer || answer;
             freshAgentOutputs.set(nodeId, finalOutput);
             lastAnswer = finalOutput;

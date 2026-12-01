@@ -3,6 +3,9 @@ import { formatTypeLabel } from './agentRouter.js';
 import { extractCanvasObjectData, isAgentOutputSink } from './multiAgentGraph.js';
 
 export const MAX_AGENT_PROMPT_CHARS = 7600;
+// The broker and C++ reject agent requests that select more than 10 objects.
+export const MAX_SELECTED_IDS = 10;
+const MAX_DELEGATION_RESULT_CHARS = 2400;
 
 function formatInputSection(entries, items, freshOutputs, labelPrefix = '', maxEntryChars = 2400) {
   const lines = [];
@@ -63,7 +66,7 @@ export function collectSelectedIdsForAgent({
   const ids = [];
   const push = (id) => {
     const key = String(id || '');
-    if (key && !ids.includes(key) && ids.length < 20) ids.push(key);
+    if (key && !ids.includes(key) && ids.length < MAX_SELECTED_IDS) ids.push(key);
   };
   for (const entry of [...promptInputs, ...dataInputs, ...inputNodes, ...orchestratorInputs]) {
     if (entry?.edgeConfig?.delivery !== 'inline') push(entry.sourceId || entry.otherId);
@@ -101,6 +104,9 @@ export function compileAgentPrompt({
   maxRounds = 1,
   mode = 'single',
   isSupervisor = false,
+  delegationTargets = [],
+  delegatedTask = null,
+  delegationResults = [],
   maxChars = MAX_AGENT_PROMPT_CHARS,
 }) {
   const cfg = agentConfig || readAgentNodeConfig(agentItem);
@@ -218,7 +224,45 @@ export function compileAgentPrompt({
     });
   }
 
-  if (mode !== 'single' && cfg.canDelegate !== false && teamRoster.length > 1) {
+  if (delegatedTask) {
+    sections.push({
+      key: 'delegatedTask',
+      priority: 98,
+      text: `## [위임받은 작업]\n- 위임한 에이전트: ${delegatedTask.fromName}\n${delegatedTask.message}\n\n`
+        + '이 작업만 수행하고 결과를 간결하게 작성하세요. 결과는 위임한 에이전트에게 그대로 전달됩니다. 협업 태그는 사용하지 마세요.',
+    });
+  }
+
+  if (delegationResults.length) {
+    const perResult = Math.max(400, Math.floor(MAX_DELEGATION_RESULT_CHARS / delegationResults.length));
+    const resultText = delegationResults.map(entry => {
+      const body = entry.error
+        ? `(실패: ${entry.error})`
+        : (String(entry.result || '').length > perResult
+          ? `${String(entry.result).slice(0, perResult - 12)}\n…(일부 생략)`
+          : String(entry.result || '(빈 응답)'));
+      return `### ${entry.toName}에게 맡긴 작업\n${entry.task}\n\n결과:\n${body}`;
+    }).join('\n\n');
+    sections.push({
+      key: 'delegationResults',
+      priority: 92,
+      text: `## [위임 결과]\n${resultText}\n\n위임한 작업의 결과를 검토하고 통합해 최종 결과를 작성하세요. 이번 응답에서는 협업 태그를 사용하지 마세요.`,
+    });
+  }
+
+  const canDelegateNow = cfg.canDelegate !== false && !delegatedTask && !delegationResults.length;
+  const delegatePeers = canDelegateNow ? delegationTargets.filter(peer => peer.id !== agentId) : [];
+  if (mode === 'single' && delegatePeers.length) {
+    sections.push({
+      key: 'delegation',
+      priority: 70,
+      text: `## [작업 위임]\n다음 에이전트에게 하위 작업을 맡길 수 있습니다:\n${delegatePeers.map(peer => `- ${peer.name} (${peer.role})`).join('\n')}\n\n`
+        + '맡길 작업이 있으면 응답에 `[DELEGATE: 에이전트이름] 작업 내용`을 한 줄로 쓰세요(최대 3개). '
+        + '위임한 결과를 받은 뒤 최종 답변을 다시 작성하게 됩니다. 혼자 해결할 수 있으면 위임하지 마세요.',
+    });
+  }
+
+  if (mode !== 'single' && canDelegateNow && teamRoster.length > 1) {
     const peersText = teamRoster
       .filter(peer => peer.id !== agentId)
       .map(peer => `- ${peer.name} (${peer.role})`)
@@ -236,6 +280,7 @@ export function compileAgentPrompt({
         '- 특정 동료에게 결과를 넘길 때: `[HANDOFF: 에이전트이름] 전달 내용`',
         '- 앞선 산출물의 수정이 필요할 때: `[REVISE: 에이전트이름] 수정 요청`',
         '- 동료에게 확인이 필요할 때: `[ASK: 에이전트이름] 질문 내용`',
+        '- 동료에게 하위 작업을 맡기고 결과를 받아 이어서 작업할 때: `[DELEGATE: 에이전트이름] 작업 내용`',
         '- 검토 결과 통과/완료 상태일 때: `[APPROVED]` 또는 `[DONE]`을 포함하세요.',
       ].join('\n');
     sections.push({
@@ -249,7 +294,7 @@ export function compileAgentPrompt({
   if (compiled.length <= maxChars) return compiled;
 
   // Trim lowest priority sections first (`sharedLog`, then `data`, then `routedInputs`, then `handoffs`) to stay within backend limit.
-  const shrinkOrder = ['sharedLog', 'data', 'routedInputs', 'handoffs', 'goal'];
+  const shrinkOrder = ['sharedLog', 'data', 'routedInputs', 'handoffs', 'delegationResults', 'goal'];
   for (const targetKey of shrinkOrder) {
     if (compiled.length <= maxChars) break;
     const section = sections.find(s => s.key === targetKey);

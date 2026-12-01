@@ -82,6 +82,8 @@ import MultiAgentActivity from '../canvas/agents/MultiAgentActivity.jsx';
 import { buildMultiAgentTemplate, isAgentCanvasObject, isAgentOrchestratorItem } from '../canvas/agents/agentCanvasModel.js';
 import { purgeAgentKeys } from '../components/agentCredentials.js';
 import { requireAgentConsent, reviewAgentPrompt } from '../components/agentConsent.js';
+import { describeAgentImages, prepareAgentImages, withImageNote } from '../canvas/agents/agentImages.js';
+import { loadAgentImageBlob } from '../canvas/agents/agentImageTransport.js';
 import Timer, {initialTimer} from '../canvas/CanvasTimer.jsx';
 import CanvasAgentLauncher from '../components/CanvasAgentLauncher.jsx';
 import CanvasAgentPanel from '../components/CanvasAgentPanel.jsx';
@@ -257,19 +259,30 @@ function CanvasWorkspace() {
   const multiAgentStore = useMemo(() => createMultiAgentStore({
     getItems: () => itemsRef.current,
     hasAgentAccess: () => agentUserRef.current != null && canUseCanvas(accessRef.current, 'read'),
-    executeAgent: async ({ operation, ...agent }, onOutput, signal) => {
+    executeAgent: async ({ operation, image_refs: imageRefs = [], ...agent }, onOutput, signal) => {
       if (!multiAgentStore.hasAgentAccess()) {
         throw Object.assign(new Error(ui('캔버스에 연결해야 AI 에이전트를 사용할 수 있습니다.')), { code: 'AGENT_SCOPE_DENIED' });
       }
       const consentVersion = await requireAgentConsent(agentTokenRef.current, operation);
+      let images = [];
       if (operation === 'run') {
-        const approved = await reviewAgentPrompt(agent.message, signal);
+        if (imageRefs.length) onOutput?.(ui('첨부 이미지를 준비하는 중'));
+        const prepared = await prepareAgentImages(imageRefs, url => loadAgentImageBlob(url, agentTokenRef.current));
+        images = prepared.images;
+        const message = withImageNote(agent.message, describeAgentImages(prepared.images, prepared.failed));
+        let approved;
+        try {
+          approved = await reviewAgentPrompt(message, signal, { images: prepared.previews, failed: prepared.failed });
+        } finally {
+          for (const preview of prepared.previews) URL.revokeObjectURL(preview.url);
+        }
         if (!approved || signal?.aborted) {
           throw Object.assign(new Error(ui('AI 요청 전송을 취소했습니다.')), { code: 'AGENT_ABORTED' });
         }
         if (!multiAgentStore.hasAgentAccess()) throw new Error('AGENT_SCOPE_DENIED');
+        agent = { ...agent, message };
       }
-      return runtimeRequestRef.current({ action: 'agent', operation, agent: { ...agent, consent_version: consentVersion } }, onOutput);
+      return runtimeRequestRef.current({ action: 'agent', operation, agent: { ...agent, consent_version: consentVersion, ...(images.length ? { images } : {}) } }, onOutput);
     },
     getAnchor: id => getAgentAnchorRef.current(id),
     saveOutput: (id, records) => saveBlueprintOutputRef.current(id, records),
@@ -2374,6 +2387,14 @@ function CanvasWorkspace() {
       return false;
     };
     multiAgentStore.focusCanvasObject = focusCanvasObject;
+    multiAgentStore.uploadAgentImage = canWriteCanvas ? async (file) => {
+      if (!canvasImageFile(file)) throw new Error(ui('PNG·JPG·WebP·BMP·AVIF 이미지를 선택해주세요.'));
+      const body = new FormData();
+      body.append('file', file);
+      const resource = await api(`/api/canvases/${encodeURIComponent(canvasId)}/media`, { method: 'POST', body, token, requireCanvasTransport: true });
+      if (resource?.mediaType !== 'image' || !resource.url) throw new Error(ui('이미지 파일만 올릴 수 있어요.'));
+      return resource.url;
+    } : null;
     multiAgentStore.openAgentPanel = agentAccess ? () => setShowAgent(true) : null;
     multiAgentStore.patchConnector = (connectorId, patch) => updateTableItem(connectorId, patch);
     multiAgentStore.startConnectorFrom = (sourceId) => {

@@ -23,6 +23,19 @@ import {
 
 const REMOTE_RUNNING_TTL_MS = 120_000;
 
+// Delegated turns start and finish inside the delegating agent's turn, so the
+// entry to settle is the newest running one for that agent, not the last one.
+function updateRunningEntry(entries = [], agentId, update) {
+  let index = -1;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (entries[i].agentId === agentId && entries[i].status === 'running') {
+      index = i;
+      break;
+    }
+  }
+  return index < 0 ? entries : entries.map((entry, i) => (i === index ? update(entry) : entry));
+}
+
 export function createMultiAgentStore({
   getItems,
   hasAgentAccess = () => true,
@@ -255,13 +268,17 @@ export function createMultiAgentStore({
         progress: `${event.agentName} 작업 시작…`,
         entries: [
           ...(activity?.entries || []),
-          { agentId: event.agentId, agentName: event.agentName, round: event.round, status: 'running' },
+          { agentId: event.agentId, agentName: event.agentName, round: event.round, status: 'running', ...(event.delegatedBy ? { delegatedBy: event.delegatedBy } : {}) },
         ],
       });
     } else if (event.type === 'agent_progress') {
       const prev = nodeStates.get(event.agentId) || {};
       emitNode(event.agentId, { ...prev, running: true, status: 'running', detail: event.progress, updatedAt: Date.now() }, { persist: false });
-      emitActivity({ ...activity, progress: event.progress });
+      emitActivity({
+        ...activity,
+        progress: event.progress,
+        ...(event.agentName ? { currentAgentId: event.agentId, currentAgentName: event.agentName } : {}),
+      });
     } else if (event.type === 'agent_complete') {
       emitNode(event.agentId, {
         running: false,
@@ -274,11 +291,9 @@ export function createMultiAgentStore({
       });
       emitActivity({
         ...activity,
-        entries: (activity?.entries || []).map((entry, idx, arr) =>
-          idx === arr.length - 1 && entry.agentId === event.agentId && entry.status === 'running'
-            ? { ...entry, status: 'success', summary: event.summary, directives: event.directives, approved: event.approved, done: event.done }
-            : entry,
-        ),
+        entries: updateRunningEntry(activity?.entries, event.agentId, entry => ({
+          ...entry, status: 'success', summary: event.summary, directives: event.directives, approved: event.approved, done: event.done,
+        })),
       });
     } else if (event.type === 'agent_error') {
       emitNode(event.agentId, {
@@ -292,11 +307,7 @@ export function createMultiAgentStore({
       });
       emitActivity({
         ...activity,
-        entries: (activity?.entries || []).map((entry, idx, arr) =>
-          idx === arr.length - 1 && entry.agentId === event.agentId && entry.status === 'running'
-            ? { ...entry, status: 'error', summary: event.error }
-            : entry,
-        ),
+        entries: updateRunningEntry(activity?.entries, event.agentId, entry => ({ ...entry, status: 'error', summary: event.error })),
       });
     } else if (event.type === 'complete') {
       for (const nid of trackedRunnables || []) {
