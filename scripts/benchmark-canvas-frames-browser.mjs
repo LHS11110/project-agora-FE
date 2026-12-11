@@ -22,6 +22,7 @@ import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { SourceMap } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { buildMultiAgentTemplate, createOrchestratorItem } from '../src/canvas/agents/agentCanvasModel.js';
 
 const modulePath = process.env.PLAYWRIGHT_MODULE_PATH;
 const { chromium } = await import(modulePath ? pathToFileURL(modulePath).href : 'playwright-core');
@@ -88,13 +89,16 @@ async function buildImages(browser) {
     g.putImageData(img, 0, 0); return c.toDataURL('image/png').split(',')[1];
   }, [w, h]);
   const photo = Buffer.from(await draw(1600, 1200), 'base64'), thumb = Buffer.from(await draw(480, 360), 'base64');
+  // Camera-sized originals, like photos uploaded straight from a phone (~4000×3000).
+  const large = Buffer.from(await draw(4000, 3000), 'base64');
   await page.close();
-  return { photo, thumb };
+  return { photo, thumb, large };
 }
 
 const pythonCode = Array.from({ length: 60 }, (_, i) => i % 6 === 0 ? `def step_${i}(values, alpha=0.5):` : `    total_${i} = sum(v * alpha for v in values if v > ${i})  # running ${i}`).join('\n');
 const objectMakers = {
   image: (i) => ({ kind: 'image', src: `/api/canvases/${CANVAS_ID}/images/i${i}.png`, filename: `photo${i}.png` }),
+  'image-large': (i) => ({ kind: 'image', src: `/api/canvases/${CANVAS_ID}/large/l${i}.png`, filename: `camera${i}.png` }),
   pdf: (i) => ({ kind: 'pdf', src: `/api/canvases/${CANVAS_ID}/pdfs/${uuid(i)}`, filename: `report${i}.pdf` }),
   code: () => ({ kind: 'text', renderMode: 'code', language: 'python', filename: 'model.py', text: pythonCode }),
   drawing: () => ({ kind: 'stroke', color: '#2563eb', strokeWidth: 4, brush: 'pen', opacity: 1, simulatePressure: true, complete: true }),
@@ -141,6 +145,16 @@ function shapeField({ count = 240, distinctDepth = false, styled = 0, flow = 0 }
   return items;
 }
 
+/** The smart-router agent template (input, router, agents, output) laid out at the canvas centre. */
+function agentTeam(offsetX = 0) {
+  let n = 0;
+  const root = { ...createOrchestratorItem({ mode: 'graph' }), x: 0.24 + offsetX, y: 0.2, width: 0.2, height: 0.24, permission: ['default'] };
+  const { updatedOrchestrator, createdEntries } = buildMultiAgentTemplate('smart-router-team', `orch${offsetX}`, root, ['default'], () => `a${offsetX}-${n++}`);
+  const items = { [`orch${offsetX}`]: updatedOrchestrator };
+  for (const { id, item } of createdEntries) items[id] = item.kind === 'connector' ? item : { ...item, x: item.x + offsetX };
+  return items;
+}
+
 const SCENARIOS = {
   'empty': { label: '빈 캔버스', items: () => ({}) },
   'shapes-240': { label: '도형·텍스트 240개 (기본 깊이)', items: () => shapeField({}) },
@@ -148,6 +162,9 @@ const SCENARIOS = {
   'styled-24': { label: '도형 240개 중 24개 고급 스타일(그림자·블러·필터)', items: () => shapeField({ styled: 24 }) },
   'flow-24': { label: '도형 240개 + 흐름 애니메이션 연결선 24개', items: () => shapeField({ flow: 24 }) },
   'image-8': { label: '이미지 8개 (1600×1200)', items: () => gridOfKinds(['image'], 8) },
+  'image-large-8': { label: '이미지 8개 (4000×3000 원본)', items: () => gridOfKinds(['image-large'], 8) },
+  'agents': { label: '멀티 에이전트 템플릿 (입력·라우터·에이전트·출력 노드)', items: () => agentTeam() },
+  'agents-images': { label: '멀티 에이전트 템플릿 + 4000×3000 이미지 8개', items: () => ({ ...gridOfKinds(['image-large'], 8), ...agentTeam(0.02) }) },
   'pdf-8': { label: 'PDF 8개 (3쪽 벡터 문서)', items: () => gridOfKinds(['pdf'], 8) },
   'code-8': { label: '코드 객체 8개 (60줄)', items: () => gridOfKinds(['code'], 8) },
   'drawing-8': { label: '드로잉 8개 (120점)', items: () => gridOfKinds(['drawing'], 8) },
@@ -182,6 +199,7 @@ async function openScenario(name) {
   await ctx.route((u) => u.pathname.startsWith('/api/'), (r) => {
     const p = new URL(r.request().url()).pathname;
     if (p.includes('/images/')) return r.fulfill({ body: assets.photo, contentType: 'image/png' });
+    if (p.includes('/large/')) return r.fulfill({ body: assets.large, contentType: 'image/png' });
     if (p.includes('/pdfs/')) return r.fulfill({ body: assets.pdf, contentType: 'application/pdf' });
     let data = { canvas_id: CANVAS_ID, canvas_name: 'bench' };
     if (p === '/api/auth/session/refresh') data = { tokenType: 'Bearer', accessToken: token, user };

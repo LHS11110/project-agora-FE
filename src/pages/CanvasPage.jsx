@@ -80,16 +80,10 @@ import { CONNECTOR_METRICS_EVENT } from '../canvas/connectors/objectMetrics.js';
 import CanvasVersionDialog from '../canvas/github/CanvasVersionDialog.jsx';
 import CanvasAsCodeDialog from '../canvas/asCode/CanvasAsCodeDialog.jsx';
 import { createBlueprintStore } from '../canvas/runtime/blueprintStore.js';
-import { createMultiAgentStore } from '../canvas/agents/multiAgentStore.js';
-import MultiAgentActivity from '../canvas/agents/MultiAgentActivity.jsx';
-import { buildMultiAgentTemplate, isAgentCanvasObject, isAgentOrchestratorItem } from '../canvas/agents/agentCanvasModel.js';
-import { purgeAgentKeys } from '../components/agentCredentials.js';
-import { requireAgentConsent, reviewAgentPrompt } from '../components/agentConsent.js';
-import { describeAgentImages, prepareAgentImages, withImageNote } from '../canvas/agents/agentImages.js';
-import { loadAgentImageBlob } from '../canvas/agents/agentImageTransport.js';
 import Timer, {initialTimer} from '../canvas/CanvasTimer.jsx';
-import CanvasAgentLauncher from '../components/CanvasAgentLauncher.jsx';
-import CanvasAgentPanel from '../components/CanvasAgentPanel.jsx';
+import ManagementTerminalLauncher from '../canvas/terminal/ManagementTerminalLauncher.jsx';
+import { createCanvasMcpEngine } from '../canvas/mcp/canvasMcpEngine.js';
+import { createCanvasMcpBridge } from '../canvas/mcp/canvasMcpBridge.js';
 import RuntimeSettingsDialog from '../canvas/runtime/RuntimeSettingsDialog.jsx';
 import { executeCanvasCode, rejectRuntimeSocketRequests, settleRuntimeSocketResponse } from '../canvas/runtime/executeCanvasCode.js';
 import useCodeExecutionShortcut from '../canvas/runtime/useCodeExecutionShortcut.js';
@@ -115,6 +109,7 @@ import { PreloadImageSelector } from '../canvas/viewportPreload.js';
 import { prefetchAuthenticatedImages } from '../components/authenticatedImageCache.js';
 import ShareComposer from '../components/ShareComposer.jsx';
 const CanvasLayerObjects = lazy(() => import('../canvas/CanvasLayerObjects.jsx'));
+const CanvasManagementTerminal = lazy(() => import('../canvas/terminal/CanvasManagementTerminal.jsx'));
 import VectorLayer from '../canvas/DepthVectorLayer.jsx';
 import { SocketSendBudget } from '../canvas/socketSendBudget.js';
 import LaserLayer from '../components/LaserLayer.jsx';
@@ -218,18 +213,14 @@ function CanvasWorkspace() {
   const [canvasCodeSource, setCanvasCodeSource] = useState(null);
   const [showRuntimeSettings, setShowRuntimeSettings] = useState(false);
   const [showMonitoring, setShowMonitoring] = useState(false);
-  const [showAgent, setShowAgent] = useState(false);
-  const [agentBusy, setAgentBusy] = useState(false);
-  const [multiAgentBusy, setMultiAgentBusy] = useState(false);
+  const [showManagementTerminal, setShowManagementTerminal] = useState(false);
+  const terminalOpenedRef = useRef(false); if (showManagementTerminal) terminalOpenedRef.current = true;
+  const [mgmtVmConnected, setMgmtVmConnected] = useState(false);
   const { canvasId } = useParams();
   const [personalTimer, setPersonalTimer] = useState(initialTimer);
   const liveContent=useMemo(()=>createLiveContentRegistry(),[canvasId]);
   const liveContentIds=useSyncExternalStore(liveContent.subscribe,liveContent.getSnapshot,liveContent.getSnapshot);
   const { token, user } = useAuth();
-  const agentTokenRef = useRef(token);
-  agentTokenRef.current = token;
-  const agentUserRef = useRef(null);
-  agentUserRef.current = user?.user_id ?? null;
   const [portfolioViewing, setPortfolioViewing] = useState(false), [portfolioIndex, setPortfolioIndex] = useState(0), [portfolioSettings, setPortfolioSettings] = useState(false), [portfolioLocked, setPortfolioLocked] = useState(false);
   const frameStore = useMemo(() => createFrameStore(), []), framePages = useSyncExternalStore(frameStore.subscribe, frameStore.getSnapshot, frameStore.getSnapshot);
   const currentFrameRef = useRef(null), presentationPendingRef = useRef(null), presentationBusy = useRef(0), seenCursor = useRef(''), [presentationSending, setPresentationSending] = useState(false);
@@ -251,51 +242,11 @@ function CanvasWorkspace() {
   const saveBlueprintValueRef=useRef(()=>false);
   const saveBlueprintOutputRef = useRef(() => false);
   const saveRuntimeStateRef = useRef(() => false);
-  const saveAgentItemRef = useRef(() => false);
-  const saveAgentTextOutputRef = useRef(() => false);
-  const getAgentAnchorRef = useRef(() => ({ x: 0, y: 0 }));
   const runtimeStore = useMemo(() => createBlueprintStore({
     getItems: () => itemsRef.current,
     execute: ({ onOutput, ...request }) => runtimeRequestRef.current(request, onOutput), saveOutput: (id, records) => saveBlueprintOutputRef.current(id, records), saveState: (id, state) => saveRuntimeStateRef.current(id, state),saveValue:(id,patch)=>saveBlueprintValueRef.current(id,patch)
   }), []);
-  useEffect(purgeAgentKeys, []);
-  const multiAgentStore = useMemo(() => createMultiAgentStore({
-    getItems: () => itemsRef.current,
-    hasAgentAccess: () => agentUserRef.current != null && canUseCanvas(accessRef.current, 'read'),
-    executeAgent: async ({ operation, image_refs: imageRefs = [], ...agent }, onOutput, signal) => {
-      if (!multiAgentStore.hasAgentAccess()) {
-        throw Object.assign(new Error(ui('캔버스에 연결해야 AI 에이전트를 사용할 수 있습니다.')), { code: 'AGENT_SCOPE_DENIED' });
-      }
-      const consentVersion = await requireAgentConsent(agentTokenRef.current, operation);
-      let images = [];
-      if (operation === 'run') {
-        if (imageRefs.length) onOutput?.(ui('첨부 이미지를 준비하는 중'));
-        const prepared = await prepareAgentImages(imageRefs, url => loadAgentImageBlob(url, agentTokenRef.current));
-        images = prepared.images;
-        const message = withImageNote(agent.message, describeAgentImages(prepared.images, prepared.failed));
-        let approved;
-        try {
-          approved = await reviewAgentPrompt(message, signal, { images: prepared.previews, failed: prepared.failed });
-        } finally {
-          for (const preview of prepared.previews) URL.revokeObjectURL(preview.url);
-        }
-        if (!approved || signal?.aborted) {
-          throw Object.assign(new Error(ui('AI 요청 전송을 취소했습니다.')), { code: 'AGENT_ABORTED' });
-        }
-        if (!multiAgentStore.hasAgentAccess()) throw new Error('AGENT_SCOPE_DENIED');
-        agent = { ...agent, message };
-      }
-      return runtimeRequestRef.current({ action: 'agent', operation, agent: { ...agent, consent_version: consentVersion, ...(images.length ? { images } : {}) } }, onOutput);
-    },
-    getAnchor: id => getAgentAnchorRef.current(id),
-    saveOutput: (id, records) => saveBlueprintOutputRef.current(id, records),
-    saveValue: (id, patch) => saveBlueprintValueRef.current(id, patch),
-    saveState: (id, state) => saveRuntimeStateRef.current(id, state),
-    saveAgentItem: (id, patch) => saveAgentItemRef.current(id, patch),
-    saveTextOutput: (id, text) => saveAgentTextOutputRef.current(id, text),
-    onBusyChange: setMultiAgentBusy,
-  }), []);
-  useEffect(() => { runtimeStore.resume(); multiAgentStore.resume(); return () => { runtimeStore.dispose(); multiAgentStore.dispose(); }; }, [runtimeStore, multiAgentStore]);
+  useEffect(() => { runtimeStore.resume(); return () => { runtimeStore.dispose(); }; }, [runtimeStore]);
   const navigate = useNavigate();
   const boardRef = useRef(null);
   const cancelCameraMotionRef = useRef(() => { });
@@ -413,8 +364,6 @@ function CanvasWorkspace() {
   });
   const [settings, setSettings] = useState(null);
   const [connection, setConnection] = useState('connecting');
-  const agentEligible = user?.user_id != null && canUseCanvas(capabilities, 'read');
-  const agentAccess = connection === 'connected' && agentEligible;
   const [reconnectEpoch, setReconnectEpoch] = useState(0);
   const [error, setError] = useState('');
   const { eraserWidth, changeEraserWidth, eraserMode, changeEraserMode } = useEraserSize();
@@ -720,11 +669,6 @@ function CanvasWorkspace() {
     patchItems({ [id]: { ...previous, runtimeResults: records } });
     return true;
   };
-  saveAgentItemRef.current = (id, patch) => {
-    const previous = itemsRef.current[String(id)];
-    if (!hostStatus.editable || !previous || !isAgentCanvasObject(previous) || !canWriteItem(previous) || previous.locked) return false;
-    return patchItems({ [String(id)]: { ...previous, ...patch } }) !== false;
-  };
   const hostReadyRef = useRef(false);
   hostReadyRef.current = hostStatus.editable;
   useEffect(() => {
@@ -973,8 +917,7 @@ function CanvasWorkspace() {
     const key = String(id);
     const previous = itemsRef.current[key];
     const mediaOnly = (portfolioViewingRef.current && ['pdf', 'link'].includes(previous?.kind) && update && typeof update === 'object' && Object.keys(update).length > 0 && Object.keys(update).every(key => ['mediaState', 'mediaLoop', 'pdfPage'].includes(key)) || portfolioViewingRef.current && previous?.kind === 'value' && update && typeof update === 'object' && Object.keys(update).length > 0 && Object.keys(update).every(key => ['valueNumber', 'valueText'].includes(key))) && canUseItem(previous, accessRef.current, 'write');
-    const agentEdgeUpdate = previous?.kind === 'connector' && update && typeof update === 'object' && Object.keys(update).length > 0 && Object.keys(update).every(field => ['format', 'label', 'labelMode'].includes(field));
-    if (!(['table', 'chart', 'question', 'value', 'pdf', 'link'].includes(previous?.kind) || ['notebook', 'notebook-cell', 'timer'].includes(previous?.runtimeRole) || isAgentCanvasObject(previous) || agentEdgeUpdate) || !hostSessionRef.current.editable || isObjectLocked(previous) || (!canWriteItem(previous) && !mediaOnly)) return false;
+    if (!(['table', 'chart', 'question', 'value', 'pdf', 'link'].includes(previous?.kind) || ['notebook', 'notebook-cell', 'timer'].includes(previous?.runtimeRole)) || !hostSessionRef.current.editable || isObjectLocked(previous) || (!canWriteItem(previous) && !mediaOnly)) return false;
     const nextItem = typeof update === 'function' ? update(previous) : { ...previous, ...update };
     if (!nextItem || nextItem === previous) return false;
     itemsRef.current = changeItems(itemsRef.current, { [key]: nextItem });
@@ -1626,6 +1569,7 @@ function CanvasWorkspace() {
   const selectedObjectIds = useMemo(() => selectedItemIds.filter(id => Boolean(items[id])), [selectedObjectIdsKey]);
   const selectedObjectIdSet = useMemo(() => (selectedObjectIds.length ? new Set(selectedObjectIds) : EMPTY_ID_SET), [selectedObjectIds]);
   const domSelection = useMemo(() => (selectedObjectIdSet.size > 0 && selectedObjectIdSet.size <= 64 ? selectedObjectIdSet : EMPTY_ID_SET), [selectedObjectIdSet]);
+  // Objects whose DOM has been captured are drawn by the GPU until they are used.
   const gpuStore = useMemo(() => createGpuObjectStore(), []);
   const gpuObjects = useSyncExternalStore(gpuStore.subscribe, gpuStore.getSnapshot, gpuStore.getSnapshot);
   const styledDomIds = useMemo(() => {
@@ -1853,7 +1797,7 @@ function CanvasWorkspace() {
     } else {
       setHighlightPulse({ id: key, key: createId() });
     }
-    if (mode === 'agent') focusCanvasObject(key, { select: false });
+    if (mode === 'mcp') focusCanvasObject(key, { select: false });
   }
 
   const focusCanvasObject = (id, { select = true } = {}) => {
@@ -2145,7 +2089,7 @@ function CanvasWorkspace() {
       window.addEventListener('keydown', onUndo, true); window.addEventListener('beforeinput', onNativeUndo, true);
       return () => { window.removeEventListener('keydown', onUndo, true); window.removeEventListener('beforeinput', onNativeUndo, true); };
     }, [undo, undoCanvas]);
-    useCodeExecutionShortcut({ canExecuteItem, selectedIds: selectedObjectIds, selectedIdsRef, itemsRef, editingId, editingIdRef, sessionRef: hostSessionRef, dragRef, store: runtimeStore, multiAgentStore, onMessage: setToast });
+    useCodeExecutionShortcut({ canExecuteItem, selectedIds: selectedObjectIds, selectedIdsRef, itemsRef, editingId, editingIdRef, sessionRef: hostSessionRef, dragRef, store: runtimeStore, onMessage: setToast });
     useCanvasKeyboardNudge({ canWriteItem, activeTool, editingId, selectedIds: selectedObjectIds, itemsRef, sessionRef: hostSessionRef, dragRef, moveItems, flushMoves });
     useEffect(() => {
       const isEditableTarget = (target) => target instanceof HTMLElement
@@ -2384,58 +2328,6 @@ function CanvasWorkspace() {
       }
     }, [canvasId, hostStatus.editable, items, canWriteItem]);
     runtimeStore.connectTerminal = (objectId, request) => openTerminalSocket({ canvasId, token, user, objectId, ...request });
-    getAgentAnchorRef.current = id => {
-      const target = itemsRef.current[String(id)];
-      return target ? { x: Number(target.x) || 0, y: Number(target.y) || 0 } : centeredItemPosition(0, 0);
-    };
-    saveAgentTextOutputRef.current = (id, text) => {
-      const key = String(id);
-      const previous = itemsRef.current[key];
-      if (!hostSessionRef.current.editable || !previous || !canWriteItem(previous) || isObjectLocked(previous)) return false;
-      if (isCollaborativeItem(previous)) {
-        updateCollaborativeText(key, text);
-        saveCollaborativeItemRef.current?.(key, { silent: true });
-        return true;
-      }
-      return false;
-    };
-    multiAgentStore.focusCanvasObject = focusCanvasObject;
-    multiAgentStore.uploadAgentImage = canWriteCanvas ? async (file) => {
-      if (!canvasImageFile(file)) throw new Error(ui('PNG·JPG·WebP·BMP·AVIF 이미지를 선택해주세요.'));
-      const body = new FormData();
-      body.append('file', file);
-      const resource = await api(`/api/canvases/${encodeURIComponent(canvasId)}/media`, { method: 'POST', body, token, requireCanvasTransport: true });
-      if (resource?.mediaType !== 'image' || !resource.url) throw new Error(ui('이미지 파일만 올릴 수 있어요.'));
-      return resource.url;
-    } : null;
-    multiAgentStore.openAgentPanel = agentAccess ? () => setShowAgent(true) : null;
-    multiAgentStore.patchConnector = (connectorId, patch) => updateTableItem(connectorId, patch);
-    multiAgentStore.startConnectorFrom = (sourceId) => {
-      if (!hostSessionRef.current.editable || !canWriteCanvas) return;
-      finishEditing(editingId);
-      setActiveTool('connect');
-      setConnectionStartId(String(sourceId));
-      setToast(ui('도착 오브젝트를 선택해 연결을 완성하세요.'));
-    };
-    multiAgentStore.createTemplate = (orchestratorId, templateId) => {
-      const root = itemsRef.current[String(orchestratorId)];
-      if (!root || !isAgentOrchestratorItem(root) || !hostSessionRef.current.editable || !canWriteItem(root) || isObjectLocked(root)) return false;
-      try {
-        const { updatedOrchestrator, createdEntries } = buildMultiAgentTemplate(templateId, String(orchestratorId), root, root.permission || permission, createId);
-        const snapInterval = activeGridInterval(snapToGrid, gridSpacing);
-        const changes = { [String(orchestratorId)]: updatedOrchestrator };
-        for (const { id: entryId, item } of createdEntries) {
-          const placed = item.kind === 'connector' ? item : snapNewItem(item, snapInterval, boardSize);
-          changes[entryId] = makeCollaborativeItem(placed);
-        }
-        const ok = patchItems(changes);
-        if (ok) refreshSpatialIndex(Object.keys(changes));
-        return ok;
-      } catch (error) {
-        setToast(error.message);
-        return false;
-      }
-    };
     const panelLayout = usePanelLayout();
     const autoOpenedInspectorRef = useRef(false);
     const prevSelectionCountRef = useRef(selectedObjectIds.length);
@@ -2478,7 +2370,7 @@ function CanvasWorkspace() {
       }
     };
     const closeMonitoring = useCallback(() => setShowMonitoring(false), []);
-    const watch = useCanvasWatch({ canvasId, connection, sendRaw, camera, setCamera: applyCanvasCamera, boardRef, state: watchState, setState: setWatchState, onFollow: () => { setPortfolioViewing(false); setPortfolioLocked(false); finishEditing(editingIdRef.current); cancelStageGesture(); cancelPanInertia(); setShowAgent(false); setShowRuntimeSettings(false); setShowCanvasCode(false); setShowVersions(false); } });
+    const watch = useCanvasWatch({ canvasId, connection, sendRaw, camera, setCamera: applyCanvasCamera, boardRef, state: watchState, setState: setWatchState, onFollow: () => { setPortfolioViewing(false); setPortfolioLocked(false); finishEditing(editingIdRef.current); cancelStageGesture(); cancelPanInertia(); setShowManagementTerminal(false); setShowRuntimeSettings(false); setShowCanvasCode(false); setShowVersions(false); } });
     useEffect(() => { if (!watchState.watching_id) return; const block = event => { if (event.target.closest?.('input,textarea,[contenteditable="true"]') || event.key === 'Escape' || event.key === 'Tab') return; event.preventDefault(); event.stopImmediatePropagation(); }; window.addEventListener('keydown', block, true); return () => window.removeEventListener('keydown', block, true); }, [watchState.watching_id]);
     const canvasParticipants = useParticipantProfiles(settings?.participants, token, user);
     const { backgroundColor, setBackgroundColor, backgroundStyle } = useCanvasBackground(canvasId);
@@ -2791,17 +2683,64 @@ function CanvasWorkspace() {
       onUploadChatMedia: (...args) => uploadChatMedia(...args),
       onChatHighlightExpired: () => setChatHighlight(null),
       onChatHighlightVisible: () => { if (chatJumpNote) { comments.dismiss(chatJumpNote); setChatJumpNote(null); } },
-      onAgentBusyChange: (...args) => setAgentBusy(...args),
-      onAgentClose: () => setShowAgent(false),
-      onAgentRequest: async ({ operation, ...agent }, onOutput) => {
-        const result = await executeCanvasCode({ canvasId, action: 'agent', operation, agent, sendRaw, pendingRequests: runtimeSocketRequestsRef.current }, onOutput);
-        if (typeof result.highlight_id === 'string') highlightObject(result.highlight_id, 'agent');
-        return result;
-      },
     };
     const uiActions = useMemo(() => Object.fromEntries(
       Object.keys(uiActionsRef.current).map((key) => [key, (...args) => uiActionsRef.current[key](...args)])
     ), []);
+
+    const mcpContextRef = useRef(null);
+    mcpContextRef.current = {
+      canvasId,
+      canvasName: canvas?.canvas_name || settings?.canvas_name || '',
+      connection,
+      editable: hostStatus.editable,
+      watching: Boolean(watchState.watching_id),
+      capabilities,
+      settings,
+      participants: canvasParticipants,
+      onlineParticipants,
+      getItems: () => itemsRef.current,
+      getSelectedIds: () => selectedIdsRef.current,
+      permission,
+      canvasCodeApi,
+      createId,
+      canWriteCanvas,
+      canWriteItem,
+      canExecuteItem,
+      selectItems,
+      focusCanvasObject,
+      highlightObject,
+      updateItemLocked,
+      updateItemHidden: (ids, hidden) => updateItemHidden(ids, hidden),
+      sendSettings: (field, value) => requestSettings(field, value),
+      runtimeStore,
+    };
+    const mcpEngine = useMemo(() => createCanvasMcpEngine(() => mcpContextRef.current), []);
+    const mcpBridge = useMemo(() => createCanvasMcpBridge({ engine: mcpEngine, canvasId }), [mcpEngine, canvasId]);
+    const mcpBridgeState = useSyncExternalStore(mcpBridge.subscribe, mcpBridge.getState, mcpBridge.getState);
+    useEffect(() => () => mcpBridge.dispose(), [mcpBridge]);
+    useEffect(() => {
+      if (connection === 'connected') void mcpBridge.autoConnectDevBridge();
+    }, [connection, mcpBridge]);
+    useEffect(() => {
+      window.frelogCanvasMcp = mcpEngine;
+      return () => { if (window.frelogCanvasMcp === mcpEngine) delete window.frelogCanvasMcp; };
+    }, [mcpEngine]);
+    useEffect(() => {
+      const onTerminalShortcut = (event) => {
+        if (event.isComposing || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey)) return;
+        if (event.code !== 'Backquote') return;
+        const target = event.target instanceof HTMLElement ? event.target : null;
+        if (target?.closest?.('.canvas-as-code-overlay, .canvas-management-dialog, .runtime-settings-overlay, .monaco-editor, .canvas-terminal')) return;
+        if (!target?.closest?.('#canvas-management-terminal') && target?.matches?.('input, textarea, select, [contenteditable="true"]')) return;
+        if (watchState.watching_id || !canvasSnapshotLoadedRef.current) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setShowManagementTerminal(value => !value);
+      };
+      window.addEventListener('keydown', onTerminalShortcut, true);
+      return () => window.removeEventListener('keydown', onTerminalShortcut, true);
+    }, [watchState.watching_id]);
 
 
     return <LiveContentContext.Provider value={liveContent}><WebAssetsContext.Provider value={webAssetStore}><AnimationContext.Provider value={animationStore}><ProjectContext.Provider value={projectStore}><div className={`canvas-app-page${portfolioViewing ? ' portfolio-view' : ''}`} data-presentation-settings={portfolioSettings} style={portfolioViewing && presentationPage?.frame ? { '--frame-screen-left': `${presentationPage.frame.x * boardSize.width * camera.scale + camera.x}px`, '--frame-screen-top': `${presentationPage.frame.y * boardSize.height * camera.scale + camera.y}px`, '--frame-screen-width': `${presentationPage.frame.width * boardSize.width * camera.scale}px`, '--frame-screen-height': `${presentationPage.frame.height * boardSize.height * camera.scale}px`, '--frame-view-fill': presentationPage.frame.fill || '#fff', '--frame-content-color': isColorDark(presentationPage.frame.fill || '#fff') ? '#f0f1f5' : '#1e2029', '--frame-content-muted': isColorDark(presentationPage.frame.fill || '#fff') ? '#a3a4bb' : '#5f6377' } : undefined} data-frame-view={Boolean(portfolioViewing && presentationPage?.frameId)} data-theme={theme} data-info-collapsed={chrome.collapsed.info}>
@@ -2818,7 +2757,7 @@ function CanvasWorkspace() {
           <ResizablePanel {...toolsHandle}><CanvasToolPanel onOpenAnchors={uiActions.onOpenAnchors} activeTool={activeTool} onSelectTool={uiActions.onSelectTool} color={color} onColorChange={uiActions.onColorChange} onUploadPdf={uiActions.onUploadPdf} onUploadSheet={uiActions.onUploadSheet} onUploadImage={uiActions.onUploadImage} onUploadMedia={uiActions.onUploadMedia} favoriteColors={favoriteColors} onSaveFavorite={uiActions.onSaveFavorite} /></ResizablePanel>
           <CanvasQuickDock anchors={personalAnchors} setAnchors={uiActions.setAnchors} selectedItemIds={selectedItemIds} onNavigateAnchor={uiActions.onNavigateAnchor} allowPageKeys={selectedItemIds.length === 0 && !portfolioViewing} navigationGuard={uiActions.navigationGuard} shortcutGuard={uiActions.shortcutGuard} undoCount={undoCount} onUndo={uiActions.onUndo} canUndo={!watchState.watching_id && hostStatus.editable && editingId == null} canWrite={canWriteCanvas} activeTool={activeTool} onSelectTool={uiActions.onSelectTool} onUploadImage={uiActions.onUploadImage}
             toolsExpanded={!toolsHandle.collapsed} onToggleTools={uiActions.onToggleTools} />
-          <main className="board-region">{agentAccess && <CanvasAgentLauncher open={showAgent} busy={agentBusy || multiAgentBusy} disabled={Boolean(watchState.watching_id) || !canvasSnapshotLoadedRef.current} onClick={() => setShowAgent(value => !value)} />}<MultiAgentActivity store={multiAgentStore} onFocusObject={focusCanvasObject} /><div className="board-topline"><div className="board-toolbar-actions"><button className="board-toggle" disabled={!canvasSnapshotLoadedRef.current} onClick={() => { finishEditing(editingId); setShowVersions(false); setCanvasCodeSource(null); setShowCanvasCode(true); }}><Icon name="code" size={15} />{ui("캔버스 코드")}</button><button className="board-toggle" title={ui("변경 이력")} aria-haspopup="dialog" disabled={!canvasSnapshotLoadedRef.current} onClick={() => { finishEditing(editingId); setShowCanvasCode(false); setShowVersions(true); }}><Icon name="document" size={15} />{ui("변경 이력")}</button><button className="board-toggle" disabled={!canvasSnapshotLoadedRef.current} onClick={() => setShowRuntimeSettings(true)}><Icon name="settings" size={15} />{ui("실행 환경")}</button><button className="zoom-button" disabled={camera.scale >= MAX_CANVAS_SCALE - 1e-6} aria-label={ui("확대")} title={ui("클릭: 한 단계 확대 · 길게 누르기: 계속 확대")} onPointerDown={(event) => startZoomHold(event, 1 + 0.3 * zoomSensitivity)} onPointerUp={stopZoomHold} onPointerCancel={cancelZoomHold} onLostPointerCapture={stopZoomHold} onClick={() => clickZoom(1 + 0.3 * zoomSensitivity)}>+</button><span className="zoom-value">{formatCanvasZoom(camera.scale)}</span><button className="zoom-button" disabled={camera.scale <= MIN_CANVAS_SCALE + 1e-6} aria-label={ui("축소")} title={ui("클릭: 한 단계 축소 · 길게 누르기: 계속 축소")} onPointerDown={(event) => startZoomHold(event, 1 / (1 + 0.3 * zoomSensitivity))} onPointerUp={stopZoomHold} onPointerCancel={cancelZoomHold} onLostPointerCapture={stopZoomHold} onClick={() => clickZoom(1 / (1 + 0.3 * zoomSensitivity))}>−</button><button className="zoom-button zoom-reset" onClick={() => { cancelPanInertia(); setCamera(fitCanvasCamera(viewportSize)); }}>{ui("맞춤")}</button><button className={`board-toggle${showGrid ? ' active' : ''}`} onClick={toggleGrid} aria-pressed={showGrid}><Icon name="grid" size={15} />{"" + ui("격자") + " "}{showGrid ? ui("켜짐") : ui("꺼짐")}</button></div></div>
+          <main className="board-region">{user?.user_id != null && canUseCanvas(capabilities, 'read') && <ManagementTerminalLauncher open={showManagementTerminal} bridgeConnected={mcpBridgeState.status === 'connected'} vmConnected={mgmtVmConnected} disabled={Boolean(watchState.watching_id) || !canvasSnapshotLoadedRef.current} onClick={() => setShowManagementTerminal(value => !value)} />}<div className="board-topline"><div className="board-toolbar-actions"><button className="board-toggle" disabled={!canvasSnapshotLoadedRef.current} onClick={() => { finishEditing(editingId); setShowVersions(false); setCanvasCodeSource(null); setShowCanvasCode(true); }}><Icon name="code" size={15} />{ui("캔버스 코드")}</button><button className="board-toggle" title={ui("변경 이력")} aria-haspopup="dialog" disabled={!canvasSnapshotLoadedRef.current} onClick={() => { finishEditing(editingId); setShowCanvasCode(false); setShowVersions(true); }}><Icon name="document" size={15} />{ui("변경 이력")}</button><button className="board-toggle" disabled={!canvasSnapshotLoadedRef.current} onClick={() => setShowRuntimeSettings(true)}><Icon name="settings" size={15} />{ui("실행 환경")}</button><button className="zoom-button" disabled={camera.scale >= MAX_CANVAS_SCALE - 1e-6} aria-label={ui("확대")} title={ui("클릭: 한 단계 확대 · 길게 누르기: 계속 확대")} onPointerDown={(event) => startZoomHold(event, 1 + 0.3 * zoomSensitivity)} onPointerUp={stopZoomHold} onPointerCancel={cancelZoomHold} onLostPointerCapture={stopZoomHold} onClick={() => clickZoom(1 + 0.3 * zoomSensitivity)}>+</button><span className="zoom-value">{formatCanvasZoom(camera.scale)}</span><button className="zoom-button" disabled={camera.scale <= MIN_CANVAS_SCALE + 1e-6} aria-label={ui("축소")} title={ui("클릭: 한 단계 축소 · 길게 누르기: 계속 축소")} onPointerDown={(event) => startZoomHold(event, 1 / (1 + 0.3 * zoomSensitivity))} onPointerUp={stopZoomHold} onPointerCancel={cancelZoomHold} onLostPointerCapture={stopZoomHold} onClick={() => clickZoom(1 / (1 + 0.3 * zoomSensitivity))}>−</button><button className="zoom-button zoom-reset" onClick={() => { cancelPanInertia(); setCamera(fitCanvasCamera(viewportSize)); }}>{ui("맞춤")}</button><button className={`board-toggle${showGrid ? ' active' : ''}`} onClick={toggleGrid} aria-pressed={showGrid}><Icon name="grid" size={15} />{"" + ui("격자") + " "}{showGrid ? ui("켜짐") : ui("꺼짐")}</button></div></div>
             <div className="canvas-stage" data-grid-spacing={gridSpacing.x} data-grid-spacing-x={gridSpacing.x} data-grid-spacing-y={gridSpacing.y} style={backgroundStyle} ref={boardRef} tabIndex={-1} {...stagePointerHandlers({
               disabled: Boolean(watchState.watching_id), touchNavigation, activeTool, dragRef, panRef, spacePressedRef, startPan, cancelCameraMotion: cancelPanInertia, startDrawing, moveDrawing, stopDrawing, moveObject, stopObjectDrag, hideCursor, sendCursorPosition, pickVector: (event, doubleClick = false, capture = false) => {
                 if (!['select', 'connect'].includes(activeTool) || event.button !== 0 || event.target.closest?.('.stage-label, button, input, textarea')) return false;
@@ -2852,7 +2791,7 @@ function CanvasWorkspace() {
               <BlurBudgetContext.Provider value={blurBudgetIds}><div className="canvas-scene" ref={sceneRef} style={sceneStyle}>
                 {renderGroups.map((layer, index) => <div className="canvas-depth-layer" key={layer.key} data-depth={layer.depths.at(-1)} style={{ position: 'absolute', inset: 0, zIndex: index + 1, pointerEvents: 'none' }}>
                   <Suspense fallback={null}><VectorLayer token={token} style={vectorLayerStyle} worldSize={boardSize} items={layer.vectors} referenceItems={items} routingRevision={spatialIndex.stats.boundsCalculated} inkItems={layer.inkItems} previewStrokes={layer.hasDepthZero ? remoteDrawingStrokes : undefined} camera={camera} onReady={layer.hasDepthZero ? uiActions.onVectorDraftReady : undefined} onDragReady={getVectorDragCallback(layer.key)} onGpuObjectPresented={gpuStore.confirm} /></Suspense>
-                  <div className="canvas-world-layer" style={worldLayerStyle}><PresentationContext.Provider value={portfolioViewing}><VisibilityContext.Provider value={visibilityContextValue}><Suspense fallback={null}><CanvasLayerObjects pendingEntrance={pendingEntrance} objects={layer.domObjects} allItems={items} domSelection={domSelection} editingId={editingId} connectionStartId={connectionStartId} world={boardSize} scale={representationScale} token={token} runtimeStore={runtimeStore} multiAgentStore={multiAgentStore} selected={selectedObjectIdSet} singleSelection={hasSingleSelection} activeTool={activeTool} dirtyItems={dirtyItems} editorsByItem={editorsByItem} actions={objectActions} access={capabilities} canWriteItem={uiActions.canWriteItem} canExecuteItem={canExecuteItem} /></Suspense></VisibilityContext.Provider></PresentationContext.Provider></div>
+                  <div className="canvas-world-layer" style={worldLayerStyle}><PresentationContext.Provider value={portfolioViewing}><VisibilityContext.Provider value={visibilityContextValue}><Suspense fallback={null}><CanvasLayerObjects pendingEntrance={pendingEntrance} objects={layer.domObjects} allItems={items} domSelection={domSelection} editingId={editingId} connectionStartId={connectionStartId} world={boardSize} scale={representationScale} token={token} runtimeStore={runtimeStore} selected={selectedObjectIdSet} singleSelection={hasSingleSelection} activeTool={activeTool} dirtyItems={dirtyItems} editorsByItem={editorsByItem} actions={objectActions} access={capabilities} canWriteItem={uiActions.canWriteItem} canExecuteItem={canExecuteItem} /></Suspense></VisibilityContext.Provider></PresentationContext.Provider></div>
                 </div>)}
                 <div className="canvas-world-layer" style={worldLayerOverlayStyle}>
                   <AlignmentGuidesOverlay store={guideStore} width={boardSize.width} height={boardSize.height} />
@@ -2997,11 +2936,20 @@ function CanvasWorkspace() {
             updateNewConnectorHead: uiActions.updateNewConnectorHead,
             updateNewShapeArrowHead: uiActions.updateNewShapeArrowHead,
             updateShapeArrowBend: uiActions.updateShapeArrowBend,
-            multiAgentStore,
-            updateAgentItem: uiActions.updateChartItem,
             zoomSensitivity
           }} /></Suspense></ResizablePanel>
           <ScreenShareViewer voice={voice} /><ResizablePanel {...panelLayout.handle('chat')} title={ui('채팅 · 통화')} callActive={voice.state.active}><CanvasChatPanel token={token} voice={voice} tab={communicationTab} onTabChange={uiActions.onChatTabChange} canWrite={canUseCanvas(capabilities, 'write')} chatHistoryLoading={chatHistoryLoading} connection={connection} hasOlderMessages={hasOlderMessages} loadOlderMessages={uiActions.loadOlderMessages} message={message} messages={messages} setMessage={uiActions.setMessage} submitMessage={uiActions.submitMessage} chatMessageTotal={chatMessageTotal} participants={mentionParticipants} highlight={chatHighlight} onHighlightExpired={uiActions.onChatHighlightExpired} onHighlightVisible={uiActions.onChatHighlightVisible} channels={channelControls} onUploadChatMedia={uiActions.onUploadChatMedia} /></ResizablePanel>
+          {terminalOpenedRef.current && <Suspense fallback={null}><CanvasManagementTerminal
+            open={showManagementTerminal}
+            onClose={() => setShowManagementTerminal(false)}
+            canvasId={canvasId}
+            engine={mcpEngine}
+            bridge={mcpBridge}
+            bridgeState={mcpBridgeState}
+            canExecute={!watchState.watching_id && canUseCanvas(capabilities, 'execute')}
+            connectTerminal={runtimeStore.connectTerminal}
+            onVmStatusChange={setMgmtVmConnected}
+          /></Suspense>}
         </div>}
         {passwordPrompt.prompt && <CanvasPasswordDialog prompt={passwordPrompt.prompt} theme={theme} />}
         {fileUploads.length > 0 && <div className="toast-message canvas-file-upload-status" role="status">
@@ -3014,10 +2962,6 @@ function CanvasWorkspace() {
         {toast && <div className="toast-message" role="status"><Icon name="check" size={16} />{ui(toast)}</div>}
         {comments.activeId && <ObjectCommentsPanel token={token} comments={comments} participants={mentionParticipants} connection={connection} />}
         <MentionNotifications notifications={comments.notifications} onJump={jumpToMention} onDismiss={comments.dismiss} channelName={id => textChannels.find(channel => channel.id === id)?.name} />
-        {agentEligible && (agentAccess || showAgent) && <CanvasAgentPanel key={`${canvasId}:${user?.user_id || ''}`} theme={theme} isAdmin={Boolean(capabilities?.is_admin)} onBusyChange={uiActions.onAgentBusyChange} open={showAgent} onClose={uiActions.onAgentClose} canvasId={canvasId} selectedIds={selectedObjectIds}
-          selectedLabel={selectedItem ? String(selectedItem.title || selectedItem.name || selectedItem.filename || selectedItem.text || selectedItem.kind).slice(0, 100) : undefined}
-          canEditSelected={Boolean(selectedItem && canWriteItem(selectedItem) && !isObjectLocked(selectedItem))}
-          anchor={showAgent ? centeredItemPosition(0, 0) : null} request={uiActions.onAgentRequest} token={token} canvasConnection={connection} />}
         {showRuntimeSettings && <RuntimeSettingsDialog request={management => executeCanvasCode({ canvasId, action: 'manage', management, sendRaw, pendingRequests: runtimeSocketRequestsRef.current })} canManage={canWriteCanvas && canUseCanvas(capabilities, 'execute')} canvasId={canvasId} token={token} user={user} initialLanguage={selectedItem?.language || 'cpp'} isRunning={() => runtimeStore.isRunning()} onClose={() => setShowRuntimeSettings(false)} />}
         {versionsOpened.current && <CanvasVersionDialog open={showVersions} api={canvasCodeApi} canvasId={canvasId} onClose={() => setShowVersions(false)} onInspect={source => { setCanvasCodeSource(source); setShowVersions(false); setShowCanvasCode(true); }} />}
         {showCanvasCode && <CanvasAsCodeDialog api={canvasCodeApi} canvasId={canvasId} initialSource={canvasCodeSource} onClose={() => setShowCanvasCode(false)} />}

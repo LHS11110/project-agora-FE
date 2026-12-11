@@ -215,7 +215,7 @@ async function measureCanvasRects(page) {
       rects: {
         titleGroup: rectOf(document.querySelector('.canvas-title-group')),
         headerRight: rectOf(document.querySelector('.canvas-header-right')),
-        agentLauncher: rectOf(document.querySelector('.canvas-agent-launcher')),
+        terminalLauncher: rectOf(document.querySelector('.canvas-terminal-launcher')),
         toolsSlot: rectOf(document.querySelector('.canvas-panel-slot-tools')),
         inspectorSlot: rectOf(document.querySelector('.canvas-panel-slot-inspector')),
         chatSlot: rectOf(document.querySelector('.canvas-panel-slot-chat:not(.is-collapsed) .canvas-panel-content') || document.querySelector('.canvas-panel-slot-chat')),
@@ -240,14 +240,14 @@ function assertNoCanvasOverlap(report, tag) {
 
   const pairs = [
     ['titleGroup', 'headerRight'],
-    ['titleGroup', 'agentLauncher'],
-    ['headerRight', 'agentLauncher'],
+    ['titleGroup', 'terminalLauncher'],
+    ['headerRight', 'terminalLauncher'],
     ['titleGroup', 'toolsSlot'],
     ['headerRight', 'inspectorSlot'],
-    ['agentLauncher', 'toolsSlot'],
-    ['agentLauncher', 'inspectorSlot'],
-    ['agentLauncher', 'minimap'],
-    ['agentLauncher', 'chatSlot'],
+    ['terminalLauncher', 'toolsSlot'],
+    ['terminalLauncher', 'inspectorSlot'],
+    ['terminalLauncher', 'minimap'],
+    ['terminalLauncher', 'chatSlot'],
     ['toolsSlot', 'chatSlot'],
     ['inspectorSlot', 'chatSlot'],
     ['toolsSlot', 'minimap'],
@@ -360,7 +360,7 @@ async function verifyHtmlWheelAndPan(page) {
     for (const pt of candidates) {
       if (pt.x < sr.left + 20 || pt.x > sr.right - 20 || pt.y < sr.top + 20 || pt.y > sr.bottom - 20) continue;
       const hit = document.elementFromPoint(pt.x, pt.y);
-      if (hit && stage.contains(hit) && !hit.closest('.canvas-object, [data-canvas-ui], .canvas-floating-context-bar, .canvas-panel-slot, .canvas-minimap, .canvas-agent-launcher, .canvas-quick-dock, .board-topline')) {
+      if (hit && stage.contains(hit) && !hit.closest('.canvas-object, [data-canvas-ui], .canvas-floating-context-bar, .canvas-panel-slot, .canvas-minimap, .canvas-terminal-launcher, .canvas-quick-dock, .board-topline')) {
         return pt;
       }
     }

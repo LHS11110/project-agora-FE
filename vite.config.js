@@ -1,5 +1,6 @@
 import { thirdPartyNotices } from './build/thirdPartyNotices.js';
 import { localPdfAssets } from './build/pdfAssets.js';
+import { canvasMcpBridgePlugin } from './build/canvasMcpBridgePlugin.js';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { createReadStream, existsSync, mkdirSync, cpSync, copyFileSync, readFileSync } from 'node:fs';
@@ -97,7 +98,7 @@ export default defineConfig(({ mode, command }) => {
   return {
     // Dynamic language modules must share the editor registry during development.
     optimizeDeps: { exclude: ['monaco-editor'] },
-    plugins: [react(), localMathJaxAssets(), localPdfAssets(), thirdPartyNotices()],
+    plugins: [react(), localMathJaxAssets(), localPdfAssets(), thirdPartyNotices(), canvasMcpBridgePlugin()],
     // Vite checks pre-compression bytes; the remaining 553 kB Monaco service
     // chunk is lazy-loaded with the editor and compresses to about 145 kB.
     // Keep the warning tight so materially larger chunks still trigger it.

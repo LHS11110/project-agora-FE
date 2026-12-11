@@ -36,18 +36,10 @@ export const canvasToolCategories = [
   ] },
   { id: 'execution', label: '코드·실행', tools: [
     { id: 'notebook', label: '주피터 노트북', description: '셀 편집과 표·그래프·이미지 출력', icon: 'document' },
-    { id: 'terminal', label: '터미널', description: '캔버스 VM 셸', icon: 'code' },
+    { id: 'terminal', label: '터미널', description: '배치·학습용 캔버스 VM 셸', icon: 'terminal' },
     { id: 'code', label: '코드 객체', description: '블루프린트 코드 편집', icon: 'code' },
     { id: 'executor', label: '실행 객체', description: '연결된 코드 실행', icon: 'code' },
     { id: 'execution-output', label: '실행 결과 객체', description: '연결된 코드의 출력 표시', icon: 'document' },
-  ] },
-  { id: 'agents', label: 'AI 에이전트 도구', tools: [
-    { id: 'agent-input', label: '에이전트 입력 객체', description: '텍스트·이미지·오디오·동영상·PDF 입력을 받아 전달', icon: 'inbox' },
-    { id: 'agent-router', label: '에이전트 라우터 객체', description: '입력 포맷 또는 지능형 판단으로 에이전트 분기', icon: 'router' },
-    { id: 'agent-node', label: 'AI 에이전트 객체', description: '프롬프트와 데이터 그래프를 연결하는 에이전트', icon: 'sparkle' },
-    { id: 'agent-mock', label: '모형 에이전트', description: '설정한 응답으로 멀티 에이전트 흐름 테스트', icon: 'sparkle' },
-    { id: 'agent-orchestrator', label: '에이전트 오케스트레이터', description: '여러 AI 에이전트의 협업 그래프를 조율', icon: 'network' },
-    { id: 'agent-output', label: '에이전트 출력 객체', description: '에이전트와 라우터의 최종 응답을 표시', icon: 'outputCard' },
   ] },
   { id: 'media', label: '미디어', tools: [
     {id:'media-file',label:'동영상·GIF',description:'동영상·GIF 업로드',icon:'image',upload:true,accept:'.gif,.mp4,.m4v,.mov,.webm,.ogv,image/gif,video/*'},

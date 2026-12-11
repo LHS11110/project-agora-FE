@@ -74,12 +74,12 @@ export default function TerminalObject({id,item,store,selected,canExecute}) {
   void attach();
 
  };
- return <div className="canvas-terminal" data-terminal-state={state}>
-  <header><strong>›_ {ui('VM 터미널')}</strong><span role="status">{ui(state==='connected'?'연결됨':state==='connecting'?'연결 중':state==='exited'?'종료됨':state==='error'?'연결 오류':'연결 해제')}</span>
+ return <div className="canvas-terminal" data-terminal-state={state} data-terminal-role="learning">
+  <header><strong>›_ {ui('학습용 VM 터미널')}</strong><span role="status">{ui(state==='connected'?'연결됨':state==='connecting'?'연결 중':state==='exited'?'종료됨':state==='error'?'연결 오류':'연결 해제')}</span>
    {['disconnected','error','exited'].includes(state)?<button data-object-action="terminal" disabled={!canExecute} onPointerDown={e=>e.stopPropagation()} onClick={async()=>{await disconnect(false);void connect();}}>{ui('연결')}</button>:<button data-object-action="terminal" onPointerDown={e=>e.stopPropagation()} onClick={()=>void disconnect()}>{ui('연결 종료')}</button>}
   </header>
   <div className="canvas-terminal-body" ref={root} onPointerDown={e=>{if(selected&&session.current)e.stopPropagation();}} onDoubleClick={e=>e.stopPropagation()} onWheel={e=>{if(selected&&session.current)e.stopPropagation();}} onKeyDown={e=>e.stopPropagation()}/>
-  {state==='disconnected'&&<div className="canvas-terminal-empty">{ui(canExecute?'연결하면 캔버스 VM의 셸이 열립니다.':'터미널을 사용하려면 실행 권한이 필요합니다.')}</div>}
-  <footer>{error?<span role="alert">{error}</span>:ui('개인 셸 · /workspace 공유 · Ctrl+C로 명령 중단')}</footer>
+  {state==='disconnected'&&<div className="canvas-terminal-empty">{ui(canExecute?'연결하면 배치·학습용 캔버스 VM 셸이 열립니다.':'터미널을 사용하려면 실행 권한이 필요합니다.')}</div>}
+  <footer>{error?<span role="alert">{error}</span>:ui('배치·학습용 개인 셸 · /workspace 공유 · Ctrl+C로 명령 중단')}</footer>
  </div>;
 }

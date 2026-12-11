@@ -12,19 +12,6 @@ import { ARROW_HEAD_OPTIONS } from '../src/components/arrowheads/headShapes.js';
 import { STYLE_PRESETS, THEME_PALETTES } from '../src/canvas/styling/stylePresets.js';
 import { FONT_FAMILIES } from '../src/canvas/styling/objectStyleModel.js';
 import { PEN_STYLES } from '../src/canvas/penStyles.js';
-import {
-  INPUT_DATA_FORMATS,
-  INPUT_TYPE_OPTIONS,
-  ROUTING_MODES,
-  JSON_RULE_OPERATORS,
-  ROUTER_FALLBACK_POLICIES,
-  OUTPUT_DISPLAY_MODES,
-  ORCHESTRATION_MODES,
-  EDGE_CHANNELS,
-  EDGE_DELIVERY_MODES,
-  AGENT_ROLE_PRESETS,
-  MULTI_AGENT_TEMPLATES,
-} from '../src/canvas/agents/agentCanvasModel.js';
 import { richPreviewSignature } from '../src/canvas/richPreviewRaster.js';
 
 test('locale preference wins over browser; unsupported languages and disabled storage are safe', () => {
@@ -123,24 +110,6 @@ test('every canvas catalog label and description translates across all 5 locales
     collect(item.name);
   }
   for (const item of FONT_FAMILIES) collect(item.label);
-  for (const list of [
-    INPUT_DATA_FORMATS,
-    INPUT_TYPE_OPTIONS,
-    ROUTING_MODES,
-    JSON_RULE_OPERATORS,
-    ROUTER_FALLBACK_POLICIES,
-    OUTPUT_DISPLAY_MODES,
-    ORCHESTRATION_MODES,
-    EDGE_CHANNELS,
-    EDGE_DELIVERY_MODES,
-    AGENT_ROLE_PRESETS,
-    MULTI_AGENT_TEMPLATES,
-  ]) {
-    for (const item of list) {
-      collect(item.label);
-      collect(item.description);
-    }
-  }
   for (const key of keys) {
     assert.ok(Object.hasOwn(en, key), `Catalog key missing in en.js: ${key}`);
     assert.ok(Object.hasOwn(canvasMessages, key), `Catalog key missing in canvasMessages.js: ${key}`);
@@ -165,9 +134,6 @@ test('every static Hangul literal passed to ui() across canvas UI files translat
     'src/pages/CanvasPage.jsx',
     ...walk('src/canvas'),
     ...walk('src/components/canvas'),
-    'src/components/CanvasAgentPanel.jsx',
-    'src/components/CanvasAgentLauncher.jsx',
-    'src/components/AgentSessionPicker.jsx',
     'src/components/EditableTable.jsx',
     'src/components/ArrowHeadControls.jsx',
     'src/components/ShareComposer.jsx',

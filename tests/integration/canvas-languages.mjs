@@ -48,16 +48,6 @@ try {
     if (pathname === '/api/auth/session/refresh') return route.fulfill({ json: { accessToken: token, user } });
     if (pathname === '/api/auth/me') return route.fulfill({ json: user });
     if (pathname.endsWith('/access')) return route.fulfill({ json: { ws_port: 8002, canvas_access_token: 'locale-fixture' } });
-    if (pathname.includes('/agent/sessions')) {
-      return route.fulfill({
-        json: {
-          sessions: [],
-          draft: { id: 'draft-locale-1', owner_id: 7, status: 'draft', title: '', created_at: new Date().toISOString() },
-          has_more: false,
-        },
-      });
-    }
-    if (pathname.includes('/agent')) return route.fulfill({ json: { ok: true, hasPersonalKey: false } });
     return route.fulfill({ json: settings });
   });
   await context.routeWebSocket(/\/wss\/port\//, ws => {
@@ -128,10 +118,10 @@ try {
       return inspectorText.includes(editLabel) && inspectorText.includes(styleHeading);
     }, { editLabel: expectedEditLabel, styleHeading: expectedStyleHeading });
 
-    // Agent launcher reflects active locale.
-    const expectedAgent = translate('AI 에이전트', code);
+    // Management terminal launcher reflects active locale.
+    const expectedTerminal = translate('관리 터미널', code);
     await page.waitForFunction(text =>
-      document.querySelector('.canvas-agent-launcher')?.textContent.includes(text), expectedAgent);
+      document.querySelector('.canvas-terminal-launcher')?.textContent.includes(text), expectedTerminal);
   }
 
   // Test Shape Picker search in zh ('圆形'), ja ('三角形'), fr ('Cercle').
@@ -154,11 +144,11 @@ try {
   }
   await page.locator('input[name="shape-search"]').fill('');
 
-  // Open AI Agent panel in French to verify secondary panel localization.
-  await page.locator('.canvas-agent-launcher').click();
-  await page.locator('#canvas-agent-panel').waitFor();
-  const agentRequestLabel = translate('에이전트에게 요청', 'fr');
-  await page.locator('#canvas-agent-panel').getByLabel(agentRequestLabel).waitFor();
+  // Open Management Terminal in French to verify secondary panel localization.
+  await page.locator('.canvas-terminal-launcher').click();
+  await page.locator('#canvas-management-terminal').waitFor();
+  const mcpTabLabel = translate('MCP 관리 콘솔', 'fr');
+  await page.locator('#canvas-management-terminal').getByText(mcpTabLabel).first().waitFor();
 
   assert.equal(await page.evaluate(() => localStorage.getItem('frelog_locale')), 'fr');
   await page.reload();
@@ -194,7 +184,7 @@ try {
   assert.ok(compactFolded.docOverflow <= 2, `Compact folded viewport overflowed at 600px: ${compactFolded.docOverflow}`);
 
   assert.deepEqual(errors, []);
-  console.log('PASS Canvas 5-language UI, live mounted object/inspector re-translation, shape search, agent panel, reload and cross-tab sync');
+  console.log('PASS Canvas 5-language UI, live mounted object/inspector re-translation, shape search, management terminal, reload and cross-tab sync');
 } finally {
   await browser.close();
 }

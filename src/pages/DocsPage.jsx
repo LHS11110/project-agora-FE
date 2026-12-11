@@ -133,7 +133,7 @@ const canvasDocumentFields = [
   ['canvas-password-hash · password-revision', '접속 비밀번호 해시 및 비밀번호 변경 이력 버전. API 응답에 포함하지 않음'],
   ['inner-group', '그룹 이름을 내부 user_id 배열에 매핑'],
   ['settings-revision', '설정 변경 낙관적 동시성 revision. 설정 토큰·CAS에서 사용'],
-  ['items-b64 · agent-sessions', 'items JSON 청크 직렬화 및 AI 에이전트 대화 세션 이력'],
+  ['items-b64', 'items JSON 청크 직렬화'],
 ];
 
 const redisDocumentFields = [
@@ -146,7 +146,6 @@ const redisDocumentFields = [
   ['$.settings-revision · $.password-revision', 'integer', '설정·비밀번호 변경용 revision. Redis CAS로 경합을 감지'],
   ['$.items[<itemId>]', 'object', '개별 아이템과 permission ACL. 텍스트/코드는 Ctrl+S 저장본, 포스트잇은 자동 저장본 보관'],
   ['$.items[<roomId>].data · $.next_sequence', 'array · integer', 'chat_room 및 object-comment 메시지 내역과 원자적 증가 순번'],
-  ['$.agent-sessions', 'object', '캔버스별 AI 에이전트 세션 메타데이터 및 대화 이력 (개인 API 키 제외)'],
 ];
 
 const socketEvents = [
@@ -157,8 +156,8 @@ const socketEvents = [
   ['캔버스 연산 커밋·복구', '클라이언트 ↔ 브로커 · Canvas 소켓', '{ type: "canvas_ops", client_id, request_count, operations } → canvas_commit · canvas_watermark', '브로커 큐가 직렬 저장·재시도·중복 요청 병합을 처리해 확정 변경(canvas_commit)과 재동기화 기준(canvas_watermark)을 전달합니다.'],
   ['채팅 · 객체 댓글 · 멘션 알림', '양방향 · Canvas 소켓', 'chat · chat_history(object_id?) · mentions_get · mention_read · mentions_changed', '일반 채팅과 객체 댓글 스레드를 동일 내구성 경로로 처리하고, 멘션 발생·읽음 시 서버 소유 미읽음 알림 목록을 동기화합니다.'],
   ['항목 생성·저장·삭제', '클라이언트 → 서버 · Canvas 소켓', 'item_update · item_save · item_delete', '일반 객체(item_update)와 텍스트·포스트잇·코드 CRDT 이력(item_save, 최대 12 MiB) 및 삭제를 ACL 검사 후 저장·브로드캐스트합니다.'],
-  ['코드·노트북·VM 관리·AI 실행', '클라이언트 ↔ 브로커 ↔ C++ · Canvas 소켓', '{ type: "runtime_execute", action: "execute"|"build"|"notebook"|"manage"|"agent", ... }', '일반 실행·사전 빌드·주피터 셀·VM 설정(manage)·AI 에이전트(agent)를 권한 검증 후 비동기로 처리해 runtime_output·runtime_result·agent_sessions_changed로 응답합니다.'],
-  ['AI 에이전트', '클라이언트 ↔ 브로커 ↔ C++ · Canvas 소켓', '{ type: "runtime_execute", action: "agent", operation: "run"|"status"|"sessions"|"session_get"|"session_delete", options?: { engine: "api", reasoning_effort, max_tokens, max_steps, temperature, top_p } }', '에이전트 이용약관에 동의한 캔버스 참여자의 요청을 서버의 로컬 모델에서 실행합니다.'],
+  ['코드·노트북·VM 관리', '클라이언트 ↔ 브로커 ↔ C++ · Canvas 소켓', '{ type: "runtime_execute", action: "execute"|"build"|"notebook"|"manage", ... }', '일반 실행·사전 빌드·주피터 셀·VM 설정(manage)을 권한 검증 후 비동기로 처리해 runtime_output·runtime_result로 응답합니다.'],
+  ['캔버스 MCP 관리 브리지', '관리 터미널 ↔ MCP 서버 · stdio / Streamable HTTP', 'JSON-RPC 2.0 (initialize · tools/list · tools/call · resources/read)', '도킹 가능한 관리 터미널 및 외부 MCP 클라이언트에서 캔버스 객체·설정·선택·실행을 표준 MCP 프로토콜로 제어합니다.'],
   ['VM 작업 공간 파일', '클라이언트 ↔ 브로커 ↔ C++ · Canvas 소켓', '{ type: "workspace_files", request_id, operation: "stat"|"list"|"read"|"write"|"mkdir"|"rename"|"delete", path } → workspace_files_result · workspace_files_changed', 'VM /workspace 파일을 조회(읽기 권한)·변경(쓰기 권한)합니다. 파일 내용과 Automerge 문서는 각각 128 KiB 이하이며, 성공한 변경만 파일 내용 없이 workspace_files_changed로 방송합니다.'],
   ['실시간 커서·레이저·드로잉', '클라이언트 ↔ 브로커 ↔ 사용자', 'canvas_relay: cursor · laser · editor_presence · host_proposal · host_commit', '브로커가 인증된 같은 캔버스의 사용자에게 커서·레이저·편집 상태 및 호스트 드로잉 확정 프레임을 전달합니다.'],
   ['WebRTC SFU 통화 신호', '클라이언트 ↔ 브로커 SFU · RTC 소켓', '{ type: "sfu_signal", session, action: offer|answer|candidate|restart, description|candidate, publish?, tracks? }', '브로커 SFU가 offer를 보내고 클라이언트는 answer·ICE·restart만 보냅니다(최대 256 KiB). 세션 ID가 맞는 채널 멤버의 신호만 처리하며, 미디어는 서버를 거쳐 같은 채널 참여자에게 전달될 뿐 저장하지 않습니다.'],
@@ -174,8 +173,9 @@ const projectTree = [
   '│  ├─ legal/                  # 이용약관 · 개인정보 저장/처리방침 데이터 및 스타일',
   '│  ├─ api/client.js           # REST 요청 · 브로커/WebSocket 주소 생성',
   '│  ├─ state/AuthContext.jsx   # JWT · OAuth · Passkey · MFA 인증 상태',
-  '│  ├─ canvas/                 # 에디터 · 블루프린트 · 노트북 · 터미널 · GitHub · 음성·AI 패널',
+  '│  ├─ canvas/                 # 에디터 · 블루프린트 · 노트북 · 터미널 · MCP · GitHub · 음성 패널',
   '│  └─ components/             # Rust·wgpu VectorLayer · MathJax · 공간 B-tree · 챗·멘션',
+  '└─ mcp/                       # 캔버스 관리용 표준 MCP 서버 (stdio · Streamable HTTP)',
   '└─ vite.config.js             # 개발 프록시 · 로컬 MathJax · PDF.js 에셋',
   '',
   'project-agora-Wall/',
@@ -187,7 +187,6 @@ const projectTree = [
   'project-agora-BE/',
   '├─ spring/                    # REST · JWT · OAuth/Passkey/MFA/QR · 캔버스/GitHub 제어',
   '├─ cpp/                       # 내부 REST · 실시간 상태·실행 조정 서버',
-  '├─ agent/                     # 캔버스 AI 에이전트 서비스',
   '├─ sdk/python/                # Python SDK · examples · tests',
   '└─ API_SPEC.md                # 백엔드 REST · WebSocket 상세 명세',
   '',
@@ -322,11 +321,11 @@ export default function DocsPage() {
         <DocsNavLink id="rules" activeSection={activeSection} onSelect={setActiveSection}>{ui('보안·공통 규칙')}</DocsNavLink>
       </aside>
       <article className="docs-content">
-        <section className="docs-hero" id="overview"><span className="docs-hero-icon"><Icon name="book" size={22} /></span><span className="section-kicker">FRELOG / TECHNICAL DOCS</span><h1>{ui('구조와 API를')}<br /><em>{ui('한눈에 살펴보세요.')}</em></h1><p>{ui('FreLog는 캔버스 위에서 그림, 이미지·PDF, 코드·노트북·터미널 실행, 음성 통화와 AI 에이전트 협업을 실시간으로 나누는 워크스페이스입니다. 이 문서는 현재 저장소 구성을 기준으로 정리했습니다.')}</p><div className="docs-hero-meta"><span><i /> React · Vite</span><span><i /> Wall Nginx · Phoenix</span><span><i /> Spring Boot · C++ · Agent</span></div></section>
+        <section className="docs-hero" id="overview"><span className="docs-hero-icon"><Icon name="book" size={22} /></span><span className="section-kicker">FRELOG / TECHNICAL DOCS</span><h1>{ui('구조와 API를')}<br /><em>{ui('한눈에 살펴보세요.')}</em></h1><p>{ui('FreLog는 캔버스 위에서 그림, 이미지·PDF, 코드·노트북·터미널 실행, 음성 통화와 MCP 기반 캔버스 관리를 실시간으로 나누는 워크스페이스입니다. 이 문서는 현재 저장소 구성을 기준으로 정리했습니다.')}</p><div className="docs-hero-meta"><span><i /> React · Vite</span><span><i /> Wall Nginx · Phoenix</span><span><i /> Spring Boot · C++ · MCP</span></div></section>
         <section className="docs-section"><SectionTitle id="structure" eyebrow="01 / PROJECT MAP" title={ui('프로젝트 구조와 역할')} />
-          <div className="docs-architecture"><div><span>Browser</span><strong>React · Vite</strong><small>{ui('캔버스 · 인증 UI · WebRTC')}</small></div><b>HTTPS / WSS</b><div><span>Wall Gateway</span><strong>Nginx · Phoenix</strong><small>{ui('정적 서빙 · 브로커 실시간 중계')}</small></div><b>internal</b><div><span>Backend</span><strong>Spring · C++ · Agent</strong><small>{ui('인증·권한 · 영속 저장 · VM/AI')}</small></div></div>
+          <div className="docs-architecture"><div><span>Browser</span><strong>React · Vite</strong><small>{ui('캔버스 · 인증 UI · WebRTC · MCP')}</small></div><b>HTTPS / WSS</b><div><span>Wall Gateway</span><strong>Nginx · Phoenix</strong><small>{ui('정적 서빙 · 브로커 실시간 중계')}</small></div><b>internal</b><div><span>Backend</span><strong>Spring · C++</strong><small>{ui('인증·권한 · 영속 저장 · VM')}</small></div></div>
           <pre className="docs-tree"><code>{projectTree.map((line) => ui(line)).join('\n')}</code></pre>
-          <div className="docs-role-grid"><div><span>FRONTEND</span><h3>{ui('한 화면에서 함께 만들기')}</h3><p>{ui('PixiJS와 공간 B-tree로 대용량 벡터와 객체를 최적화 렌더링하며, 커서·레이저·멘션·Automerge 편집은 Phoenix 브로커로 동기화하고, 텍스트·코드는 Ctrl + S, 포스트잇은 자동 저장합니다.')}</p></div><div><span>WALL · BROKER</span><h3>{ui('게이트웨이와 실시간 중계')}</h3><p>{ui('project-agora-Wall의 Nginx가 HTTPS/WSS 관문과 정적 배포를 담당하고, Elixir/Phoenix 브로커가 직렬 커밋(canvas_ops), 멘션, 통화 상태·알림 및 VM 실행 이벤트를 중계합니다.')}</p></div><div><span>BACKEND · AGENT</span><h3>{ui('인증·권한과 실행·AI 조정')}</h3><p>{ui('Spring Boot가 계정(OAuth·Passkey·MFA·QR)·권한·미디어·GitHub·터미널 티켓을 관리하고, C++ 서버와 AI 에이전트가 영속 저장·코드 실행·AI 세션을 담당합니다.')}</p></div></div>
+          <div className="docs-role-grid"><div><span>FRONTEND</span><h3>{ui('한 화면에서 함께 만들기')}</h3><p>{ui('PixiJS와 공간 B-tree로 대용량 벡터와 객체를 최적화 렌더링하며, 커서·레이저·멘션·Automerge 편집은 Phoenix 브로커로 동기화하고, 텍스트·코드는 Ctrl + S, 포스트잇은 자동 저장합니다.')}</p></div><div><span>WALL · BROKER</span><h3>{ui('게이트웨이와 실시간 중계')}</h3><p>{ui('project-agora-Wall의 Nginx가 HTTPS/WSS 관문과 정적 배포를 담당하고, Elixir/Phoenix 브로커가 직렬 커밋(canvas_ops), 멘션, 통화 상태·알림 및 VM 실행 이벤트를 중계합니다.')}</p></div><div><span>BACKEND · MCP</span><h3>{ui('인증·권한과 실행·MCP 제어')}</h3><p>{ui('Spring Boot가 계정(OAuth·Passkey·MFA·QR)·권한·미디어·GitHub·터미널 티켓을 관리하고, C++ 서버가 영속 저장·코드 실행을 담당하며, MCP 서버가 관리 터미널과 캔버스 제어를 연결합니다.')}</p></div></div>
         </section>
         <CanvasObjectsDocs />
         <section className="docs-section" id="public-api"><SectionTitle eyebrow="02 / CLIENT API" title={ui('외부에 공개된 API')}>{ui('브라우저에서 사용하는 HTTPS API입니다. 보호된 API에는 access token을 Bearer 헤더로 전달합니다.')}</SectionTitle><div className="docs-callout"><Icon name="lock" size={18} /><p><strong>{ui('인증 헤더')}</strong><code>Authorization: Bearer &lt;accessToken&gt;</code> · <code>POST /api/auth/me</code>{` ${ui('는 본문에')} `}<code>{'{ token }'}</code>{ui('을 받습니다. 사용자 목록 조회는 비인증 경로입니다. 캔버스 접속 토큰은 로그인 JWT와 별개이며 WebSocket에만 사용합니다.')}</p></div><div className="docs-api-groups">{publicApiGroups.map((group, index) => <section className="docs-api-group" id={group.id} key={group.id}><div className="docs-subsection-heading"><span>REST / {String(index + 1).padStart(2, '0')}</span><h3>{ui(group.title)}</h3></div><EndpointTable rows={group.rows} /></section>)}</div><div className="docs-note"><strong>{ui('UserResponse 참고')}</strong><p><code>last_login_at</code>{` ${ui('은 로그인 시각이')} `}<code>user_sessions</code>{` ${ui('로 이동해 현재 응답에서')} `}<code>null</code>{` ${ui('입니다. 비밀번호 변경 시각은 호환성을 위해')} `}<code>password_chaged_at</code>{` ${ui('표기와')} `}<code>password_changed_at</code>{` ${ui('필드를 함께 반환합니다.')}`}</p></div><div className="docs-note"><strong>{ui('이미지 · 미디어 · PDF 응답 참고')}</strong><p>{ui('캔버스 대표 이미지, 업로드 미디어, PDF 문서는 모두 Bearer JWT 인증이 필요합니다. 브라우저의 일반')} <code>&lt;img&gt;</code> {ui('요청에는 인증 헤더를 실을 수 없으므로 앱이 토큰을 포함해 가져와 렌더링합니다.')}</p></div><div className="docs-payload-card"><div><span className="section-kicker">CANVAS ACCESS FLOW</span><h3>{ui('캔버스 접속 순서')}</h3><p>{ui('REST에서 로그인·비밀번호를 확인한 다음, 전용 접속 토큰으로 두 WebSocket을 엽니다. 참여 여부는 WebSocket에서 다시 확인합니다.')}</p></div><pre><code>{'POST /api/canvases/42/access\nAuthorization: Bearer <accessToken>\n\n{ "password": "optional" }\n→ { "server_id": 5, "ws_port": "8002",\n    "canvas_access_token": "<canvas-jwt>" }\n\nWSS /wss/port/8002/canvas/42?token=<canvas_access_token>\nWSS /wss/port/8002/rtc/canvas/42?token=<canvas_access_token>'}</code></pre></div><div className="docs-note"><strong>{ui('캔버스 설정 변경')}</strong><p>{ui('비활성 캔버스는 REST PATCH로 변경합니다. 활성 캔버스의 REST 변경은 409 CANVAS_006으로 거절되므로 WebSocket 설정 이벤트를 사용합니다. 다른 캔버스에 활성 접속 중이면 /access가 409 CANVAS_003을 반환합니다.')}</p></div></section>
@@ -340,7 +339,7 @@ export default function DocsPage() {
           <div className="docs-table-scroll"><table className="docs-api-table socket-table"><thead><tr><th>{ui('이벤트')}</th><th>{ui('방향')}</th><th>{ui('페이로드 / 동작')}</th></tr></thead><tbody>{socketEvents.map(([name, direction, payload, description], index) => <tr id={socketEventId(index)} key={name}><td><strong>{ui(name)}</strong></td><td>{ui(direction)}</td><td><code>{payload}</code><br />{ui(description)}</td></tr>)}</tbody></table></div>
           <div className="docs-note"><strong>{ui('아이템 권한과 채팅·멘션 ACL')}</strong><p>{ui('초기 아이템과 실시간 이벤트는 아이템의')} <code>permission</code> {ui('그룹으로 필터링합니다. 객체 댓글은')} <code>chat</code>·<code>chat_history</code>{ui('에')} <code>object_id</code>{ui('를 전달해 객체 ACL을 검증하고, 멘션 알림은 서버가 소유·집계합니다.')}</p></div>
           <div className="docs-note" id="webrtc-signaling"><strong>{ui('브로커 연결과 통화 신호')}</strong><p>{ui('협업 RTC 소켓은')} <code>rtc_join</code>{ui('으로 Canvas 소켓의 연결 ID와 해시를 증명해야 합니다. 브로커는 인증된 같은 캔버스의 사용자에게만')} <code>canvas_relay</code> · <code>voice_notice</code>{ui('를 전달합니다. 협업 WebSocket은 프레임 최대 16 MiB(초당 240건),')} <code>sfu_signal</code>{ui('의 SDP/ICE는 최대 256 KiB를 허용합니다.')}</p></div>
-          <div className="docs-role-grid docs-safety-grid"><div><span>IDENTITY</span><h3>{ui('공개 식별자는 닉네임 + 태그')}</h3><p>{ui('채팅·멘션·RTC 피어 이벤트에는 공개 닉네임과 태그 번호, 임시 peer 토큰을 사용하며 내부 user_id를 클라이언트에 노출하지 않습니다.')}</p></div><div><span>AI · RUNTIME</span><h3>{ui('캔버스 내 실행과 AI 세션')}</h3><p>{ui('코드·노트북·VM 제어와 AI 에이전트 작업은 모두 WebSocket runtime_execute로 권한을 검증한 뒤 실행하며, 개인 AI API 키는 영구 저장하지 않습니다.')}</p></div></div>
+          <div className="docs-role-grid docs-safety-grid"><div><span>IDENTITY</span><h3>{ui('공개 식별자는 닉네임 + 태그')}</h3><p>{ui('채팅·멘션·RTC 피어 이벤트에는 공개 닉네임과 태그 번호, 임시 peer 토큰을 사용하며 내부 user_id를 클라이언트에 노출하지 않습니다.')}</p></div><div><span>TERMINAL · MCP</span><h3>{ui('캔버스 내 실행과 MCP 관리')}</h3><p>{ui('코드·노트북·VM 제어와 MCP 기반 캔버스 관리는 모두 사용자의 캔버스 ACL과 실행 권한을 검증한 뒤 실행합니다.')}</p></div></div>
         </section>
         <section className="docs-section" id="database">
           <SectionTitle eyebrow="05 / DATA REFERENCE" title={ui('데이터베이스 명세')}>{ui('계정·인증·세션·활동 통계는 SQL Server, 영구 캔버스·워크스페이스 문서는 Elasticsearch, 활성 작업본·채팅·멘션 캐시는 Redis Stack에 저장합니다.')}</SectionTitle>
@@ -367,7 +366,7 @@ export default function DocsPage() {
             <div className="docs-note"><strong>{ui('데이터 수명 주기와 오류 처리')}</strong><p>{ui('Redis는 활성 Canvas의 작업 사본입니다. 저장 큐 실패 시 오래된 ES 문서로 대체하지 않고 fail-closed 처리해 캐시를 보존합니다.')}</p></div>
           </section>
         </section>
-        <section className="docs-section docs-rules" id="rules"><SectionTitle eyebrow="06 / IMPLEMENTATION NOTES" title={ui('보안·공통 규칙')} /><ul><li>{ui('일반 API는 로그인 JWT, 실시간 접속은 캔버스 전용 토큰, 터미널 WebSocket은 일회성 티켓을 사용합니다.')}</li><li>{ui('계정·캔버스 비밀번호는 단방향 해시 저장되며 평문이나 해시를 응답에 포함하지 않습니다.')}</li><li>{ui('브라우저 공개 응답과 WebSocket 이벤트에 내부 사용자 ID를 넣지 않습니다. 참여자 관리 키는 nickname + tag_number입니다.')}</li><li>{ui('포스트잇은 변경 후 item_save로 자동 저장하며, 텍스트·코드는 Ctrl + S로 저장합니다. 모든 변경은 Phoenix 브로커 직렬 큐와 ACL 검증을 거칩니다.')}</li><li>{ui('Wall Nginx가 외부 HTTPS/WSS를 수신하고, Spring(8080)·Phoenix 브로커·C++(8000, WSS 8002+)·AI Agent를 내부 망으로 연결합니다.')}</li><li>{ui('별도 프런트엔드 도메인에서 API를 호출할 때만 Spring CORS_ALLOWED_ORIGINS를 지정합니다. 같은 도메인 배포는 Wall Nginx 경유를 권장합니다.')}</li></ul></section>
+        <section className="docs-section docs-rules" id="rules"><SectionTitle eyebrow="06 / IMPLEMENTATION NOTES" title={ui('보안·공통 규칙')} /><ul><li>{ui('일반 API는 로그인 JWT, 실시간 접속은 캔버스 전용 토큰, 터미널 WebSocket은 일회성 티켓을 사용합니다.')}</li><li>{ui('계정·캔버스 비밀번호는 단방향 해시 저장되며 평문이나 해시를 응답에 포함하지 않습니다.')}</li><li>{ui('브라우저 공개 응답과 WebSocket 이벤트에 내부 사용자 ID를 넣지 않습니다. 참여자 관리 키는 nickname + tag_number입니다.')}</li><li>{ui('포스트잇은 변경 후 item_save로 자동 저장하며, 텍스트·코드는 Ctrl + S로 저장합니다. 모든 변경은 Phoenix 브로커 직렬 큐와 ACL 검증을 거칩니다.')}</li><li>{ui('Wall Nginx가 외부 HTTPS/WSS를 수신하고, Spring(8080)·Phoenix 브로커·C++(8000, WSS 8002+)를 내부 망으로 연결합니다.')}</li><li>{ui('별도 프런트엔드 도메인에서 API를 호출할 때만 Spring CORS_ALLOWED_ORIGINS를 지정합니다. 같은 도메인 배포는 Wall Nginx 경유를 권장합니다.')}</li></ul></section>
         <footer className="docs-footer"><Link to="/">{ui('← FreLog 홈으로')}</Link><div><Link to="/terms">{ui('이용약관')}</Link> · <Link to="/privacy">{ui('개인정보 처리방침')}</Link></div><span>{ui('project-agora-FE · BE(API_SPEC.md) · Wall(BROKER_PROTOCOL.md) · DB(init-mssql.sql) 현행 구성 기준')}</span></footer>
       </article>
     </div>

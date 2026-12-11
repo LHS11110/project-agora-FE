@@ -86,8 +86,6 @@ const methods = [
   ['canvas.invite(nickname, tag_number) · remove_participant(...)','관리자가 기존 참여자 API로 사용자를 초대하거나 제외합니다.'],
   ['canvas.refresh() · canvas.items · next_event(timeout=5)','최신 스냅샷과 이벤트를 수신합니다. 객체 이벤트는 최근 256개, 커서는 참여자별 최신 위치를 유지하며 누락은 event_overflow로 알립니다.'],
   ['canvas.find_objects(query, kind=None)','읽기 권한이 있는 스냅샷에서 객체를 검색합니다. 결과의 x와 y는 정규화된 캔버스 좌표입니다.'],
-  ['canvas.agent_status() · run_agent(message)','현재 약관에 동의한 사용자로 로컬 에이전트를 호출합니다. 하이라이트 결과는 highlight_id로 확인합니다.'],
-  ['client.agent_terms() · set_agent_consent(version, accepted)','현재 에이전트 약관을 조회하고 사용자가 확인한 버전의 동의 여부를 기록합니다.'],
   ['canvas.execute(language, code, stdin=None)','기존 런타임 API로 코드를 실행하고 결과를 반환합니다. 블루프린트 자동 순회와 결과 객체 갱신은 별도 구현이 필요합니다.'],
   ['canvas.send_event(event) · publish(event)','기존 브로커의 채팅·댓글·멘션 등 요청과 커서 같은 일방향 이벤트를 전달합니다. 서버 권한 검증은 동일합니다.'],
   ['client.request(method, path, raw=True)','기존 HTTP API를 호출합니다. raw=True 응답의 content로 파일을 읽고 files= 인자로 multipart 업로드를 요청할 수 있습니다.'],

@@ -433,7 +433,6 @@ export function useCanvasConnection(options) {
           try { data = typeof event.data==='string'?JSON.parse(event.data):event.data; } catch { return; }
           if (data.type === 'auth_refreshed' || data.type === 'auth_refresh_rejected') return;
           voiceCallRef?.current?.handle(data);
-          if(data.type==='agent_sessions_changed'){window.dispatchEvent(new CustomEvent('agora:agent-sessions-changed',{detail:{canvasId:String(canvasId),revision:data.session_revision}}));return;}
           if (receiveServerEvent(data)) return;
           if (data.type === 'server_reconnect') {
             requestServerReconnect(data);
@@ -529,7 +528,6 @@ export function useCanvasConnection(options) {
           if (renewal.handle(data)) return;
           if(settleRuntimeSocketResponse(runtimeSocketRequestsRef.current,data))return;
           if(data.type?.startsWith('canvas_watch_')||(data.type==='error'&&data.code?.startsWith('WATCH_'))){window.dispatchEvent(new CustomEvent('agora:canvas-watch',{detail:{canvasId:String(canvasId),data}}));return;}
-          if(data.type==='agent_sessions_changed'){window.dispatchEvent(new CustomEvent('agora:agent-sessions-changed',{detail:{canvasId:String(canvasId),revision:data.session_revision}}));return;}
           if (receiveServerEvent(data)) return;
           if (data.type === 'server_reconnect') {
             requestServerReconnect(data);
@@ -558,7 +556,6 @@ export function useCanvasConnection(options) {
             autoReconnectRef.current = false;
             reconnectAttemptsRef.current = 0;
             setConnection('connected');
-            window.dispatchEvent(new CustomEvent('agora:agent-sessions-changed',{detail:{canvasId:String(canvasId)}}));
             const currentGroups = Array.isArray(data.groups) ? data.groups : [];
             registerGroupLayout(currentGroups,data.group_bits);
             groupsRef.current = currentGroups;

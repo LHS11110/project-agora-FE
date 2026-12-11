@@ -8,7 +8,9 @@
     "build": "vite build",
     "build:wasm": "sh scripts/build-wgpu.sh",
     "preview": "vite preview",
-    "prebuild": "node scripts/wgpu-artifacts.mjs"
+    "prebuild": "node scripts/wgpu-artifacts.mjs",
+    "mcp": "node mcp/canvas-mcp-server.mjs",
+    "mcp:http": "node mcp/canvas-mcp-server.mjs --http"
   },
   "dependencies": {
     "@automerge/automerge": "^3.5.0",

@@ -185,7 +185,7 @@
   color: #b4b0c7;
 }
 
-.hms-ui-pill.is-agent {
+.hms-ui-pill.is-terminal {
   border-color: #dcd6f7;
   color: #5b45cc;
 }
@@ -791,8 +791,8 @@
   animation: hms-eq-bounce 780ms ease-in-out var(--eq-delay, 0ms) infinite alternate;
 }
 
-/* Scene 04: AI Agent Prompt + Non-Overflowing Spotlight Wrapper */
-.hms-agent-stack {
+/* Scene 04: Management Terminal + MCP + Non-Overflowing Spotlight Wrapper */
+.hms-terminal-stack {
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -807,7 +807,7 @@
   animation: hms-pop-in 440ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
 }
 
-.hms-s4-sparkle {
+.hms-s4-terminal {
   width: 28px;
   height: 28px;
   flex: none;
@@ -1190,7 +1190,7 @@ body .home-team-visual .home-team-comment p {
 
 @media (max-width: 900px) {
   .hms-ui-pill.is-status,
-  .hms-ui-pill.is-agent {
+  .hms-ui-pill.is-terminal {
     display: none;
   }
   .hms-chapters {

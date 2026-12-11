@@ -233,7 +233,7 @@
     bottom: var(--studio-panel-bottom, 148px);
   }
 
-  .canvas-app-page .canvas-agent-panel {
+  .canvas-app-page .canvas-mgmt-terminal {
     max-width: calc(100% - 24px);
     max-height: calc(100dvh - var(--canvas-panel-top, 76px) - var(--studio-panel-bottom, 148px));
   }

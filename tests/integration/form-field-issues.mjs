@@ -161,8 +161,6 @@ try {
         });
       }
       if (reqPath.endsWith('/bots')) return route.fulfill({ json: [] });
-      if (reqPath.endsWith('/agent/sessions')) return route.fulfill({ json: { sessions: [], next_offset: null } });
-      if (reqPath.endsWith('/agent/status')) return route.fulfill({ json: { configured: true, model: 'k-exaone_v2.5', telemetry: { limits: {} } } });
       if (reqPath === '/api/canvases') {
         return route.fulfill({
           json: [{ canvas_id: 999081, canvas_name: 'Form Audit Fixture', description: 'Fixture', user_count: 1, visibility: 'private' }],
@@ -312,15 +310,15 @@ try {
     await page.waitForTimeout(250);
     await assertDomClean(page, '/canvases/999081-after-pan');
 
-    // Open Agent Panel and its Settings section
-    const agentBtn = page.getByRole('button', { name: /AI 에이전트/ });
-    if (await agentBtn.count()) {
-      await agentBtn.first().click();
-      await page.locator('#canvas-agent-panel').waitFor({ timeout: 5000 }).catch(() => {});
-      const settingsToggle = page.locator('.canvas-agent-settings-toggle');
+    // Open Management Terminal and its MCP Settings section
+    const terminalBtn = page.getByRole('button', { name: /관리 터미널/ });
+    if (await terminalBtn.count()) {
+      await terminalBtn.first().click();
+      await page.locator('#canvas-management-terminal').waitFor({ timeout: 5000 }).catch(() => {});
+      const settingsToggle = page.locator('.canvas-mgmt-terminal-mcp-btn');
       if (await settingsToggle.count()) await settingsToggle.click();
-      await assertDomClean(page, '/canvases/999081-agent-panel');
-      await page.keyboard.press('Escape');
+      await assertDomClean(page, '/canvases/999081-management-terminal');
+      await page.locator('#canvas-management-terminal [data-terminal-close]').click().catch(() => {});
     }
 
     // Open Canvas Settings Dialog

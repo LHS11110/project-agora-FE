@@ -63,10 +63,14 @@ const paths = {
   video: <><rect x="2.5" y="5.5" width="14" height="13" rx="2"/><path d="m16.5 10 5-3v10l-5-3Z"/></>,
   paperclip: <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>,
   network: <><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9 15.7 7.1M8.3 13.1l7.4 3.8"/></>,
-  inbox: <><path d="M4 13V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7"/><path d="M4 13h4.5l1.8 2.5h3.4L15.5 13H20v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5Z"/><path d="M12 7v5m-2.5-2.5L12 12l2.5-2.5"/></>,
-  router: <><circle cx="5" cy="12" r="2.2"/><circle cx="19" cy="6" r="2.2"/><circle cx="19" cy="12" r="2.2"/><circle cx="19" cy="18" r="2.2"/><path d="M7.2 12H16.8M11 12c1.5 0 2.2-6 5.8-6M11 12c1.5 0 2.2 6 5.8 6"/></>,
   star: <path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"/>,
-  outputCard: <><rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M7.5 9h9M7.5 13h6"/><path d="m14.5 16.5 2-2-2-2"/></>,
+  terminal: <><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m7.5 9.5 3 2.5-3 2.5M12.5 14.5h4"/></>,
+  dockBottom: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 14.5h18"/></>,
+  dockTop: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18"/></>,
+  dockLeft: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9.5 4v16"/></>,
+  dockRight: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M14.5 4v16"/></>,
+  dockFloat: <><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="7" y="8" width="10" height="8" rx="1"/></>,
+  mcp: <><circle cx="6.5" cy="7" r="2.5"/><circle cx="17.5" cy="7" r="2.5"/><circle cx="12" cy="17.5" r="2.5"/><path d="M8.5 8.8 11 15M15.5 8.8 13 15M9 7h6"/></>,
 };
 
 export default function Icon({ name, size = 20, strokeWidth = 1.8, className = '' }) {

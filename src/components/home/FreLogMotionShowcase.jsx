@@ -32,12 +32,12 @@ const SHOWCASE_SCENES = [
     summary: '서로의 커서와 레이저를 따라가고 멘션과 음성 통화로 소통합니다.',
   },
   {
-    id: 'agent',
+    id: 'terminal',
     number: '04',
-    activeTool: 'sparkle',
-    title: 'AI 에이전트 · 발표',
-    subtitle: 'AI 생성과 시선 따라가기 발표',
-    summary: '캔버스 위에서 AI가 구조를 제안하고 발표 시선으로 함께 확인합니다.',
+    activeTool: 'terminal',
+    title: '관리 터미널 · MCP · 발표',
+    subtitle: 'MCP 제어와 시선 따라가기 발표',
+    summary: '원하는 영역에 도킹한 관리 터미널과 MCP 서버로 캔버스를 제어하고 발표합니다.',
   },
 ];
 
@@ -50,7 +50,7 @@ const DOCK_TOOLS = [
   'shape',
   'text',
   'sticky',
-  'sparkle',
+  'terminal',
   'chat',
 ];
 
@@ -204,12 +204,12 @@ function CollabScene() {
   </div>;
 }
 
-function AgentScene() {
-  return <div className="hms-agent-stack">
+function TerminalMcpScene() {
+  return <div className="hms-terminal-stack">
     <div className="hms-obj hms-s4-prompt">
-      <span className="hms-s4-sparkle" aria-hidden="true"><Icon name="sparkle" size={15} /></span>
-      <span className="hms-s4-prompt-text">{ui('핵심 흐름에 예제를 연결해줘')}</span>
-      <span className="hms-s4-done"><Icon name="check" size={11} /> {ui('AI 생성 완료')}</span>
+      <span className="hms-s4-terminal" aria-hidden="true"><Icon name="terminal" size={15} /></span>
+      <span className="hms-s4-prompt-text">{ui('mcp call canvas_create_object example.py')}</span>
+      <span className="hms-s4-done"><Icon name="check" size={11} /> {ui('MCP 실행 완료')}</span>
     </div>
 
     <div className="hms-s4-flow">
@@ -242,7 +242,7 @@ function AgentScene() {
   </div>;
 }
 
-const SCENE_RENDERERS = [SketchScene, BlueprintScene, CollabScene, AgentScene];
+const SCENE_RENDERERS = [SketchScene, BlueprintScene, CollabScene, TerminalMcpScene];
 
 export default function FreLogMotionShowcase({ pausedByIntro = false }) {
   useUiLocale();
@@ -337,7 +337,7 @@ export default function FreLogMotionShowcase({ pausedByIntro = false }) {
 
           <div className="hms-ui-topbar" aria-hidden="true">
             <span className="hms-ui-pill is-title"><Icon name="search" size={11} /><i>−</i>{ui('팀의 다음 아이디어')}</span>
-            <span className={`hms-ui-pill is-agent${currentScene.id === 'agent' ? ' is-active' : ''}`}><Icon name="sparkle" size={11} />{ui('AI 에이전트')}</span>
+            <span className={`hms-ui-pill is-terminal${currentScene.id === 'terminal' ? ' is-active' : ''}`}><Icon name="terminal" size={11} />{ui('관리 터미널')}</span>
             <div className="hms-ui-right">
               <span className={`hms-ui-pill is-voice${currentScene.id === 'collab' ? ' is-active' : ''}`}><Icon name="microphone" size={11} />{ui('음성 통화')}</span>
               <span className="hms-ui-pill is-live"><i />{ui('연결됨')}</span>

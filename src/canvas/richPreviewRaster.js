@@ -3,17 +3,6 @@ import { CHART_COLORS, chartDataset, chartNumber } from './charts/chartData.js';
 import { contentSource } from './content/contentPresentation.js';
 import { objectCornerRadius } from './objectCorners.js';
 import { hasAdvancedStyle, readObjectStyle } from './styling/objectStyleModel.js';
-import {
-  isAgentInputItem,
-  isAgentNodeItem,
-  isAgentOrchestratorItem,
-  isAgentOutputItem,
-  isAgentRouterItem,
-  readAgentInputConfig,
-  readAgentNodeConfig,
-  readAgentRouterConfig,
-  readOrchestratorConfig,
-} from './agents/agentCanvasModel.js';
 
 function previewPalette(kind, src) {
   const darkTheme = typeof document !== 'undefined' && Boolean(document.querySelector('.canvas-app-page[data-theme="dark"]'));
@@ -466,40 +455,6 @@ export function drawRichOverview(ctx, item, world, textAppearance = {}, imagePre
   if (kind === 'runtime:terminal') {
     const top = drawHeadingBar(ctx, 'TERM', src.title || 'Terminal', w, pad, '#38bdf8', palette.ink, palette.muted, codeFont);
     drawTextLines(ctx, src.text || '$ ready', pad, top, w - pad * 2, h - top - pad, 9, 12, codeFont, palette.muted);
-    return;
-  }
-
-  if (isAgentNodeItem(src)) {
-    const cfg = readAgentNodeConfig(src);
-    const top = drawHeadingBar(ctx, 'AGENT', src.title || cfg.role || ui('에이전트'), w, pad, src.color || palette.accent, ink, palette.muted, fontFamily);
-    drawTextLines(ctx, src.text || cfg.systemPrompt || cfg.role || '', pad, top, w - pad * 2, h - top - pad, 9, 12, fontFamily, palette.muted);
-    return;
-  }
-
-  if (isAgentOrchestratorItem(src)) {
-    const cfg = readOrchestratorConfig(src);
-    const top = drawHeadingBar(ctx, 'ORCH', src.title || ui('오케스트레이터'), w, pad, src.color || palette.accent, ink, palette.muted, fontFamily);
-    drawTextLines(ctx, cfg.goal || src.text || cfg.mode || '', pad, top, w - pad * 2, h - top - pad, 9, 12, fontFamily, palette.muted);
-    return;
-  }
-
-  if (isAgentInputItem(src)) {
-    const cfg = readAgentInputConfig(src);
-    const top = drawHeadingBar(ctx, 'INPUT', src.title || ui('입력 객체'), w, pad, src.color || '#2563eb', ink, palette.muted, fontFamily);
-    drawTextLines(ctx, src.text || (cfg.attachments.length ? ui('첨부 {count}개', { count: cfg.attachments.length }) : cfg.inputType), pad, top, w - pad * 2, h - top - pad, 9, 12, fontFamily, palette.muted);
-    return;
-  }
-
-  if (isAgentRouterItem(src)) {
-    const cfg = readAgentRouterConfig(src);
-    const top = drawHeadingBar(ctx, 'ROUTER', src.title || ui('라우터 객체'), w, pad, src.color || '#d97706', ink, palette.muted, fontFamily);
-    drawTextLines(ctx, cfg.lastDecision?.reason || cfg.routingMode || '', pad, top, w - pad * 2, h - top - pad, 9, 12, fontFamily, palette.muted);
-    return;
-  }
-
-  if (isAgentOutputItem(src)) {
-    const top = drawHeadingBar(ctx, 'OUTPUT', src.title || ui('출력 객체'), w, pad, src.color || '#0f766e', ink, palette.muted, fontFamily);
-    drawTextLines(ctx, src.text || '', pad, top, w - pad * 2, h - top - pad, 9, 12, fontFamily, palette.muted);
     return;
   }
 
