@@ -60,3 +60,16 @@ test('depth layers share one GPU worker, frames route by layer and release frees
   assert.equal(b.host.dead,false,'other layers keep the worker');
  }finally{a.destroy();b.destroy();Renderer.resetSharedWorker();globalThis.Worker=previous;}
 });
+
+test('zooming out draws a wider area with about as many pixels, until the gesture ends',()=>{
+ Renderer.resetSharedWorker();const previous=globalThis.Worker,sent=[];globalThis.Worker=class{postMessage(packet){if(packet.type==='frame')sent.push(packet);}terminate(){}};
+ const app=new Renderer({style:{}},1000,800);app.context={transferFromImageBitmap(){}};
+ const done=()=>{const {camera,viewportWidth,viewportHeight,margin,pixelWidth,pixelHeight}=sent.at(-1);app.receive({version:0,camera,viewportWidth,viewportHeight,margin,bitmap:{width:pixelWidth,height:pixelHeight,close(){}}});app.sentAt=-Infinity;};
+ try{
+  app.render_frame(0,0,1,1000,800);done();const rest=sent.at(-1);
+  app.interactive=true;app.render_frame(300,240,.4,1000,800);const out=sent.at(-1);done();
+  assert.ok(out.margin>rest.margin);assert.ok(out.pixelWidth*out.pixelHeight<=rest.pixelWidth*rest.pixelHeight*1.05);
+  app.interactive=false;app.render_frame(300,240,.4,1000,800);
+  assert.equal(sent.at(-1).margin,rest.margin);assert.equal(sent.at(-1).pixelWidth,rest.pixelWidth);
+ }finally{app.destroy();globalThis.Worker=previous;}
+});

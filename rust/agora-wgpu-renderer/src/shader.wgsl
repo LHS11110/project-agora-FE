@@ -31,6 +31,7 @@ struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) tint: vec4<f32>,
+    @location(2) @interpolate(flat) uv_bounds: vec4<f32>,
 };
 
 @vertex
@@ -60,6 +61,7 @@ fn vs_main(
         out.clip_position = vec4<f32>(2.0, 2.0, 0.0, 1.0);
         out.uv = vec2<f32>(0.0, 0.0);
         out.tint = vec4<f32>(0.0, 0.0, 0.0, 0.0);
+        out.uv_bounds = vec4<f32>(0.0, 0.0, 0.0, 0.0);
         return out;
     }
 
@@ -96,12 +98,34 @@ fn vs_main(
     out.clip_position = vec4<f32>(ndc, 0.0, 1.0);
     out.uv = mix(instance.uv_min, instance.uv_max, corner);
     out.tint = vec4<f32>(r, g, b, 1.0);
+    out.uv_bounds = vec4<f32>(min(instance.uv_min, instance.uv_max), max(instance.uv_min, instance.uv_max));
     return out;
 }
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-    let tex = textureSample(sprite_texture, sprite_sampler, in.uv);
+    // Zoomed out, one pixel covers many texels: a single sample skips most of them, and
+    // thin lines and text shimmer whenever the sampling position changes. Average a
+    // grid that covers the pixel instead (each bilinear sample spans two texels).
+    let dx = dpdx(in.uv);
+    let dy = dpdy(in.uv);
+    let dims = vec2<f32>(textureDimensions(sprite_texture));
+    let texels = max(length(dx * dims), length(dy * dims));
+    var tex: vec4<f32>;
+    if (texels <= 1.5) {
+        tex = textureSampleLevel(sprite_texture, sprite_sampler, in.uv, 0.0);
+    } else {
+        let n = i32(clamp(ceil(texels * 0.5), 2.0, 4.0));
+        var sum = vec4<f32>(0.0);
+        for (var i = 0; i < n; i++) {
+            for (var j = 0; j < n; j++) {
+                let offset = (vec2<f32>(f32(i), f32(j)) + 0.5) / f32(n) - 0.5;
+                let uv = clamp(in.uv + dx * offset.x + dy * offset.y, in.uv_bounds.xy, in.uv_bounds.zw);
+                sum += textureSampleLevel(sprite_texture, sprite_sampler, uv, 0.0);
+            }
+        }
+        tex = sum / f32(n * n);
+    }
     return vec4<f32>(tex.rgb * in.tint.rgb, tex.a * in.tint.a);
 }
 

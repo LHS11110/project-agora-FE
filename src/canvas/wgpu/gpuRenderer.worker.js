@@ -3,6 +3,8 @@ import {hasHardwareWebGPU} from './webgpuSupport.js';
 import {uploadStrokeMesh} from './strokeMesh.js';
 let renderer,canvas;
 // Textures each layer uploaded, so releasing a layer frees exactly its own.
+// WebGL copies an uploaded image only when a frame is submitted; it stays open until then.
+const uploadedBitmaps=[];
 const layerTextures=new Map(),layerMeshes=new Map();
 self.onmessage=async({data})=>{
   try{
@@ -17,7 +19,7 @@ self.onmessage=async({data})=>{
       const gl=renderer.backend_kind()==='webgl'?canvas.getContext('webgl2'):null;
       canvas.addEventListener('webglcontextlost',()=>self.postMessage({type:'failed',error:'GPU_CONTEXT_LOST'}));
       self.postMessage({type:'ready',backend:renderer.backend_kind(),adapter:renderer.adapter_name(),contextAttributes:gl?.getContextAttributes?.()||null});
-    }else if(data.type==='frame'){
+    }else if(data.type==='frame'||data.type==='upload'){
       if(!renderer)throw Error('GPU worker not initialized');
       const start=performance.now();
       let owned=layerTextures.get(data.layer);if(!owned)layerTextures.set(data.layer,owned=new Set());
@@ -29,6 +31,7 @@ self.onmessage=async({data})=>{
       // A stroke that cannot be tessellated is reported back and stays on the 2D painter.
       const failedMeshes=[];
       for(const mesh of data.meshes||[]){let ok=false;try{ok=uploadStrokeMesh(renderer,mesh.id,mesh.stroke,mesh.width,mesh.height);}catch{ok=false;}if(ok)meshes.add(mesh.id);else failedMeshes.push(mesh.id);}
+      if(data.type==='upload'){uploadedBitmaps.push(...data.textures.map(image=>image.bitmap));self.postMessage({type:'uploaded',layer:data.layer,failedMeshes});return;}
       if(data.scene)renderer.update_scene(data.scene.words,data.scene.ids,data.scene.starts,data.scene.counts);
       const {camera,viewportWidth,viewportHeight,pixelWidth,pixelHeight,margin,dragOffset}=data;
       renderer.resize(pixelWidth,pixelHeight);
@@ -37,6 +40,7 @@ self.onmessage=async({data})=>{
       if(!renderer.render_frame(camera.x+margin,camera.y+margin,camera.scale,viewportWidth+margin*2,viewportHeight+margin*2))throw Error(renderer.last_error()||'GPU surface unavailable');
       const submitted=performance.now();
       for(const image of data.textures)image.bitmap.close();
+      for(const image of uploadedBitmaps.splice(0))image.close();
       const bitmap=canvas.transferToImageBitmap();
       self.postMessage({type:'frame',layer:data.layer,seq:data.seq,version:data.version,camera,viewportWidth,viewportHeight,margin,dragOffset:dragOffset||null,failedMeshes,meshWaste:renderer.mesh_waste(),bitmap,timings:{sceneMs:prepared-start,submitMs:submitted-prepared,exportMs:performance.now()-submitted,workerMs:performance.now()-start}},[bitmap]);
     }else if(data.type==='release'){
@@ -50,5 +54,5 @@ self.onmessage=async({data})=>{
       else canvas?.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
     }
   }catch(error){for(const image of data.textures||[])try{image.bitmap.close();}catch{}self.postMessage({type:'failed',// A lost device fails every layer, not just the one being drawn.
-    layer:data.type==='frame'&&!renderer?.is_lost()?data.layer:undefined,error:String(error)});}
+    layer:(data.type==='frame'||data.type==='upload')&&!renderer?.is_lost()?data.layer:undefined,error:String(error)});}
 };

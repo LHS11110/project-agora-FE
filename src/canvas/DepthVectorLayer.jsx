@@ -418,7 +418,6 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         }
         if (stale.length) preparationQueue.invalidate(stale);
       }
-      if (!cameraActive && provisionalIds.size) preparationQueue.invalidate([...provisionalIds]);
       // Objects well outside the view keep their current sharpness: a zoom would
       // otherwise redraw the whole scene. They catch up when the camera rests near them.
       const nearView = item => {
@@ -427,6 +426,10 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         const px = width / safeScale * .5, py = height / safeScale * .5;
         return x + w >= -camera.x / safeScale - px && x <= (width - camera.x) / safeScale + px && y + h >= -camera.y / safeScale - py && y <= (height - camera.y) / safeScale + py;
       };
+      if (!cameraActive && provisionalIds.size) {
+        const visible = [...provisionalIds].filter(id => nearView(items[id]));
+        if (visible.length) preparationQueue.invalidate(visible);
+      }
       if (settling) {
         const blurry = [];
         for (const [id, record] of records) if (desiredRatio > record.quality * 1.25 && nearView(record.item)) blurry.push(id);
@@ -602,8 +605,8 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
       const lacksRecord = entry => Boolean(entry && !records.has(entry[0]) && !hidden.has(entry[0]));
       const missing = !cameraActive && (preparationQueue.entries.length <= 64 ? preparationQueue.entries.some(lacksRecord)
         : [...preparationQueue.urgent].some(index => lacksRecord(preparationQueue.entries[index])));
-      const frameBudgetMs = cameraActive ? 1.5 : missing ? 8 : 2.5;
-      const maxFrameRasters = cameraActive ? 4 : incrementalFrame && !missing ? 8 : 32;
+      const frameBudgetMs = cameraActive ? 4 : missing ? 8 : 2.5;
+      const maxFrameRasters = cameraActive ? 12 : incrementalFrame && !missing ? 8 : 32;
       const qualityRatioThreshold = 1.25;
       const prepStart = performance.now();
       const prepClock = () => (frameRasterizations >= maxFrameRasters || (!missing && frameRasterPixels >= MAX_FRAME_RASTER_PIXELS) ? prepStart + frameBudgetMs + 1 : performance.now());
@@ -633,8 +636,8 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         const sharpen=nearView(item);
         const qualityNeeded=!cameraActive && record && sharpen && targetRatio>record.quality*qualityRatioThreshold;
         const deferPreview = item.__imagePreview && preview?.state !== 'ready' && sameImage && record?.previewVersion;
-        const rebuild = !deferPreview && (!record || record.key !== key || qualityNeeded || record.clipStale || (!cameraActive && provisionalIds.has(id))
-          || (record.pixelBudget > itemBudget*1.1 && record.raster.pixelWidth*record.raster.pixelHeight > itemBudget*1.1));
+        const rebuild = !deferPreview && (!record || record.key !== key || qualityNeeded || record.clipStale || (!cameraActive && sharpen && provisionalIds.has(id))
+          || (!cameraActive && record.pixelBudget > itemBudget*1.1 && record.raster.pixelWidth*record.raster.pixelHeight > itemBudget*1.1));
         if (rebuild) {
           if (record) {paintIndex.remove(record);damage.push(record.paintedBounds);destroyRecord(record);}
           let clip=null,objectBudget=itemBudget;
@@ -654,9 +657,17 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
             clip={minX:Math.floor(-camera.x/safeScale-mx),minY:Math.floor(-camera.y/safeScale-my),maxX:Math.ceil((width-camera.x)/safeScale+mx),maxY:Math.ceil((height-camera.y)/safeScale+my)};
             objectBudget=Math.max(itemBudget,Math.min(CLIPPED_RASTER_PIXEL_CAP,Math.min(area,(vw+2*mx)*(vh+2*my))*targetRatio*targetRatio));
           }
-          if (cameraActive && objectBudget > CAMERA_RASTER_PIXEL_CAP) { objectBudget = CAMERA_RASTER_PIXEL_CAP; provisionalIds.add(id); }
+          // An object coming back into view already has a raster from before. While the
+          // camera moves any resolution will do, so that nothing is blank; at rest it
+          // must be as sharp as a new one would be.
+          const usable=clip?null:resources.find(key,({quality,budget,clipped})=>clipped||!cameraActive&&(quality*qualityRatioThreshold<targetRatio||budget<objectBudget*.9)?0:quality*budget);
+          if (usable) {
+            objectBudget=usable.budget;
+            if (usable.quality*qualityRatioThreshold<targetRatio||usable.budget<itemBudget*.9) provisionalIds.add(id); else provisionalIds.delete(id);
+          }
+          else if (cameraActive && objectBudget > CAMERA_RASTER_PIXEL_CAP) { objectBudget = CAMERA_RASTER_PIXEL_CAP; provisionalIds.add(id); }
           else provisionalIds.delete(id);
-          const resourceKey=key+':'+targetRatio+':'+Math.round(objectBudget)+(clip?`:${clip.minX},${clip.minY},${clip.maxX},${clip.maxY}`:'');
+          const resourceKey=usable?usable.key:key+':'+targetRatio+':'+Math.round(objectBudget)+(clip?`:${clip.minX},${clip.minY},${clip.maxX},${clip.maxY}`:'');
           const resource=resources.acquire(resourceKey,()=>{
             stats.rasterizations++;
             frameRasterizations++;
@@ -664,9 +675,10 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
             raster.pixelWidth=raster.canvas.width;raster.pixelHeight=raster.canvas.height;
             frameRasterPixels+=raster.pixelWidth*raster.pixelHeight;
             return raster;
-          });
+          },key);
+          if(resource.quality===undefined)Object.assign(resource,{quality:targetRatio,budget:objectBudget,clipped:Boolean(clip)});
           attachTexture(resource);
-          record = { id, slotIndex: index, key, quality:targetRatio, pixelBudget:itemBudget, raster:resource.raster, resource, clip };
+          record = { id, slotIndex: index, key, quality:resource.quality, pixelBudget:itemBudget, raster:resource.raster, resource, clip };
           if (clip) clippedConnectors.add(id); else clippedConnectors.delete(id);
           records.set(id,record);
           structuralGpuChange = true;
@@ -704,6 +716,8 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         !app?.threaded
         || (!workerBusy && (
           !deferredQuality
+          // Objects entering the view must not wait for the rest of the scene.
+          || (cameraActive && ordered.length <= 4096 && preparedThisFrame > 0)
           || urgentJustFinished
           || !app.hasFrame
           || (!qualityRefresh && ordered.length <= 512 && preparedThisFrame > 0)

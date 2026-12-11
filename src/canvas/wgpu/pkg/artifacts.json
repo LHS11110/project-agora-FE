@@ -2,7 +2,7 @@
   "rust/agora-wgpu-renderer/Cargo.toml": "a6972034c10994d6baf207f1be00963db514d44e517b83a3af75b5c3959ebb98",
   "rust/agora-wgpu-renderer/Cargo.lock": "d799b6d0e72d855b8189ed21d91cd8e70458e93d5efd713b764126fc5d5a3f71",
   "rust/agora-wgpu-renderer/src/lib.rs": "1bc76aee76992403d7687ee86150878cfef244eaa9526dfefcc9f00ce11fb6c3",
-  "rust/agora-wgpu-renderer/src/shader.wgsl": "807a23296f7240423543905e9c90d2ab50500df5042aa3e15f72005b2879fea6",
+  "rust/agora-wgpu-renderer/src/shader.wgsl": "6702ba43ae1507ef54a585f27dfdd329017b60c074ca7624142caa9b427ef1a1",
   "src/canvas/wgpu/pkg/agora_wgpu_renderer.js": "65f0cc3b5989dadefa859aac2fc0acdb6168f055c60e33f478c08ca48b718009",
-  "src/canvas/wgpu/pkg/agora_wgpu_renderer_bg.wasm": "8c3e8fbe09c6a475d23f2522bd453ea84c7c76125922e3a945ad6e150f6a362d"
+  "src/canvas/wgpu/pkg/agora_wgpu_renderer_bg.wasm": "b19a3a49bd6bda7487f3a1a8d43a8afa0255124d21c79039ae580de5bb1fcbc5"
 }

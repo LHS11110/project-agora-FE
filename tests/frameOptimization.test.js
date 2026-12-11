@@ -43,7 +43,7 @@ test('WorkerGpuRenderer splits large upload bursts across frames and renders dra
   WorkerGpuRenderer.resetSharedWorker();
   const frames = [];
   globalThis.Worker = class {
-    postMessage(packet) { if (packet.type === 'frame') frames.push(packet); }
+    postMessage(packet) { if (packet.type === 'frame' || packet.type === 'upload') frames.push(packet); }
     terminate() {}
   };
   globalThis.createImageBitmap = async () => ({ width: 10, height: 10, close() {} });
@@ -68,10 +68,13 @@ test('WorkerGpuRenderer splits large upload bursts across frames and renders dra
     assert.equal(frames.length, 1);
     assert.equal(frames[0].textures.length, 8);
     assert.equal(frames[0].scene, null);
+    // Nothing is drawn while a scene waits: the old one may use replaced textures.
+    assert.equal(frames[0].type, 'upload');
 
-    app.receive(makeDone(1));
+    app.uploaded({});
     await tick();
     assert.equal(frames.length, 2);
+    assert.equal(frames[1].type, 'frame');
     assert.equal(frames[1].textures.length, 4);
     assert.ok(frames[1].scene !== null);
 

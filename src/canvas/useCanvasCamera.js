@@ -8,6 +8,8 @@ import { axisOrigin } from './axisTicks.js';
 import { clampCanvasScale, formatCanvasZoom } from './canvasSpace.js';
 import { needsLayerReraster } from './layerRasterScale.js';
 
+const REFRESH_TIMEOUT_MS = 400;
+
 // Camera motion is a compositor update. React refreshes scene membership at
 // viewport coverage changes, without a fixed refresh interval.
 export function useCanvasCamera(boardRef, sceneRef) {
@@ -20,6 +22,7 @@ export function useCanvasCamera(boardRef, sceneRef) {
   });
   const commit = useCallback((settled = false) => {
     committed.current = { ...current.current };
+    work.current.refreshing = performance.now();
     if (settled) {
       startTransition(() => {
         work.current.detailScale = current.current.scale;
@@ -207,6 +210,10 @@ export function useCanvasCamera(boardRef, sceneRef) {
         if (work.current.disposed || !work.current.frame || work.current.token !== token) return;
         work.current.frame = 0; apply();
         const before = committed.current, now = current.current;
+        // Each commit restarts an unfinished render of the previous one. During a fast
+        // zoom that left the scene unrefreshed until the gesture ended, with objects
+        // missing from view, so a refresh in progress is left to finish.
+        if (work.current.refreshing && performance.now() - work.current.refreshing < REFRESH_TIMEOUT_MS) return;
         if (shouldCommitCamera(before, now, work.current.size, boardRef.current?.__agoraPreparedScene)) commit();
       });
     }
@@ -220,6 +227,7 @@ export function useCanvasCamera(boardRef, sceneRef) {
     work.current.idle.touch();
   }, [apply, commit, boardRef]);
   const camera = useMemo(() => ({ get x() { return current.current.x }, get y() { return current.current.y }, get scale() { return current.current.scale }, get detailScale() { return work.current.detailScale } }), [revision]);
+  useLayoutEffect(() => { work.current.refreshing = 0; }, [revision]);
   useLayoutEffect(apply);
   useLayoutEffect(() => {
     work.current.disposed = false;

@@ -231,3 +231,16 @@ test('image objects draw from their preview and mount the original only while se
   assert.ok(hitTestVector(index, { x: .3, y: .3 }, world, 2), 'clicking a rasterized image still hits it');
   assert.equal(hitTestVector(index, { x: .9, y: .9 }, world, 2), null);
 });
+
+test('a raster of the same content can stand in at another resolution until it is evicted',()=>{
+  const cache=new SharedRasterCache(()=>{},100,8),make=size=>()=>({canvas:{width:size,height:10}});
+  const low=Object.assign(cache.acquire('a:1',make(2),'a'),{quality:1}),high=Object.assign(cache.acquire('a:2',make(4),'a'),{quality:2});
+  cache.acquire('b:1',make(1),'b');
+  assert.equal(cache.find('a',resource=>resource.quality),high);
+  assert.equal(cache.find('a',resource=>resource===low?1:0),low,'score 0 is refused');
+  assert.equal(cache.find('missing',()=>1),null);
+  cache.release(high);
+  assert.equal(cache.find('a',resource=>resource.quality),high,'an idle raster is still found');
+  cache.release(cache.acquire('c:1',make(9),'c'));
+  assert.equal(cache.find('a',resource=>resource.quality),low,'an evicted raster is not');
+});

@@ -1,4 +1,9 @@
 const MARGIN=192,INTERACTIVE_FRAME_MS=120,
+// A frame is asked for this long (screen px) before the reprojected one shows its edge.
+EDGE_LOOKAHEAD=64,
+// Zooming out uncovers new area on every side faster than frames arrive, so frames
+// drawn meanwhile cover this much more of the view (at fewer pixels per unit).
+ZOOM_OUT_MARGIN=.35,
 // Whole textures (atlas pages, large rasters) are limited to 8 a frame; an atlas
 // slot is far smaller, so a burst of those may carry 64.
 MAX_UPLOAD_COST=64,TEXTURE_COST=8,MAX_UPLOAD_PIXELS_PER_FRAME=4_000_000,MAX_MESH_POINTS_PER_FRAME=6000,MESH_WASTE_LIMIT=.6;
@@ -50,12 +55,12 @@ export default class WorkerGpuRenderer {
     this.target={camera:{x,y,scale},viewportWidth,viewportHeight};
     this.project();this.needsFrame=true;this.pump();return true;
   }
-  reprojectionCovers(){
+  reprojectionCovers(slack=0){
     const presented=this.presented,target=this.target;
     if(!presented||!target)return false;
     const k=target.camera.scale/presented.camera.scale;
     const x=target.camera.x-(presented.camera.x+presented.margin)*k,y=target.camera.y-(presented.camera.y+presented.margin)*k;
-    return x<=0&&y<=0&&x+(presented.viewportWidth+presented.margin*2)*k>=target.viewportWidth&&y+(presented.viewportHeight+presented.margin*2)*k>=target.viewportHeight;
+    return x<=-slack&&y<=-slack&&x+(presented.viewportWidth+presented.margin*2)*k>=target.viewportWidth+slack&&y+(presented.viewportHeight+presented.margin*2)*k>=target.viewportHeight+slack;
   }
   project(){
     if(!this.hasFrame||!this.target)return;
@@ -73,10 +78,13 @@ export default class WorkerGpuRenderer {
     const dragChanged=Boolean(this.presented&&((this.presented.dragOffset?.dx||0)!==this.dragOffset.dx||(this.presented.dragOffset?.dy||0)!==this.dragOffset.dy));
     if(this.interactive&&this.hasFrame&&!dragChanged){
       const changed=Boolean(this.scene||this.uploads.size||this.removed.size||this.meshes.size||this.removedMeshes.size);
-      if(!changed&&this.reprojectionCovers()){return;}
+      const covered=this.reprojectionCovers(EDGE_LOOKAHEAD);
+      if(!changed&&covered){return;}
       // Objects entering the view arrive a few at a time: batch them instead of
-      // rendering the whole surface again for each.
-      const wait=INTERACTIVE_FRAME_MS-(performance.now()-(this.sentAt||0));
+      // rendering the whole surface again for each. An exposed edge cannot wait, so it
+      // is limited only by how long this GPU takes.
+      const pace=Math.min(INTERACTIVE_FRAME_MS,Math.max(covered?32:0,(this.frameMs||0)*(covered?4:1.5)));
+      const wait=pace-(performance.now()-(this.sentAt||0));
       if(wait>0){if(!this.paceTimer)this.paceTimer=setTimeout(()=>{this.paceTimer=null;this.pump();},wait);return;}
     }
     this.preparing=true;this.needsFrame=false;this.timeout=setTimeout(()=>this.fail('GPU worker frame timed out'),12000);
@@ -94,12 +102,14 @@ export default class WorkerGpuRenderer {
       if(meshPoints>=MAX_MESH_POINTS_PER_FRAME)break;
     }
     if(this.meshes.size)this.needsFrame=true;
-    const removedMeshes=[...this.removedMeshes];this.removedMeshes.clear();
-    // A scene waits until everything it draws has been uploaded.
-    const deferScene=this.uploads.size>0||this.meshes.size>0;
+    // A scene waits until everything it draws has been uploaded. Until then nothing is
+    // drawn: the previous scene's textures may be among those replaced or removed, so
+    // drawing it would show missing or wrong objects.
+    const deferScene=Boolean(this.scene)&&(this.uploads.size>0||this.meshes.size>0);
     const scene=deferScene?null:this.scene;if(!deferScene)this.scene=null;
+    const removedMeshes=deferScene?[]:[...this.removedMeshes];if(!deferScene)this.removedMeshes.clear();
     if(scene)this.sentSceneVersion=this.version;
-    const version=this.version,removed=[...this.removed];this.removed.clear();
+    const version=this.version,removed=deferScene?[]:[...this.removed];if(!deferScene)this.removed.clear();
     let textures=[];const captureStart=performance.now();
     try{
       // Snapshot atlas pixels once per submitted frame, not once per input event.
@@ -112,9 +122,14 @@ export default class WorkerGpuRenderer {
       textures=captured.filter(result=>result.status==='fulfilled').map(result=>result.value);
       const rejected=captured.find(result=>result.status==='rejected');if(rejected)throw rejected.reason;
       if(this.disposed){for(const image of textures)image.bitmap.close();return;}
-      const target=this.target,ratio=this.pixelWidth/Math.max(1,target.viewportWidth);
+      const target=this.target,
+        zoomingOut=Boolean(this.interactive&&this.lastScale&&target.camera.scale<this.lastScale);
+      // Keep the wide frame until the gesture ends: alternating sizes would show as a flicker.
+      this.wide=this.interactive?this.wide||zoomingOut:false;this.lastScale=target.camera.scale;
+      const margin=this.wide?Math.max(MARGIN,Math.round(Math.max(target.viewportWidth,target.viewportHeight)*ZOOM_OUT_MARGIN)):MARGIN;
+      const ratio=this.pixelWidth/Math.max(1,target.viewportWidth)*(target.viewportWidth+MARGIN*2)/(target.viewportWidth+margin*2);
       const dragOffset={dx:this.dragOffset.dx,dy:this.dragOffset.dy};
-      const packet={type:'frame',layer:this.layer,seq:++this.seq,version,scene,textures,removed,meshes,removedMeshes,dragOffset,...target,margin:MARGIN,pixelWidth:Math.round((target.viewportWidth+MARGIN*2)*ratio),pixelHeight:Math.round((target.viewportHeight+MARGIN*2)*ratio)};
+      const packet={type:deferScene?'upload':'frame',layer:this.layer,seq:++this.seq,version,scene,textures,removed,meshes,removedMeshes,dragOffset,...target,margin,pixelWidth:Math.round((target.viewportWidth+margin*2)*ratio),pixelHeight:Math.round((target.viewportHeight+margin*2)*ratio)};
       const transfer=textures.map(image=>image.bitmap);
       if(scene)transfer.push(scene.words.buffer,scene.ids.buffer,scene.starts.buffer,scene.counts.buffer);
       this.captureMs=performance.now()-captureStart;this.sentAt=performance.now();
@@ -122,6 +137,13 @@ export default class WorkerGpuRenderer {
       this.preparing=false;this.inFlight=true;
       (this.host||=GpuWorkerHost.attach(this)).post(packet,transfer);
     }catch(error){for(const image of textures)try{image.bitmap.close();}catch{}this.fail(error);}
+  }
+  /** Part of a scene's textures arrived; the rest, or the scene itself, can follow. */
+  uploaded({failedMeshes}){
+    if(this.disposed)return;
+    clearTimeout(this.timeout);this.inFlight=false;this.needsFrame=true;
+    if(failedMeshes?.length)this.onMeshesFailed?.(failedMeshes);
+    this.pump();
   }
   receive(frame){
     if(this.disposed){frame.bitmap.close();return;}
@@ -143,6 +165,7 @@ export default class WorkerGpuRenderer {
       }catch(error){frame.bitmap.close();this.fail(error);return;}
     }else{this.telemetry.discarded++;frame.bitmap.close();}
     const sentAt = this.sentAt || receivedAt;
+    this.frameMs = (this.frameMs || receivedAt - sentAt) * .8 + (receivedAt - sentAt) * .2;
     this.telemetry.samples.push({sentAt,receivedAt,roundTripMs:Math.max(0,receivedAt-sentAt),captureMs:this.captureMs||0,presentationMs:performance.now()-receivedAt,...frame.timings});
     if(this.telemetry.samples.length>240)this.telemetry.samples.shift();
     this.pump();
@@ -191,6 +214,7 @@ class GpuWorkerHost {
       this.worker.onmessage=({data})=>{
         if(data.type==='ready'){clearTimeout(timer);Object.assign(this,{backend:data.backend,adapter:data.adapter,contextAttributes:data.contextAttributes});resolve(this);}
         else if(data.type==='frame')this.layers.get(data.layer)?.receive(data);
+        else if(data.type==='uploaded')this.layers.get(data.layer)?.uploaded(data);
         else if(data.type==='failed'){
           clearTimeout(timer);
           if(data.layer!=null&&this.layers.has(data.layer))this.layers.get(data.layer).fail(data.error);
