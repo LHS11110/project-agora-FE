@@ -10,7 +10,8 @@ export const UNIFIED_GRAPHICS_PROFILE = Object.freeze({
   // stretched another 4x at max zoom; large objects are clipped to the viewport
   // (DepthVectorLayer) so a high ratio does not inflate their textures.
   maxRasterRatio: 32,
-  imagePreviewSize: 1024,
+  // Unselected images always draw from this preview; selecting one mounts the original.
+  imagePreviewSize: 1536,
   // Per-object rasters still reach native DPR × zoom (maxRasterRatio); these caps
   // bound the total so dense scenes do not exhaust GPU memory.
   documentPixelBudget: 8_000_000,

@@ -192,3 +192,25 @@ test('a new chat image retains its object URL when existing attachments fill the
   for (const source of sources) entries.push(await cache.acquireAuthenticatedImage(source, 'chat-test'));
   assert.ok(entries.every(entry => !revoked.has(entry.src)));
 });
+
+test('raster previews fetch an original once without caching it or minting an object URL', async () => {
+  const names = ['fetch', 'URL', 'window'];
+  const originals = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+  let calls = 0, minted = 0;
+  Object.assign(globalThis, {
+    window: { location: { href: 'https://app.example.test/canvases/11' } },
+    URL: class MockUrl extends URL { static createObjectURL() { minted += 1; return 'blob:x'; } static revokeObjectURL() {} },
+    fetch: async (url) => { calls += 1; await new Promise(r => setTimeout(r, 5)); return { ok: true, status: 200, headers: new Headers({ 'content-type': 'image/png' }), blob: async () => new Blob([`big-${url}`], { type: 'image/png' }) }; },
+  });
+  try {
+    const cacheMod = await import('../src/components/authenticatedImageCache.js?preview-only');
+    const source = '/api/canvases/11/media/camera.png';
+    const [a, b] = await Promise.all([cacheMod.sharedAuthenticatedImageBlob(source, 't'), cacheMod.sharedAuthenticatedImageBlob(source, 't')]);
+    assert.equal(a, b, 'concurrent preview loads share one request');
+    assert.equal(calls, 1);
+    assert.equal(minted, 0, 'no object URL is created for preview bytes');
+    assert.equal(cacheMod.peekAuthenticatedImage(source, 't'), null, 'the original is not kept in the shared cache');
+  } finally {
+    names.forEach((name, index) => { if (originals[index]) Object.defineProperty(globalThis, name, originals[index]); else delete globalThis[name]; });
+  }
+});

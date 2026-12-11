@@ -1,0 +1,1917 @@
+{
+ "metric": "requestAnimationFrame intervals and CDP Performance.getMetrics deltas per phase; attribution from a separate traced run",
+ "startedAt": "2026-12-01T02:04:42.146Z",
+ "environment": {
+  "chrome": "158.0.8127.88",
+  "gpu": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 3060 Ti/PCIe/SSE2, OpenGL ES 3.2)",
+  "cpu": "12th Gen Intel(R) Core(TM) i5-12400F",
+  "cores": 12,
+  "platform": "Linux 7.0.0-44-generic",
+  "headless": true,
+  "viewport": {
+   "width": 1800,
+   "height": 1100
+  },
+  "cpuThrottle": 1,
+  "repeat": 2,
+  "lateFrameMs": 25,
+  "commit": "f56c362",
+  "workingTreeDirty": true
+ },
+ "phases": {
+  "idle": "3초 정지",
+  "pan": "가운데 버튼 드래그 150스텝(약 2.7초)",
+  "scroll": "Ctrl 없이 휠 40회",
+  "zoom": "Ctrl+휠 40회(축소 10, 확대 20, 축소 10)"
+ },
+ "scenarios": {
+  "image-large-8": {
+   "label": "이미지 8개 (4000×3000 원본)",
+   "median": {
+    "idle": {
+     "frames": 178,
+     "fps": 60,
+     "p50": 16.7,
+     "p95": 16.7,
+     "max": 16.8,
+     "lateFrames": 0,
+     "latePct": 0,
+     "longTasks": 0,
+     "longTaskMs": 0,
+     "scriptMs": 10.5,
+     "styleMs": 0,
+     "layoutMs": 0,
+     "taskMs": 55
+    },
+    "pan": {
+     "frames": 319,
+     "fps": 60,
+     "p50": 16.7,
+     "p95": 16.8,
+     "max": 16.8,
+     "lateFrames": 0,
+     "latePct": 0,
+     "longTasks": 0,
+     "longTaskMs": 0,
+     "scriptMs": 172,
+     "styleMs": 85.5,
+     "layoutMs": 1,
+     "taskMs": 674
+    },
+    "scroll": {
+     "frames": 288,
+     "fps": 120,
+     "p50": 16.5,
+     "p95": 16.7,
+     "max": 16.8,
+     "lateFrames": 0,
+     "latePct": 0,
+     "longTasks": 0,
+     "longTaskMs": 0,
+     "scriptMs": 115.5,
+     "styleMs": 21,
+     "layoutMs": 1.5,
+     "taskMs": 309.5
+    },
+    "zoom": {
+     "frames": 141.5,
+     "fps": 57.4,
+     "p50": 16.7,
+     "p95": 16.8,
+     "max": 91.7,
+     "lateFrames": 2,
+     "latePct": 1.4,
+     "longTasks": 0,
+     "longTaskMs": 0,
+     "scriptMs": 199.5,
+     "styleMs": 32.5,
+     "layoutMs": 19,
+     "taskMs": 451
+    }
+   },
+   "dom": {
+    "domObjects": 0,
+    "nodes": 11,
+    "depthLayers": 1,
+    "iframes": 0,
+    "canvases": 7,
+    "images": 0,
+    "nativeSelects": 0,
+    "backdropBlurs": 0,
+    "heapMB": 14
+   },
+   "runs": [
+    {
+     "idle": {
+      "frames": 178,
+      "fps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "lateFrames": 0,
+      "latePct": 0,
+      "longTasks": 0,
+      "longTaskMs": 0,
+      "scriptMs": 10,
+      "styleMs": 0,
+      "layoutMs": 0,
+      "taskMs": 53
+     },
+     "pan": {
+      "frames": 320,
+      "fps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "lateFrames": 0,
+      "latePct": 0,
+      "longTasks": 0,
+      "longTaskMs": 0,
+      "scriptMs": 171,
+      "styleMs": 86,
+      "layoutMs": 1,
+      "taskMs": 668
+     },
+     "scroll": {
+      "frames": 288,
+      "fps": 120,
+      "p50": 16.5,
+      "p95": 16.7,
+      "max": 16.8,
+      "lateFrames": 0,
+      "latePct": 0,
+      "longTasks": 0,
+      "longTaskMs": 0,
+      "scriptMs": 118,
+      "styleMs": 21,
+      "layoutMs": 2,
+      "taskMs": 307
+     },
+     "zoom": {
+      "frames": 141,
+      "fps": 57.6,
+      "p50": 16.7,
+      "p95": 16.8,
+      "max": 83.4,
+      "lateFrames": 2,
+      "latePct": 1.4,
+      "longTasks": 0,
+      "longTaskMs": 0,
+      "scriptMs": 186,
+      "styleMs": 30,
+      "layoutMs": 18,
+      "taskMs": 422
+     },
+     "dom": {
+      "domObjects": 0,
+      "nodes": 11,
+      "depthLayers": 1,
+      "iframes": 0,
+      "canvases": 7,
+      "images": 0,
+      "nativeSelects": 0,
+      "backdropBlurs": 0,
+      "heapMB": 14
+     }
+    },
+    {
+     "idle": {
+      "frames": 178,
+      "fps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "lateFrames": 0,
+      "latePct": 0,
+      "longTasks": 0,
+      "longTaskMs": 0,
+      "scriptMs": 11,
+      "styleMs": 0,
+      "layoutMs": 0,
+      "taskMs": 57
+     },
+     "pan": {
+      "frames": 318,
+      "fps": 60,
+      "p50": 16.7,
+      "p95": 16.8,
+      "max": 16.8,
+      "lateFrames": 0,
+      "latePct": 0,
+      "longTasks": 0,
+      "longTaskMs": 0,
+      "scriptMs": 173,
+      "styleMs": 85,
+      "layoutMs": 1,
+      "taskMs": 680
+     },
+     "scroll": {
+      "frames": 288,
+      "fps": 120,
+      "p50": 16.5,
+      "p95": 16.7,
+      "max": 16.8,
+      "lateFrames": 0,
+      "latePct": 0,
+      "longTasks": 0,
+      "longTaskMs": 0,
+      "scriptMs": 113,
+      "styleMs": 21,
+      "layoutMs": 1,
+      "taskMs": 312
+     },
+     "zoom": {
+      "frames": 142,
+      "fps": 57.2,
+      "p50": 16.7,
+      "p95": 16.8,
+      "max": 100,
+      "lateFrames": 2,
+      "latePct": 1.4,
+      "longTasks": 0,
+      "longTaskMs": 0,
+      "scriptMs": 213,
+      "styleMs": 35,
+      "layoutMs": 20,
+      "taskMs": 480
+     },
+     "dom": {
+      "domObjects": 0,
+      "nodes": 11,
+      "depthLayers": 1,
+      "iframes": 0,
+      "canvases": 7,
+      "images": 0,
+      "nativeSelects": 0,
+      "backdropBlurs": 0,
+      "heapMB": 14
+     }
+    }
+   ],
+   "attribution": {
+    "idle": {
+     "stages": [
+      {
+       "stage": "FunctionCall",
+       "ms": 19
+      },
+      {
+       "stage": "Commit",
+       "ms": 14
+      },
+      {
+       "stage": "TimerFire",
+       "ms": 9
+      },
+      {
+       "stage": "FireAnimationFrame",
+       "ms": 6
+      },
+      {
+       "stage": "PrePaint",
+       "ms": 2
+      },
+      {
+       "stage": "IntersectionObserverController::computeIntersections",
+       "ms": 1
+      }
+     ],
+     "style": [],
+     "layout": [],
+     "layoutRuns": 0,
+     "layoutDirtyObjectsMax": 0,
+     "paintInvalidations": 0,
+     "paintRuns": 0,
+     "approxFrames": 90,
+     "functions": [
+      {
+       "fn": "requestAnimationFrame :0",
+       "ms": 3.8
+      },
+      {
+       "fn": "now src/canvas/useCanvasStrokeSaveBatch.js:44",
+       "ms": 0.9
+      },
+      {
+       "fn": "querySelectorAll :0",
+       "ms": 0.9
+      },
+      {
+       "fn": "(anonymous) src/canvas/sync/useServerCanvas.js:147",
+       "ms": 0.6
+      },
+      {
+       "fn": "yh src/media/playerLayout.js:2",
+       "ms": 0.6
+      },
+      {
+       "fn": "el src/media/GlobalYoutubePlayer.jsx:372",
+       "ms": 0.3
+      },
+      {
+       "fn": "E src/media/GlobalYoutubePlayer.jsx:362",
+       "ms": 0.3
+      },
+      {
+       "fn": "getClientRects :0",
+       "ms": 0.3
+      },
+      {
+       "fn": "ii node_modules/react-dom/cjs/react-dom.production.min.js:174",
+       "ms": 0.3
+      },
+      {
+       "fn": "(garbage collector)",
+       "ms": 0
+      }
+     ]
+    },
+    "pan": {
+     "stages": [
+      {
+       "stage": "FunctionCall",
+       "ms": 212
+      },
+      {
+       "stage": "Layerize",
+       "ms": 181
+      },
+      {
+       "stage": "EventDispatch",
+       "ms": 162
+      },
+      {
+       "stage": "UpdateLayoutTree",
+       "ms": 103
+      },
+      {
+       "stage": "Commit",
+       "ms": 85
+      },
+      {
+       "stage": "PrePaint",
+       "ms": 38
+      },
+      {
+       "stage": "TimerFire",
+       "ms": 19
+      },
+      {
+       "stage": "FireAnimationFrame",
+       "ms": 13
+      },
+      {
+       "stage": "UpdateLayer",
+       "ms": 9
+      },
+      {
+       "stage": "IntersectionObserverController::computeIntersections",
+       "ms": 7
+      },
+      {
+       "stage": "HitTest",
+       "ms": 3
+      }
+     ],
+     "style": [
+      {
+       "source": "Inline CSS style declaration was mutated · DIV class='canvas-world-layer'",
+       "count": 340
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · CANVAS class='vector-gpu-worker-surface'",
+       "count": 183
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · CANVAS class='canvas-axis-ticks-fast canvas-axis-ticks-fast--x'",
+       "count": 171
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · CANVAS class='canvas-axis-ticks-fast canvas-axis-ticks-fast--y'",
+       "count": 171
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · DIV class='canvas-grid-surface'",
+       "count": 170
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · I class='coordinate-origin'",
+       "count": 170
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · SPAN class='coordinate-y'",
+       "count": 168
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · SPAN class='coordinate-x'",
+       "count": 167
+      }
+     ],
+     "layout": [
+      {
+       "source": "Style changed · text",
+       "count": 26
+      },
+      {
+       "source": "Style changed · #text",
+       "count": 26
+      }
+     ],
+     "layoutRuns": 1,
+     "layoutDirtyObjectsMax": 81,
+     "paintInvalidations": 0,
+     "paintRuns": 5,
+     "approxFrames": 255,
+     "functions": [
+      {
+       "fn": "(anonymous) src/canvas/useCanvasCamera.js:54",
+       "ms": 62.7
+      },
+      {
+       "fn": "project src/canvas/wgpu/WorkerGpuRenderer.js:54",
+       "ms": 40.7
+      },
+      {
+       "fn": "drawFastStrip src/canvas/CanvasAxisTicks.jsx:175",
+       "ms": 18.6
+      },
+      {
+       "fn": "add :0",
+       "ms": 17.3
+      },
+      {
+       "fn": "formatAxisValue src/canvas/axisTicks.js:10",
+       "ms": 10.1
+      },
+      {
+       "fn": "Je src/canvas/DepthVectorLayer.jsx:190",
+       "ms": 7.6
+      },
+      {
+       "fn": "axisTickLayout src/canvas/axisTicks.js:43",
+       "ms": 6.6
+      },
+      {
+       "fn": "dispatchEvent :0",
+       "ms": 5.9
+      },
+      {
+       "fn": "requestAnimationFrame :0",
+       "ms": 5.1
+      },
+      {
+       "fn": "event src/canvas/CanvasAxisTicks.jsx:328",
+       "ms": 4.7
+      },
+      {
+       "fn": "(anonymous) src/canvas/useCanvasCamera.js:206",
+       "ms": 4.3
+      },
+      {
+       "fn": "drawImage :0",
+       "ms": 4.1
+      }
+     ]
+    },
+    "zoom": {
+     "stages": [
+      {
+       "stage": "FunctionCall",
+       "ms": 299
+      },
+      {
+       "stage": "EventDispatch",
+       "ms": 80
+      },
+      {
+       "stage": "Layerize",
+       "ms": 56
+      },
+      {
+       "stage": "Layout",
+       "ms": 42
+      },
+      {
+       "stage": "Commit",
+       "ms": 33
+      },
+      {
+       "stage": "UpdateLayoutTree",
+       "ms": 29
+      },
+      {
+       "stage": "PrePaint",
+       "ms": 19
+      },
+      {
+       "stage": "HitTest",
+       "ms": 17
+      },
+      {
+       "stage": "Paint",
+       "ms": 13
+      },
+      {
+       "stage": "TimerFire",
+       "ms": 9
+      },
+      {
+       "stage": "FireAnimationFrame",
+       "ms": 5
+      },
+      {
+       "stage": "UpdateLayer",
+       "ms": 4
+      },
+      {
+       "stage": "IntersectionObserverController::computeIntersections",
+       "ms": 3
+      },
+      {
+       "stage": "PaintImage",
+       "ms": 2
+      }
+     ],
+     "style": [
+      {
+       "source": "Related style rule · text",
+       "count": 200
+      },
+      {
+       "source": "Attribute · g",
+       "count": 116
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · DIV class='canvas-world-layer'",
+       "count": 100
+      },
+      {
+       "source": "Affected by :has() · DIV class='canvas-workspace resizable-workspace'",
+       "count": 92
+      },
+      {
+       "source": "Node was inserted into tree · #text",
+       "count": 83
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · DIV class='canvas-grid-surface'",
+       "count": 80
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · CANVAS class='vector-gpu-worker-surface'",
+       "count": 43
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · CANVAS class='canvas-axis-ticks-fast canvas-axis-ticks-fast--y'",
+       "count": 38
+      }
+     ],
+     "layout": [
+      {
+       "source": "Style changed · text",
+       "count": 200
+      },
+      {
+       "source": "Style changed · #text",
+       "count": 200
+      },
+      {
+       "source": "Style changed · g",
+       "count": 106
+      },
+      {
+       "source": "Added to layout · #text",
+       "count": 99
+      },
+      {
+       "source": "Removed from layout · #text",
+       "count": 90
+      },
+      {
+       "source": "SVG resource invalidated · text",
+       "count": 89
+      }
+     ],
+     "layoutRuns": 40,
+     "layoutDirtyObjectsMax": 117,
+     "paintInvalidations": 0,
+     "paintRuns": 131,
+     "approxFrames": 107,
+     "functions": [
+      {
+       "fn": "paint src/canvas/CanvasAxisTicks.jsx:73",
+       "ms": 33.9
+      },
+      {
+       "fn": "q node_modules/react/cjs/react-jsx-runtime.production.min.js:11",
+       "ms": 24.2
+      },
+      {
+       "fn": "drawImage :0",
+       "ms": 21.5
+      },
+      {
+       "fn": "(anonymous) src/canvas/useCanvasCamera.js:54",
+       "ms": 17.7
+      },
+      {
+       "fn": "(garbage collector)",
+       "ms": 17.5
+      },
+      {
+       "fn": "setAttribute :0",
+       "ms": 17
+      },
+      {
+       "fn": "remove :0",
+       "ms": 15.1
+      },
+      {
+       "fn": "project src/canvas/wgpu/WorkerGpuRenderer.js:54",
+       "ms": 11.8
+      },
+      {
+       "fn": "drawFastStrip src/canvas/CanvasAxisTicks.jsx:175",
+       "ms": 9
+      },
+      {
+       "fn": "setTransform :0",
+       "ms": 8.2
+      },
+      {
+       "fn": "uc node_modules/react-dom/cjs/react-dom.production.min.js:219",
+       "ms": 6.3
+      },
+      {
+       "fn": "CanvasWorkspace src/pages/CanvasPage.jsx:210",
+       "ms": 6.1
+      }
+     ]
+    }
+   }
+  },
+  "agents": {
+   "label": "멀티 에이전트 템플릿 (입력·라우터·에이전트·출력 노드)",
+   "median": {
+    "idle": {
+     "frames": 178,
+     "fps": 60,
+     "p50": 16.7,
+     "p95": 16.8,
+     "max": 16.8,
+     "lateFrames": 0,
+     "latePct": 0,
+     "longTasks": 0,
+     "longTaskMs": 0,
+     "scriptMs": 10.5,
+     "styleMs": 0,
+     "layoutMs": 0,
+     "taskMs": 59.5
+    },
+    "pan": {
+     "frames": 317,
+     "fps": 60,
+     "p50": 16.7,
+     "p95": 16.7,
+     "max": 16.8,
+     "lateFrames": 0,
+     "latePct": 0,
+     "longTasks": 0,
+     "longTaskMs": 0,
+     "scriptMs": 168,
+     "styleMs": 84,
+     "layoutMs": 1,
+     "taskMs": 1155
+    },
+    "scroll": {
+     "frames": 144,
+     "fps": 60,
+     "p50": 16.7,
+     "p95": 16.7,
+     "max": 16.8,
+     "lateFrames": 0,
+     "latePct": 0,
+     "longTasks": 0,
+     "longTaskMs": 0,
+     "scriptMs": 133.5,
+     "styleMs": 29.5,
+     "layoutMs": 4,
+     "taskMs": 552
+    },
+    "zoom": {
+     "frames": 142.5,
+     "fps": 53.1,
+     "p50": 16.7,
+     "p95": 33.4,
+     "max": 83.4,
+     "lateFrames": 10,
+     "latePct": 7,
+     "longTasks": 2,
+     "longTaskMs": 112,
+     "scriptMs": 204.5,
+     "styleMs": 37.5,
+     "layoutMs": 21.5,
+     "taskMs": 854
+    }
+   },
+   "dom": {
+    "domObjects": 18,
+    "nodes": 565,
+    "depthLayers": 1,
+    "iframes": 0,
+    "canvases": 7,
+    "images": 0,
+    "nativeSelects": 0,
+    "backdropBlurs": 0,
+    "heapMB": 16
+   },
+   "runs": [
+    {
+     "idle": {
+      "frames": 178,
+      "fps": 60,
+      "p50": 16.7,
+      "p95": 16.8,
+      "max": 16.8,
+      "lateFrames": 0,
+      "latePct": 0,
+      "longTasks": 0,
+      "longTaskMs": 0,
+      "scriptMs": 10,
+      "styleMs": 0,
+      "layoutMs": 0,
+      "taskMs": 54
+     },
+     "pan": {
+      "frames": 317,
+      "fps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "lateFrames": 0,
+      "latePct": 0,
+      "longTasks": 0,
+      "longTaskMs": 0,
+      "scriptMs": 166,
+      "styleMs": 85,
+      "layoutMs": 1,
+      "taskMs": 1154
+     },
+     "scroll": {
+      "frames": 143,
+      "fps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "lateFrames": 0,
+      "latePct": 0,
+      "longTasks": 0,
+      "longTaskMs": 0,
+      "scriptMs": 136,
+      "styleMs": 30,
+      "layoutMs": 4,
+      "taskMs": 553
+     },
+     "zoom": {
+      "frames": 144,
+      "fps": 53,
+      "p50": 16.7,
+      "p95": 33.4,
+      "max": 66.7,
+      "lateFrames": 10,
+      "latePct": 6.9,
+      "longTasks": 2,
+      "longTaskMs": 105,
+      "scriptMs": 200,
+      "styleMs": 36,
+      "layoutMs": 21,
+      "taskMs": 804
+     },
+     "dom": {
+      "domObjects": 18,
+      "nodes": 565,
+      "depthLayers": 1,
+      "iframes": 0,
+      "canvases": 7,
+      "images": 0,
+      "nativeSelects": 0,
+      "backdropBlurs": 0,
+      "heapMB": 16
+     }
+    },
+    {
+     "idle": {
+      "frames": 178,
+      "fps": 60,
+      "p50": 16.7,
+      "p95": 16.8,
+      "max": 16.8,
+      "lateFrames": 0,
+      "latePct": 0,
+      "longTasks": 0,
+      "longTaskMs": 0,
+      "scriptMs": 11,
+      "styleMs": 0,
+      "layoutMs": 0,
+      "taskMs": 65
+     },
+     "pan": {
+      "frames": 317,
+      "fps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "lateFrames": 0,
+      "latePct": 0,
+      "longTasks": 0,
+      "longTaskMs": 0,
+      "scriptMs": 170,
+      "styleMs": 83,
+      "layoutMs": 1,
+      "taskMs": 1156
+     },
+     "scroll": {
+      "frames": 145,
+      "fps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "lateFrames": 0,
+      "latePct": 0,
+      "longTasks": 0,
+      "longTaskMs": 0,
+      "scriptMs": 131,
+      "styleMs": 29,
+      "layoutMs": 4,
+      "taskMs": 551
+     },
+     "zoom": {
+      "frames": 141,
+      "fps": 53.2,
+      "p50": 16.7,
+      "p95": 33.4,
+      "max": 100.1,
+      "lateFrames": 10,
+      "latePct": 7.1,
+      "longTasks": 2,
+      "longTaskMs": 119,
+      "scriptMs": 209,
+      "styleMs": 39,
+      "layoutMs": 22,
+      "taskMs": 904
+     },
+     "dom": {
+      "domObjects": 18,
+      "nodes": 565,
+      "depthLayers": 1,
+      "iframes": 0,
+      "canvases": 7,
+      "images": 0,
+      "nativeSelects": 0,
+      "backdropBlurs": 0,
+      "heapMB": 16
+     }
+    }
+   ],
+   "attribution": {
+    "idle": {
+     "stages": [
+      {
+       "stage": "FunctionCall",
+       "ms": 18
+      },
+      {
+       "stage": "Commit",
+       "ms": 15
+      },
+      {
+       "stage": "TimerFire",
+       "ms": 8
+      },
+      {
+       "stage": "FireAnimationFrame",
+       "ms": 5
+      },
+      {
+       "stage": "PrePaint",
+       "ms": 2
+      },
+      {
+       "stage": "IntersectionObserverController::computeIntersections",
+       "ms": 1
+      },
+      {
+       "stage": "Layerize",
+       "ms": 1
+      }
+     ],
+     "style": [],
+     "layout": [],
+     "layoutRuns": 0,
+     "layoutDirtyObjectsMax": 0,
+     "paintInvalidations": 0,
+     "paintRuns": 0,
+     "approxFrames": 91,
+     "functions": [
+      {
+       "fn": "requestAnimationFrame :0",
+       "ms": 4.1
+      },
+      {
+       "fn": "(garbage collector)",
+       "ms": 3.5
+      },
+      {
+       "fn": "now src/canvas/useCanvasStrokeSaveBatch.js:44",
+       "ms": 2.5
+      },
+      {
+       "fn": "querySelectorAll :0",
+       "ms": 1.6
+      },
+      {
+       "fn": "(anonymous) src/canvas/useCanvasStrokeSaveBatch.js:22",
+       "ms": 0.3
+      },
+      {
+       "fn": "getClientRects :0",
+       "ms": 0.3
+      },
+      {
+       "fn": "r src/media/playerLayout.js:8",
+       "ms": 0.3
+      },
+      {
+       "fn": "E src/media/GlobalYoutubePlayer.jsx:362",
+       "ms": 0.3
+      },
+      {
+       "fn": "yh src/media/playerLayout.js:2",
+       "ms": 0.3
+      },
+      {
+       "fn": "I src/canvas/useCanvasWatch.js:10",
+       "ms": 0.3
+      },
+      {
+       "fn": "yi node_modules/react-dom/cjs/react-dom.production.min.js:265",
+       "ms": 0.3
+      },
+      {
+       "fn": "available src/canvas/sync/useServerCanvas.js:28",
+       "ms": 0.3
+      }
+     ]
+    },
+    "pan": {
+     "stages": [
+      {
+       "stage": "Layerize",
+       "ms": 646
+      },
+      {
+       "stage": "FunctionCall",
+       "ms": 216
+      },
+      {
+       "stage": "EventDispatch",
+       "ms": 167
+      },
+      {
+       "stage": "Commit",
+       "ms": 105
+      },
+      {
+       "stage": "UpdateLayoutTree",
+       "ms": 104
+      },
+      {
+       "stage": "PrePaint",
+       "ms": 49
+      },
+      {
+       "stage": "TimerFire",
+       "ms": 20
+      },
+      {
+       "stage": "UpdateLayer",
+       "ms": 14
+      },
+      {
+       "stage": "FireAnimationFrame",
+       "ms": 13
+      },
+      {
+       "stage": "Paint",
+       "ms": 9
+      },
+      {
+       "stage": "IntersectionObserverController::computeIntersections",
+       "ms": 7
+      },
+      {
+       "stage": "HitTest",
+       "ms": 3
+      }
+     ],
+     "style": [
+      {
+       "source": "Inline CSS style declaration was mutated · DIV class='canvas-world-layer'",
+       "count": 340
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · CANVAS class='vector-gpu-worker-surface'",
+       "count": 183
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · CANVAS class='canvas-axis-ticks-fast canvas-axis-ticks-fast--x'",
+       "count": 171
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · CANVAS class='canvas-axis-ticks-fast canvas-axis-ticks-fast--y'",
+       "count": 171
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · DIV class='canvas-grid-surface'",
+       "count": 170
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · I class='coordinate-origin'",
+       "count": 170
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · SPAN class='coordinate-y'",
+       "count": 168
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · SPAN class='coordinate-x'",
+       "count": 167
+      }
+     ],
+     "layout": [
+      {
+       "source": "Style changed · text",
+       "count": 26
+      },
+      {
+       "source": "Style changed · #text",
+       "count": 26
+      }
+     ],
+     "layoutRuns": 1,
+     "layoutDirtyObjectsMax": 81,
+     "paintInvalidations": 0,
+     "paintRuns": 13,
+     "approxFrames": 255,
+     "functions": [
+      {
+       "fn": "(anonymous) src/canvas/useCanvasCamera.js:54",
+       "ms": 67.2
+      },
+      {
+       "fn": "project src/canvas/wgpu/WorkerGpuRenderer.js:54",
+       "ms": 44.8
+      },
+      {
+       "fn": "(garbage collector)",
+       "ms": 21.5
+      },
+      {
+       "fn": "add :0",
+       "ms": 17.9
+      },
+      {
+       "fn": "drawFastStrip src/canvas/CanvasAxisTicks.jsx:175",
+       "ms": 14.8
+      },
+      {
+       "fn": "formatAxisValue src/canvas/axisTicks.js:10",
+       "ms": 10.4
+      },
+      {
+       "fn": "Je src/canvas/DepthVectorLayer.jsx:190",
+       "ms": 7.3
+      },
+      {
+       "fn": "axisTickLayout src/canvas/axisTicks.js:43",
+       "ms": 5.1
+      },
+      {
+       "fn": "drawImage :0",
+       "ms": 5
+      },
+      {
+       "fn": "dispatchEvent :0",
+       "ms": 4.2
+      },
+      {
+       "fn": "(anonymous) src/canvas/useCanvasCamera.js:206",
+       "ms": 3.9
+      },
+      {
+       "fn": "requestAnimationFrame :0",
+       "ms": 3.4
+      }
+     ]
+    },
+    "zoom": {
+     "stages": [
+      {
+       "stage": "FunctionCall",
+       "ms": 326
+      },
+      {
+       "stage": "Commit",
+       "ms": 316
+      },
+      {
+       "stage": "Layerize",
+       "ms": 174
+      },
+      {
+       "stage": "EventDispatch",
+       "ms": 79
+      },
+      {
+       "stage": "Layout",
+       "ms": 50
+      },
+      {
+       "stage": "Paint",
+       "ms": 43
+      },
+      {
+       "stage": "UpdateLayoutTree",
+       "ms": 29
+      },
+      {
+       "stage": "HitTest",
+       "ms": 23
+      },
+      {
+       "stage": "PrePaint",
+       "ms": 19
+      },
+      {
+       "stage": "TimerFire",
+       "ms": 8
+      },
+      {
+       "stage": "FireAnimationFrame",
+       "ms": 5
+      },
+      {
+       "stage": "UpdateLayer",
+       "ms": 5
+      },
+      {
+       "stage": "IntersectionObserverController::computeIntersections",
+       "ms": 3
+      },
+      {
+       "stage": "PaintImage",
+       "ms": 2
+      }
+     ],
+     "style": [
+      {
+       "source": "Related style rule · text",
+       "count": 174
+      },
+      {
+       "source": "Affected by :has() · DIV class='canvas-workspace resizable-workspace'",
+       "count": 109
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · DIV class='canvas-world-layer'",
+       "count": 100
+      },
+      {
+       "source": "Attribute · g",
+       "count": 91
+      },
+      {
+       "source": "Node was inserted into tree · #text",
+       "count": 82
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · DIV class='canvas-grid-surface'",
+       "count": 80
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · CANVAS class='vector-gpu-worker-surface'",
+       "count": 46
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · CANVAS class='canvas-axis-ticks-fast canvas-axis-ticks-fast--y'",
+       "count": 37
+      }
+     ],
+     "layout": [
+      {
+       "source": "Style changed · text",
+       "count": 148
+      },
+      {
+       "source": "Style changed · #text",
+       "count": 148
+      },
+      {
+       "source": "Added to layout · #text",
+       "count": 106
+      },
+      {
+       "source": "Removed from layout · #text",
+       "count": 97
+      },
+      {
+       "source": "SVG resource invalidated · text",
+       "count": 87
+      },
+      {
+       "source": "Style changed · g",
+       "count": 81
+      }
+     ],
+     "layoutRuns": 40,
+     "layoutDirtyObjectsMax": 113,
+     "paintInvalidations": 0,
+     "paintRuns": 154,
+     "approxFrames": 107,
+     "functions": [
+      {
+       "fn": "(garbage collector)",
+       "ms": 24.4
+      },
+      {
+       "fn": "removeChild :0",
+       "ms": 23.1
+      },
+      {
+       "fn": "paint src/canvas/CanvasAxisTicks.jsx:73",
+       "ms": 19.5
+      },
+      {
+       "fn": "(anonymous) src/canvas/useCanvasCamera.js:54",
+       "ms": 17.5
+      },
+      {
+       "fn": "insertBefore :0",
+       "ms": 16.8
+      },
+      {
+       "fn": "add :0",
+       "ms": 15.5
+      },
+      {
+       "fn": "q node_modules/react/cjs/react-jsx-runtime.production.min.js:11",
+       "ms": 12.9
+      },
+      {
+       "fn": "drawImage :0",
+       "ms": 12.4
+      },
+      {
+       "fn": "setAttribute :0",
+       "ms": 12
+      },
+      {
+       "fn": "project src/canvas/wgpu/WorkerGpuRenderer.js:54",
+       "ms": 11.1
+      },
+      {
+       "fn": "setTransform :0",
+       "ms": 11
+      },
+      {
+       "fn": "Nh node_modules/react-dom/cjs/react-dom.production.min.js:160",
+       "ms": 8.9
+      }
+     ]
+    }
+   }
+  },
+  "agents-images": {
+   "label": "멀티 에이전트 템플릿 + 4000×3000 이미지 8개",
+   "median": {
+    "idle": {
+     "frames": 178,
+     "fps": 60,
+     "p50": 16.7,
+     "p95": 16.7,
+     "max": 16.8,
+     "lateFrames": 0,
+     "latePct": 0,
+     "longTasks": 0,
+     "longTaskMs": 0,
+     "scriptMs": 9,
+     "styleMs": 0,
+     "layoutMs": 0,
+     "taskMs": 49
+    },
+    "pan": {
+     "frames": 478,
+     "fps": 90,
+     "p50": 16.6,
+     "p95": 16.8,
+     "max": 16.8,
+     "lateFrames": 0,
+     "latePct": 0,
+     "longTasks": 0,
+     "longTaskMs": 0,
+     "scriptMs": 172,
+     "styleMs": 89.5,
+     "layoutMs": 1,
+     "taskMs": 1156
+    },
+    "scroll": {
+     "frames": 218.5,
+     "fps": 90,
+     "p50": 16.6,
+     "p95": 16.7,
+     "max": 16.8,
+     "lateFrames": 0,
+     "latePct": 0,
+     "longTasks": 0,
+     "longTaskMs": 0,
+     "scriptMs": 139.5,
+     "styleMs": 27.5,
+     "layoutMs": 3.5,
+     "taskMs": 506.5
+    },
+    "zoom": {
+     "frames": 291,
+     "fps": 107.6,
+     "p50": 8.3,
+     "p95": 25,
+     "max": 66.7,
+     "lateFrames": 10.5,
+     "latePct": 4.8,
+     "longTasks": 2.5,
+     "longTaskMs": 141,
+     "scriptMs": 250,
+     "styleMs": 36,
+     "layoutMs": 20,
+     "taskMs": 909
+    }
+   },
+   "dom": {
+    "domObjects": 18,
+    "nodes": 565,
+    "depthLayers": 1,
+    "iframes": 0,
+    "canvases": 7,
+    "images": 0,
+    "nativeSelects": 0,
+    "backdropBlurs": 0,
+    "heapMB": 16
+   },
+   "runs": [
+    {
+     "idle": {
+      "frames": 178,
+      "fps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "lateFrames": 0,
+      "latePct": 0,
+      "longTasks": 0,
+      "longTaskMs": 0,
+      "scriptMs": 9,
+      "styleMs": 0,
+      "layoutMs": 0,
+      "taskMs": 47
+     },
+     "pan": {
+      "frames": 638,
+      "fps": 120,
+      "p50": 16.5,
+      "p95": 16.7,
+      "max": 16.8,
+      "lateFrames": 0,
+      "latePct": 0,
+      "longTasks": 0,
+      "longTaskMs": 0,
+      "scriptMs": 175,
+      "styleMs": 91,
+      "layoutMs": 1,
+      "taskMs": 1174
+     },
+     "scroll": {
+      "frames": 143,
+      "fps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "lateFrames": 0,
+      "latePct": 0,
+      "longTasks": 0,
+      "longTaskMs": 0,
+      "scriptMs": 142,
+      "styleMs": 27,
+      "layoutMs": 3,
+      "taskMs": 508
+     },
+     "zoom": {
+      "frames": 143,
+      "fps": 53.6,
+      "p50": 16.7,
+      "p95": 33.3,
+      "max": 66.6,
+      "lateFrames": 10,
+      "latePct": 7,
+      "longTasks": 2,
+      "longTaskMs": 119,
+      "scriptMs": 246,
+      "styleMs": 36,
+      "layoutMs": 20,
+      "taskMs": 899
+     },
+     "dom": {
+      "domObjects": 18,
+      "nodes": 565,
+      "depthLayers": 1,
+      "iframes": 0,
+      "canvases": 7,
+      "images": 0,
+      "nativeSelects": 0,
+      "backdropBlurs": 0,
+      "heapMB": 16
+     }
+    },
+    {
+     "idle": {
+      "frames": 178,
+      "fps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "lateFrames": 0,
+      "latePct": 0,
+      "longTasks": 0,
+      "longTaskMs": 0,
+      "scriptMs": 9,
+      "styleMs": 0,
+      "layoutMs": 0,
+      "taskMs": 51
+     },
+     "pan": {
+      "frames": 318,
+      "fps": 60,
+      "p50": 16.7,
+      "p95": 16.8,
+      "max": 16.8,
+      "lateFrames": 0,
+      "latePct": 0,
+      "longTasks": 0,
+      "longTaskMs": 0,
+      "scriptMs": 169,
+      "styleMs": 88,
+      "layoutMs": 1,
+      "taskMs": 1138
+     },
+     "scroll": {
+      "frames": 294,
+      "fps": 120,
+      "p50": 16.5,
+      "p95": 16.7,
+      "max": 16.8,
+      "lateFrames": 0,
+      "latePct": 0,
+      "longTasks": 0,
+      "longTaskMs": 0,
+      "scriptMs": 137,
+      "styleMs": 28,
+      "layoutMs": 4,
+      "taskMs": 505
+     },
+     "zoom": {
+      "frames": 439,
+      "fps": 161.6,
+      "p50": 0,
+      "p95": 16.7,
+      "max": 66.7,
+      "lateFrames": 11,
+      "latePct": 2.5,
+      "longTasks": 3,
+      "longTaskMs": 163,
+      "scriptMs": 254,
+      "styleMs": 36,
+      "layoutMs": 20,
+      "taskMs": 919
+     },
+     "dom": {
+      "domObjects": 18,
+      "nodes": 565,
+      "depthLayers": 1,
+      "iframes": 0,
+      "canvases": 7,
+      "images": 0,
+      "nativeSelects": 0,
+      "backdropBlurs": 0,
+      "heapMB": 17
+     }
+    }
+   ],
+   "attribution": {
+    "idle": {
+     "stages": [
+      {
+       "stage": "FunctionCall",
+       "ms": 20
+      },
+      {
+       "stage": "Commit",
+       "ms": 16
+      },
+      {
+       "stage": "TimerFire",
+       "ms": 9
+      },
+      {
+       "stage": "FireAnimationFrame",
+       "ms": 5
+      },
+      {
+       "stage": "PrePaint",
+       "ms": 2
+      },
+      {
+       "stage": "IntersectionObserverController::computeIntersections",
+       "ms": 1
+      }
+     ],
+     "style": [],
+     "layout": [],
+     "layoutRuns": 0,
+     "layoutDirtyObjectsMax": 0,
+     "paintInvalidations": 0,
+     "paintRuns": 0,
+     "approxFrames": 91,
+     "functions": [
+      {
+       "fn": "requestAnimationFrame :0",
+       "ms": 3.8
+      },
+      {
+       "fn": "now src/canvas/useCanvasStrokeSaveBatch.js:44",
+       "ms": 0.9
+      },
+      {
+       "fn": "querySelectorAll :0",
+       "ms": 0.9
+      },
+      {
+       "fn": "launcherPosition src/media/playerLayout.js:3",
+       "ms": 0.6
+      },
+      {
+       "fn": "available src/canvas/sync/useServerCanvas.js:28",
+       "ms": 0.3
+      },
+      {
+       "fn": "el src/media/GlobalYoutubePlayer.jsx:372",
+       "ms": 0.3
+      },
+      {
+       "fn": "getBoundingClientRect :0",
+       "ms": 0.3
+      },
+      {
+       "fn": "tick src/canvas/sync/ServerCanvasSession.js:179",
+       "ms": -0.2
+      }
+     ]
+    },
+    "pan": {
+     "stages": [
+      {
+       "stage": "Layerize",
+       "ms": 644
+      },
+      {
+       "stage": "FunctionCall",
+       "ms": 215
+      },
+      {
+       "stage": "EventDispatch",
+       "ms": 166
+      },
+      {
+       "stage": "UpdateLayoutTree",
+       "ms": 104
+      },
+      {
+       "stage": "Commit",
+       "ms": 104
+      },
+      {
+       "stage": "PrePaint",
+       "ms": 49
+      },
+      {
+       "stage": "TimerFire",
+       "ms": 20
+      },
+      {
+       "stage": "UpdateLayer",
+       "ms": 14
+      },
+      {
+       "stage": "FireAnimationFrame",
+       "ms": 13
+      },
+      {
+       "stage": "Paint",
+       "ms": 9
+      },
+      {
+       "stage": "IntersectionObserverController::computeIntersections",
+       "ms": 7
+      },
+      {
+       "stage": "HitTest",
+       "ms": 4
+      }
+     ],
+     "style": [
+      {
+       "source": "Inline CSS style declaration was mutated · DIV class='canvas-world-layer'",
+       "count": 340
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · CANVAS class='vector-gpu-worker-surface'",
+       "count": 183
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · CANVAS class='canvas-axis-ticks-fast canvas-axis-ticks-fast--x'",
+       "count": 171
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · CANVAS class='canvas-axis-ticks-fast canvas-axis-ticks-fast--y'",
+       "count": 171
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · DIV class='canvas-grid-surface'",
+       "count": 170
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · I class='coordinate-origin'",
+       "count": 170
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · SPAN class='coordinate-y'",
+       "count": 168
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · SPAN class='coordinate-x'",
+       "count": 167
+      }
+     ],
+     "layout": [
+      {
+       "source": "Style changed · text",
+       "count": 26
+      },
+      {
+       "source": "Style changed · #text",
+       "count": 26
+      }
+     ],
+     "layoutRuns": 1,
+     "layoutDirtyObjectsMax": 81,
+     "paintInvalidations": 0,
+     "paintRuns": 13,
+     "approxFrames": 255,
+     "functions": [
+      {
+       "fn": "(anonymous) src/canvas/useCanvasCamera.js:54",
+       "ms": 65.4
+      },
+      {
+       "fn": "project src/canvas/wgpu/WorkerGpuRenderer.js:54",
+       "ms": 39.1
+      },
+      {
+       "fn": "(garbage collector)",
+       "ms": 19.7
+      },
+      {
+       "fn": "add :0",
+       "ms": 18.5
+      },
+      {
+       "fn": "drawFastStrip src/canvas/CanvasAxisTicks.jsx:175",
+       "ms": 15.3
+      },
+      {
+       "fn": "formatAxisValue src/canvas/axisTicks.js:10",
+       "ms": 12.7
+      },
+      {
+       "fn": "Je src/canvas/DepthVectorLayer.jsx:190",
+       "ms": 9.5
+      },
+      {
+       "fn": "axisTickLayout src/canvas/axisTicks.js:43",
+       "ms": 4.7
+      },
+      {
+       "fn": "dispatchEvent :0",
+       "ms": 4.4
+      },
+      {
+       "fn": "drawImage :0",
+       "ms": 4.4
+      },
+      {
+       "fn": "Gr src/canvas/DepthVectorLayer.jsx:905",
+       "ms": 3.8
+      },
+      {
+       "fn": "requestAnimationFrame :0",
+       "ms": 3.4
+      }
+     ]
+    },
+    "zoom": {
+     "stages": [
+      {
+       "stage": "FunctionCall",
+       "ms": 404
+      },
+      {
+       "stage": "Commit",
+       "ms": 224
+      },
+      {
+       "stage": "Layerize",
+       "ms": 169
+      },
+      {
+       "stage": "EventDispatch",
+       "ms": 83
+      },
+      {
+       "stage": "Layout",
+       "ms": 45
+      },
+      {
+       "stage": "Paint",
+       "ms": 38
+      },
+      {
+       "stage": "UpdateLayoutTree",
+       "ms": 29
+      },
+      {
+       "stage": "HitTest",
+       "ms": 22
+      },
+      {
+       "stage": "PrePaint",
+       "ms": 18
+      },
+      {
+       "stage": "TimerFire",
+       "ms": 8
+      },
+      {
+       "stage": "FireAnimationFrame",
+       "ms": 5
+      },
+      {
+       "stage": "UpdateLayer",
+       "ms": 5
+      },
+      {
+       "stage": "IntersectionObserverController::computeIntersections",
+       "ms": 3
+      },
+      {
+       "stage": "PaintImage",
+       "ms": 2
+      }
+     ],
+     "style": [
+      {
+       "source": "Related style rule · text",
+       "count": 174
+      },
+      {
+       "source": "Affected by :has() · DIV class='canvas-workspace resizable-workspace'",
+       "count": 109
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · DIV class='canvas-world-layer'",
+       "count": 100
+      },
+      {
+       "source": "Attribute · g",
+       "count": 91
+      },
+      {
+       "source": "Node was inserted into tree · #text",
+       "count": 82
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · DIV class='canvas-grid-surface'",
+       "count": 80
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · CANVAS class='vector-gpu-worker-surface'",
+       "count": 46
+      },
+      {
+       "source": "Inline CSS style declaration was mutated · CANVAS class='canvas-axis-ticks-fast canvas-axis-ticks-fast--y'",
+       "count": 37
+      }
+     ],
+     "layout": [
+      {
+       "source": "Style changed · text",
+       "count": 174
+      },
+      {
+       "source": "Style changed · #text",
+       "count": 174
+      },
+      {
+       "source": "Added to layout · #text",
+       "count": 106
+      },
+      {
+       "source": "Removed from layout · #text",
+       "count": 97
+      },
+      {
+       "source": "SVG resource invalidated · text",
+       "count": 87
+      },
+      {
+       "source": "Style changed · g",
+       "count": 81
+      }
+     ],
+     "layoutRuns": 41,
+     "layoutDirtyObjectsMax": 113,
+     "paintInvalidations": 0,
+     "paintRuns": 152,
+     "approxFrames": 107,
+     "functions": [
+      {
+       "fn": "removeChild :0",
+       "ms": 50.7
+      },
+      {
+       "fn": "(garbage collector)",
+       "ms": 38.9
+      },
+      {
+       "fn": "paint src/canvas/CanvasAxisTicks.jsx:73",
+       "ms": 33.1
+      },
+      {
+       "fn": "q node_modules/react/cjs/react-jsx-runtime.production.min.js:11",
+       "ms": 19
+      },
+      {
+       "fn": "drawImage :0",
+       "ms": 18.5
+      },
+      {
+       "fn": "(anonymous) src/canvas/useCanvasCamera.js:54",
+       "ms": 15.8
+      },
+      {
+       "fn": "add :0",
+       "ms": 15.5
+      },
+      {
+       "fn": "setAttribute :0",
+       "ms": 14.9
+      },
+      {
+       "fn": "insertBefore :0",
+       "ms": 12.7
+      },
+      {
+       "fn": "CanvasWorkspace src/pages/CanvasPage.jsx:210",
+       "ms": 11.3
+      },
+      {
+       "fn": "setTransform :0",
+       "ms": 9.8
+      },
+      {
+       "fn": "getContext :0",
+       "ms": 9.4
+      }
+     ]
+    }
+   }
+  }
+ },
+ "finishedAt": "2026-12-01T02:07:39.856Z"
+}

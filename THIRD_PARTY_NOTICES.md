@@ -7,7 +7,8 @@ The frontend uses the following third-party rendering and collaboration librarie
 | `gifuct-js` | `2.1.2` | MIT | [matt-way/gifuct-js](https://github.com/matt-way/gifuct-js) |
 | `papaparse` | `5.7.0` | MIT | [mholt/PapaParse](https://github.com/mholt/PapaParse) |
 | `read-excel-file` | `8.0.0` | MIT | [catamphetamine/read-excel-file](https://gitlab.com/catamphetamine/read-excel-file) |
-| Rust `wgpu` | `24.0` (Cargo.lock) | MIT OR Apache-2.0 | [gfx-rs/wgpu](https://github.com/gfx-rs/wgpu) |
+| Rust `wgpu` | `31.0.1` (Cargo.lock) | MIT OR Apache-2.0 | [gfx-rs/wgpu](https://github.com/gfx-rs/wgpu) |
+| Rust `lyon_tessellation` | `1.0.23` (Cargo.lock) | MIT OR Apache-2.0 | [nical/lyon](https://github.com/nical/lyon) |
 | `@automerge/automerge` | `^3.5.0` | MIT | [automerge/automerge](https://github.com/automerge/automerge) |
 | `mathjax` | `^4.1.3` | Apache-2.0 | [mathjax/MathJax](https://github.com/mathjax/MathJax) |
 

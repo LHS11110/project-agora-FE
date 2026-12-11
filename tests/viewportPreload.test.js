@@ -11,11 +11,16 @@ test('preparation ring follows viewport dimensions and remains in screen pixels 
   assert.ok(containsViewport(window.bounds,visible,world,scale,viewport));
  }
 });
-test('nearest visible image wins over offscreen entries, with duplicates and inline sources skipped',()=>{
- const entry=(src,x,kind='image')=>({item:kind==='pdf'?{kind,thumbnail:src}:{kind,src},bounds:{minX:x,minY:0,maxX:x+.01,maxY:.1}});
+test('nearest visible thumbnail wins over offscreen entries, with duplicates and inline sources skipped',()=>{
+ const entry=(src,x,kind='pdf')=>({item:kind==='pdf'?{kind,thumbnail:src}:{kind,src},bounds:{minX:x,minY:0,maxX:x+.01,maxY:.1}});
  const visible={minX:0,minY:0,maxX:1,maxY:1};
- assert.deepEqual(preloadImageSources([entry('far',3),entry('repeat',4),entry('near',1.1),entry('repeat',.5),entry('pdf',.25,'pdf'),entry('data:x',.5)],visible,3),['repeat','pdf','near']);
- const s=new PreloadImageSelector(visible,4);for(let i=0;i<10000;i++)s.add(entry('image'+i,10000-i));assert.equal(s.rows.length,4);assert.equal(s.bySource.size,4);
+ assert.deepEqual(preloadImageSources([entry('far',3),entry('repeat',4),entry('near',1.1),entry('repeat',.5),entry('photo',.25,'image'),entry('data:x',.5)],visible,3),['repeat','near','far']);
+ const s=new PreloadImageSelector(visible,4);for(let i=0;i<10000;i++)s.add(entry('pdf'+i,10000-i));assert.equal(s.rows.length,4);assert.equal(s.bySource.size,4);
+});
+
+test('image originals are never prefetched; their raster preview loads them once',()=>{
+ const visible={minX:0,minY:0,maxX:1,maxY:1};
+ assert.deepEqual(preloadImageSources([{item:{kind:'image',src:'/api/canvases/1/media/a.png'},bounds:{minX:.1,minY:.1,maxX:.2,maxY:.2}}],visible),[]);
 });
 
 test('spatial lookup includes nearby offscreen objects but excludes distant canvas regions for each screen size',async()=>{

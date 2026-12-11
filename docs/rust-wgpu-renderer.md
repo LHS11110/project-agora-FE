@@ -1,8 +1,29 @@
 # Rust / wgpu 렌더링
 
-캔버스의 깊이별 GPU 렌더링은 `rust/agora-wgpu-renderer`의 Rust 코드를 WASM으로 빌드하여 사용한다. `DepthVectorLayer` → `wgpuEngine` → `WgpuCanvasRenderer` 순서다. WebGL2를 우선하고 초기화할 수 없으면 WebGPU를 시도한다. 소프트웨어 어댑터는 제외하며, GPU를 사용할 수 없거나 컨텍스트가 손실되면 기존 캐시와 Canvas 2D/Worker 합성 경로를 사용한다.
+캔버스의 깊이별 GPU 렌더링은 `rust/agora-wgpu-renderer`의 Rust 코드(wgpu 31, lyon)를 WASM으로 빌드하여 사용한다. `DepthVectorLayer` → `wgpuEngine` → `WgpuCanvasRenderer` 순서다. **WebGPU를 우선**하고, 하드웨어 WebGPU 어댑터가 없으면 WebGL2를 쓴다. 한 캔버스는 컨텍스트 종류를 바꿀 수 없으므로 `hasHardwareWebGPU()`로 먼저 확인한다. 소프트웨어 어댑터(SwiftShader 등)는 제외하며, GPU를 사용할 수 없거나 장치가 손실되면 기존 캐시와 Canvas 2D/Worker 합성 경로를 사용한다.
 
-- 외형 준비: 기존 JavaScript Canvas 2D 래스터 캐시를 유지한다. 선택·편집 UI, 실제 영상/HTML 편집기는 DOM이다. 모든 기능을 Rust로 이전한 것은 아니다.
+## 무엇을 GPU로 그리나
+
+| 객체 | 방식 |
+|---|---|
+| 도형·연결선·일반 텍스트·코드·이미지 | Canvas 2D로 래스터한 텍스처를 GPU가 합성 |
+| 저장된 펜 스트로크 | lyon으로 삼각형화한 메시(4x MSAA). 확대해도 다시 래스터하지 않는다. 그림자만 저해상도 텍스처 |
+| 노트·표·차트·수식·마크다운·문제·값·프로젝트·PDF·프레임·노트북·실행/결과 객체 등 | DOM을 SVG로 캡처해 GPU 텍스처로 그린다(`src/canvas/gpuObjects`) |
+
+다음은 DOM 또는 Canvas 2D에 남는다.
+
+- 선택·편집 중이거나, 누르면 바로 반응하는 객체 위에 포인터가 있을 때의 해당 객체
+- 동영상·YouTube·HTML 객체(iframe)·터미널·작동 중인 타이머, 실행 중인 객체, 이름표가 있는 연결선, 배경 블러를 쓰는 객체
+- 지금 그리고 있는 선, 선택·드래그 중인 선(지연이 없어야 하므로 2D)
+- 포트폴리오 보기(발표) 화면
+
+### DOM 객체 캡처
+
+`useGpuObjects`가 0.7초 동안 바뀌지 않은 객체를 한 번에 하나씩 캡처한다. 카메라가 움직이거나 드래그하는 동안에는 하지 않는다. `domSnapshot.js`는 계산된 스타일·이미지·웹 글꼴을 넣은 SVG를 만들고, 래스터라이저가 배율에 맞는 해상도로 텍스처에 그린다. GPU 프레임이 화면에 나온 것을 확인한 뒤(`confirm`) DOM을 내리므로 빈 프레임이 없다. 내용·크기·테마·언어가 바뀌면 캡처를 버리고, 위치만 바뀌면 그대로 쓴다. 캡처할 수 없는 객체(권한 없는 외부 이미지 등)는 DOM으로 남는다.
+
+선택하지 않은 객체의 글자는 DOM에 없으므로 브라우저 내 찾기(Ctrl+F)와 화면 낭독기로는 읽을 수 없다.
+
+## 구성
 - 텍스처: 1,024px 아틀라스와 개별 텍스처를 Rust GPU 리소스 ID로 관리한다. 변경된 페이지만 업로드한다.
 - 장면: JS에서 48바이트 인스턴스(위치·크기·UV·회전·색)를 채우고 Rust가 GPU 버퍼에 올린다. 같은 텍스처가 연속된 항목만 묶어 깊이 순서를 유지한다.
 - 카메라: 캐시된 장면의 카메라 이동은 인스턴스 버퍼와 텍스처를 재업로드하지 않고 uniform만 변경한다. DOM 카메라 이벤트와 같은 프레임에서 그려 정렬을 유지한다.
@@ -11,11 +32,11 @@
 
 ## 빌드
 
-Rust, `wasm32-unknown-unknown` 타깃, `wasm-bindgen-cli 0.2.100`이 필요하다. wasm-bindgen 라이브러리와 CLI 버전은 일치해야 한다.
+Rust, `wasm32-unknown-unknown` 타깃, `wasm-bindgen-cli 0.2.130`이 필요하다. wasm-bindgen 라이브러리와 CLI 버전은 일치해야 한다.
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.100 --locked
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
 npm run build:wasm
 python3 scripts/wgpu-notices.py
 npm run build

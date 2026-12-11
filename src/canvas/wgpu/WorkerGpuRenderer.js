@@ -1,4 +1,7 @@
-const MARGIN=192,INTERACTIVE_FRAME_MS=120,MAX_UPLOADS_PER_FRAME=8;
+const MARGIN=192,INTERACTIVE_FRAME_MS=120,
+// Whole textures (atlas pages, large rasters) are limited to 8 a frame; an atlas
+// slot is far smaller, so a burst of those may carry 64.
+MAX_UPLOAD_COST=64,TEXTURE_COST=8,MAX_UPLOAD_PIXELS_PER_FRAME=4_000_000,MAX_MESH_POINTS_PER_FRAME=6000,MESH_WASTE_LIMIT=.6;
 /** Bounded GPU command worker. Main-thread presentation reprojects cached pixels
  * immediately, keeping editable DOM and the asynchronous GPU frame aligned. */
 export default class WorkerGpuRenderer {
@@ -16,7 +19,7 @@ export default class WorkerGpuRenderer {
   constructor(canvas,width,height){
     Object.assign(this,{canvas,layer:++GpuWorkerHost.nextLayer,pixelWidth:Math.max(1,Math.round(width)),pixelHeight:Math.max(1,Math.round(height)),threaded:true,hasFrame:false,version:0,seq:0,inFlight:false,preparing:false,needsFrame:false,disposed:false});
     this.telemetry={submitted:0,completed:0,presented:0,discarded:0,maxPending:0,samples:[]};
-    this.uploads=new Map();this.removed=new Set();this.dragOffset={dx:0,dy:0};
+    this.uploads=new Map();this.removed=new Set();this.meshes=new Map();this.removedMeshes=new Set();this.dragOffset={dx:0,dy:0};
     canvas.className='vector-gpu-worker-surface';
     Object.assign(canvas.style,{inset:'auto',left:'0',top:'0',transformOrigin:'0 0'});
   }
@@ -31,6 +34,9 @@ export default class WorkerGpuRenderer {
   upload_canvas_region(id,canvas,size,x,y){if(this.disposed)return false;this.removed.delete(id);this.uploads.set(`${id}@${x},${y}`,{id,canvas,region:{size,x,y},release:true});return true;}
   /** Free a source canvas once its pixels have been captured for upload. */
   release_after_upload(canvas){for(const upload of this.uploads.values())if(upload.canvas===canvas){upload.release=true;return;}if(canvas)canvas.width=canvas.height=1;}
+  /** Tessellate and upload an ink stroke in the worker before the next scene that draws it. */
+  upload_stroke(id,stroke,width,height){if(this.disposed)return false;this.removedMeshes.delete(id);this.meshes.set(id,{id,stroke,width,height});return true;}
+  remove_mesh(id){this.meshes.delete(id);this.removedMeshes.add(id);}
   set_drag_offset(dx,dy){
     const nx=Number.isFinite(dx)?dx:0,ny=Number.isFinite(dy)?dy:0;
     if(this.dragOffset.dx===nx&&this.dragOffset.dy===ny)return;
@@ -65,24 +71,34 @@ export default class WorkerGpuRenderer {
     // full-surface GPU render and bitmap transfer competing with the compositor.
     // Frames resume (paced) once zooming out exposes an edge, and on settle.
     const dragChanged=Boolean(this.presented&&((this.presented.dragOffset?.dx||0)!==this.dragOffset.dx||(this.presented.dragOffset?.dy||0)!==this.dragOffset.dy));
-    if(this.interactive&&this.hasFrame&&!dragChanged&&!this.scene&&!this.uploads.size&&!this.removed.size){
-      if(this.reprojectionCovers()){return;}
+    if(this.interactive&&this.hasFrame&&!dragChanged){
+      const changed=Boolean(this.scene||this.uploads.size||this.removed.size||this.meshes.size||this.removedMeshes.size);
+      if(!changed&&this.reprojectionCovers()){return;}
+      // Objects entering the view arrive a few at a time: batch them instead of
+      // rendering the whole surface again for each.
       const wait=INTERACTIVE_FRAME_MS-(performance.now()-(this.sentAt||0));
       if(wait>0){if(!this.paceTimer)this.paceTimer=setTimeout(()=>{this.paceTimer=null;this.pump();},wait);return;}
     }
     this.preparing=true;this.needsFrame=false;this.timeout=setTimeout(()=>this.fail('GPU worker frame timed out'),12000);
     const uploads=[];
-    if(this.uploads.size<=MAX_UPLOADS_PER_FRAME){
-      for(const u of this.uploads.values())uploads.push(u);
-      this.uploads.clear();
-    }else{
-      for(const [k,u] of this.uploads){
-        uploads.push(u);this.uploads.delete(k);
-        if(uploads.length>=MAX_UPLOADS_PER_FRAME)break;
-      }
-      this.needsFrame=true;
+    let uploadPixels=0,uploadCost=0;
+    for(const [k,u] of this.uploads){
+      uploads.push(u);this.uploads.delete(k);
+      uploadCost+=u.region?1:TEXTURE_COST;uploadPixels+=(u.canvas?.width||0)*(u.canvas?.height||0);
+      if(uploadCost>=MAX_UPLOAD_COST||uploadPixels>=MAX_UPLOAD_PIXELS_PER_FRAME)break;
     }
-    const scene=this.uploads.size?null:this.scene;if(!this.uploads.size)this.scene=null;
+    if(this.uploads.size)this.needsFrame=true;
+    const meshes=[];let meshPoints=0;
+    for(const [id,mesh] of this.meshes){
+      meshes.push(mesh);this.meshes.delete(id);meshPoints+=mesh.stroke.points?.length||1;
+      if(meshPoints>=MAX_MESH_POINTS_PER_FRAME)break;
+    }
+    if(this.meshes.size)this.needsFrame=true;
+    const removedMeshes=[...this.removedMeshes];this.removedMeshes.clear();
+    // A scene waits until everything it draws has been uploaded.
+    const deferScene=this.uploads.size>0||this.meshes.size>0;
+    const scene=deferScene?null:this.scene;if(!deferScene)this.scene=null;
+    if(scene)this.sentSceneVersion=this.version;
     const version=this.version,removed=[...this.removed];this.removed.clear();
     let textures=[];const captureStart=performance.now();
     try{
@@ -98,7 +114,7 @@ export default class WorkerGpuRenderer {
       if(this.disposed){for(const image of textures)image.bitmap.close();return;}
       const target=this.target,ratio=this.pixelWidth/Math.max(1,target.viewportWidth);
       const dragOffset={dx:this.dragOffset.dx,dy:this.dragOffset.dy};
-      const packet={type:'frame',layer:this.layer,seq:++this.seq,version,scene,textures,removed,dragOffset,...target,margin:MARGIN,pixelWidth:Math.round((target.viewportWidth+MARGIN*2)*ratio),pixelHeight:Math.round((target.viewportHeight+MARGIN*2)*ratio)};
+      const packet={type:'frame',layer:this.layer,seq:++this.seq,version,scene,textures,removed,meshes,removedMeshes,dragOffset,...target,margin:MARGIN,pixelWidth:Math.round((target.viewportWidth+MARGIN*2)*ratio),pixelHeight:Math.round((target.viewportHeight+MARGIN*2)*ratio)};
       const transfer=textures.map(image=>image.bitmap);
       if(scene)transfer.push(scene.words.buffer,scene.ids.buffer,scene.starts.buffer,scene.counts.buffer);
       this.captureMs=performance.now()-captureStart;this.sentAt=performance.now();
@@ -111,12 +127,14 @@ export default class WorkerGpuRenderer {
     if(this.disposed){frame.bitmap.close();return;}
     const receivedAt=performance.now();this.telemetry.completed++;
     clearTimeout(this.timeout);this.inFlight=false;
+    if(frame.failedMeshes?.length)this.onMeshesFailed?.(frame.failedMeshes);
+    if(frame.meshWaste>MESH_WASTE_LIMIT)this.host?.clearMeshes();
     if(frame.version===this.version){
       try{
         if(this.canvas.width!==frame.bitmap.width)this.canvas.width=frame.bitmap.width;
         if(this.canvas.height!==frame.bitmap.height)this.canvas.height=frame.bitmap.height;
         this.context.transferFromImageBitmap(frame.bitmap);
-        this.telemetry.presented++;
+        this.telemetry.presented++;this.presentedSceneVersion=this.sentSceneVersion??-1;
         this.presented=frame;this.hasFrame=true;
         const width=`${frame.viewportWidth+frame.margin*2}px`,height=`${frame.viewportHeight+frame.margin*2}px`;
         if(this.canvas.style.width!==width)this.canvas.style.width=width;
@@ -149,7 +167,7 @@ export default class WorkerGpuRenderer {
 class GpuWorkerHost {
   static nextLayer=0;
   static current=null;
-  static attach(app,preferWebgl=true){
+  static attach(app,preferWebgl=false){
     let host=GpuWorkerHost.current;
     if(!host||host.dead){host=GpuWorkerHost.current=new GpuWorkerHost(app.pixelWidth,app.pixelHeight,preferWebgl);}
     clearTimeout(host.idleTimer);host.idleTimer=null;
@@ -185,6 +203,8 @@ class GpuWorkerHost {
     this.worker.postMessage({type:'init',width,height,preferWebgl});
   }
   post(message,transfer){if(!this.dead)this.worker.postMessage(message,transfer||[]);}
+  /** Mesh storage is mostly erased strokes: drop it, and let each layer upload again. */
+  clearMeshes(){const now=performance.now();if(now-(this.clearedAt??-Infinity)<3000)return;this.clearedAt=now;this.post({type:'clear-meshes'});for(const app of this.layers.values()){app.meshes.clear();app.removedMeshes.clear();app.onMeshesCleared?.();}}
   failAll(error){
     if(this.dead)return;this.terminate();
     for(const app of [...this.layers.values()])app.fail(error);

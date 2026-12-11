@@ -1,0 +1,169 @@
+import { useEffect, useRef, useState } from 'react';
+import { changedItemIds } from '../itemSnapshots.js';
+import { objectShadow } from '../objectShadow.js';
+import { hasHardwareWebGPU } from '../wgpu/webgpuSupport.js';
+import { hasHardwareWebGL } from '../gpuCapability.js';
+import { hitTestVector } from '../vectorHitTest.js';
+import { canSnapshot, snapshotElement, snapshotObstacle } from './domSnapshot.js';
+import { GPU_LOST_EVENT } from './gpuLostEvent.js';
+import { canUseGpuObject, hasOutsideContent, isPressable } from './gpuObjectStore.js';
+
+const STABLE_MS = 700, REMOTE_STABLE_MS = 4000, TICK_MS = 250, MAX_CAPTURES = 4, QUIET_MS = 1200, RETRY_MS = 15_000, HOVER_MS = 60;
+// These load previews or pages after mounting; give them time to finish.
+const LOADS_LATER = new Set(['pdf', 'link', 'user-group']);
+const BUSY = '[aria-busy="true"],[role="progressbar"],.mathjax-output:empty';
+
+/** Markup as seen by the viewer, without ids that differ on every mount. */
+const visibleHtml = element => element.innerHTML.replace(/\s(?:id|for|name|aria-controls|aria-labelledby|aria-describedby)="[^"]*"/g, '');
+
+/** World pixels around an object's box that its shadow or frame may paint. */
+function paddingFor(item) {
+  const shadow = objectShadow(item);
+  const reach = shadow.enabled ? shadow.blur * 3 + Math.max(Math.abs(shadow.x), Math.abs(shadow.y)) : 0;
+  return Math.ceil(Math.max(32, reach + (item.kind === 'note' ? 40 : 16)));
+}
+
+/**
+ * Captures idle DOM objects for the GPU and returns the id of the object that the
+ * pointer is over, when that object must be DOM to react to a press.
+ */
+export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds, world, camera, spatialIndex, hitOrder, pointerPosition, runtimeStore, editorsByItem, resetKey }) {
+  const latest = useRef(null);
+  latest.current = { active, items, domIds, world, camera, spatialIndex, hitOrder, pointerPosition, runtimeStore, editorsByItem };
+  const [hovered, setHovered] = useState(null);
+  latest.current.hovered = hovered;
+  const wake = useRef(() => {});
+
+  useEffect(() => { store.clear(); wake.current(); return () => store.clear(); }, [store, resetKey]);
+  useEffect(() => { if (active) wake.current(); }, [active]);
+  const previousItems = useRef(items);
+  useEffect(() => {
+    const before = previousItems.current;
+    previousItems.current = items;
+    if (before === items) return;
+    const changed = changedItemIds(before, items);
+    const outside = !changed || changed.some(id => [before?.[id], items?.[id]].some(item => item && hasOutsideContent(item)));
+    for (const [id, entry] of store.getSnapshot()) {
+      const item = items[id];
+      if (!item || (outside && hasOutsideContent(item)) || ((!changed || changed.includes(id)) && !store.get(id, item))) store.invalidate(id);
+    }
+    wake.current();
+  }, [items, store]);
+  // An object in use is DOM; its capture waits to be reused.
+  useEffect(() => {
+    for (const id of [...domIds, hovered].filter(Boolean)) store.setPhase(id, 'dom');
+    wake.current();
+  }, [domIds, hovered, store]);
+
+  useEffect(() => {
+    let disposed = false, timer = null, observer = null;
+    // Most of a capture is waiting for its image to decode, so a few overlap.
+    const capturing = new Set();
+    const touched = new WeakMap(), retryAt = new WeakMap();
+    const schedule = (delay = TICK_MS) => { if (!disposed && timer === null) timer = setTimeout(tick, delay); };
+    const blocked = (id, element) => {
+      const { domIds: dom, hovered: over, editorsByItem: editors } = latest.current;
+      return dom.has(id) || over === id || editors?.get?.(id)?.length || element.contains(document.activeElement);
+    };
+    // Each step of a capture can hold the main thread for tens of milliseconds, so it
+    // runs only once the user has let go, and gives way as soon as they return.
+    let lastInput = 0;
+    const input = event => { if (event.type !== 'pointermove' || event.buttons) lastInput = performance.now(); };
+    const INPUTS = ['wheel', 'pointerdown', 'pointermove', 'pointerup', 'keydown', 'touchmove'];
+    for (const type of INPUTS) window.addEventListener(type, input, { capture: true, passive: true });
+    const gesturing = () => performance.now() - lastInput < QUIET_MS || /\bcamera-(?:moving|zooming)\b/.test(boardRef.current?.className || '') || Boolean(sceneRef.current?.querySelector('.object-dragging'));
+    const idle = async () => {
+      do await new Promise(resolve => (typeof requestIdleCallback === 'function' ? requestIdleCallback(resolve, { timeout: 1000 }) : setTimeout(resolve, 50)));
+      while (!disposed && gesturing() && await new Promise(resolve => setTimeout(resolve, 200, true)));
+    };
+    const capture = async (id, element, item, startedAt) => {
+      const html = visibleHtml(element);
+      let snapshot = null;
+      try { snapshot = await snapshotElement(element, { pad: paddingFor(item), pause: idle }); } catch { /* stays DOM */ }
+      // Swapping the DOM for a picture re-renders the scene: not in mid-gesture.
+      while (!disposed && gesturing()) await new Promise(resolve => setTimeout(resolve, 300));
+      if (disposed) return;
+      const still = latest.current.active && latest.current.items[id] === item && element.isConnected && touched.get(element) <= startedAt && visibleHtml(element) === html && !blocked(id, element);
+      if (!snapshot) retryAt.set(element, performance.now() + RETRY_MS);
+      else if (still) {
+        const changed = () => store.invalidate(id);
+        store.set(id, { item, snapshot, html, unsubscribe: latest.current.runtimeStore?.subscribe?.(id, changed) });
+      }
+    };
+    const tick = () => {
+      timer = null;
+      const { active: on, items: current } = latest.current;
+      const scene = sceneRef.current;
+      if (disposed || !on || !store.enabled || !scene) return;
+      // Never compete with a gesture.
+      if (document.hidden || gesturing() || document.fonts?.status === 'loading') { schedule(600); return; }
+      const now = performance.now();
+      let pending = false;
+      for (const element of scene.querySelectorAll('.canvas-object[data-item-id]')) {
+        const id = element.dataset.itemId, item = current[id];
+        if (!canUseGpuObject(item) || store.refused.get(id) === item || capturing.has(id) || blocked(id, element)) continue;
+        const entry = store.get(id, item);
+        if (entry && entry.phase !== 'dom') continue;
+        if (entry && visibleHtml(element) === entry.html) { store.setPhase(id, 'both'); continue; }
+        if (!touched.has(element)) touched.set(element, now);
+        pending = true;
+        const wait = LOADS_LATER.has(item.kind) ? REMOTE_STABLE_MS : STABLE_MS;
+        if (now - touched.get(element) < wait || now < (retryAt.get(element) || 0)) continue;
+        if (element.querySelector(BUSY) || snapshotObstacle(element)) { retryAt.set(element, now + 2000); continue; }
+        if (capturing.size >= MAX_CAPTURES) return;
+        capturing.add(id);
+        capture(id, element, item, now).finally(() => { capturing.delete(id); schedule(60); });
+        // One start per turn keeps the main thread responsive.
+        schedule(60);
+        return;
+      }
+      if (pending) schedule();
+    };
+    wake.current = () => schedule();
+    const lost = () => store.disable();
+    window.addEventListener(GPU_LOST_EVENT, lost);
+    Promise.all([canSnapshot(), hasHardwareWebGPU().then(ok => ok || hasHardwareWebGL())]).then(([readable, gpu]) => {
+      if (disposed) return;
+      if (!readable || !gpu) { store.disable(); return; }
+      observer = new MutationObserver(records => {
+        const now = performance.now();
+        for (const record of records) {
+          const node = record.target.nodeType === Node.ELEMENT_NODE ? record.target : record.target.parentElement;
+          const element = node?.closest?.('.canvas-object[data-item-id]');
+          if (element) touched.set(element, now);
+        }
+        schedule();
+      });
+      if (sceneRef.current) observer.observe(sceneRef.current, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'src', 'd', 'value', 'aria-busy', 'hidden', 'disabled'] });
+      schedule();
+    });
+    return () => { disposed = true; clearTimeout(timer); observer?.disconnect(); window.removeEventListener(GPU_LOST_EVENT, lost); for (const type of INPUTS) window.removeEventListener(type, input, { capture: true }); };
+  }, [store, sceneRef, boardRef]);
+
+  useEffect(() => {
+    const stage = boardRef.current;
+    if (!stage) return undefined;
+    let timer = null;
+    const over = event => {
+      const { items: current, hovered: id } = latest.current;
+      if (event.pointerType !== 'mouse' || event.buttons || !store.getSnapshot().size) return null;
+      const target = event.target.closest?.('.canvas-object')?.dataset.itemId;
+      if (target && target === id) return id;
+      const { spatialIndex: index, pointerPosition: position, world: size, camera: view, hitOrder: order } = latest.current;
+      const hit = hitTestVector(index, position(event), size, view.scale, order, view.scale, (hitId, item) => store.get(hitId, item));
+      return hit && isPressable(hit.item) && store.get(hit.id, current[hit.id]) ? String(hit.id) : null;
+    };
+    const move = event => {
+      if (timer !== null) return;
+      timer = setTimeout(() => {
+        timer = null;
+        const next = over(event), id = latest.current.hovered;
+        // Keep a control that has focus mounted.
+        if (next !== id && !(id && document.activeElement?.closest?.('.canvas-object')?.dataset.itemId === id)) setHovered(next);
+      }, HOVER_MS);
+    };
+    stage.addEventListener('pointermove', move, { passive: true });
+    return () => { clearTimeout(timer); stage.removeEventListener('pointermove', move); };
+  }, [store, boardRef]);
+  return hovered;
+}

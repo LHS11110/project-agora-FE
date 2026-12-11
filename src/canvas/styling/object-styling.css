@@ -603,6 +603,26 @@
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
 }
 
+.canvas-stage .canvas-object > .object-ai-generated-badge {
+  display: block;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 10px);
+  height: auto;
+  padding: 2px 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+}
+
+.canvas-stage .canvas-object > .object-hidden-badge + .object-ai-generated-badge {
+  left: 29px;
+  max-width: calc(100% - 34px);
+}
+
 .portfolio-view .object-hidden-badge {
   display: none !important;
 }

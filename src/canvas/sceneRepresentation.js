@@ -10,6 +10,10 @@ function hasNotebookOutputs(item){
   if(item?.runtimeRole==='notebook')return Boolean(item?.notebookResults&&Object.values(item.notebookResults).some(result=>result?.error||result?.outputs?.length));
   return false;
 }
+// Images draw from their downscaled raster preview at every scale; the
+// full-resolution <img> mounts only while selected, so canvases of photos stay
+// cheap to pan and zoom.
+export const isRasterImage = item => item?.kind === 'image' && !item.runtimeRole && Boolean(item.src);
 // Keep full crisp DOM/native rendering across readable scales; only sub-12px distant items use overview tiles.
 export function isOverviewProxy(item,world,scale){
   if(isHtmlContent(item)||hasNotebookOutputs(item))return false;

@@ -12,9 +12,10 @@ import { canvasGraphics } from './canvasGraphics.js';
 import { objectShadow } from './objectShadow.js';
 import { drawPlainText } from './plainTextRaster.js';
 import { objectFontSize } from './objectSize.js';
+import { snapshotImage } from './gpuObjects/gpuObjectStore.js';
 import { textColorRanges } from './content/textColors.js';
 
-const fields = ['__overviewKind','__previewKey','__codeStatus','renderMode','code','filename','language','__imagePreview','imageFrameEnabled','kind','shapeType','volumeStyle','vertexCount','cornerStyle','fillOpacity','sketchFillOpacity','width','height','color','fill','strokeEnabled','visualStyle','strokeWidth','startHead','endHead','headSize','bend','bendPoints','bendPointCount','from','to','fromPort','toPort','brush','opacity','simulatePressure','complete','text','fontSize','contentScale','contentScaleX','contentScaleY'];
+const fields = ['__snapshot','__overviewKind','__previewKey','__codeStatus','renderMode','code','filename','language','__imagePreview','imageFrameEnabled','kind','shapeType','volumeStyle','vertexCount','cornerStyle','fillOpacity','sketchFillOpacity','width','height','color','fill','strokeEnabled','visualStyle','strokeWidth','startHead','endHead','headSize','bend','bendPoints','bendPointCount','from','to','fromPort','toPort','brush','opacity','simulatePressure','complete','text','fontSize','contentScale','contentScaleX','contentScaleY'];
 const renderFields = [...fields,'runtimeState','x','y','rotation','points','shadowEnabled','shadowBlur','shadowOpacity','shadowOffsetX','shadowOffsetY','__selectionOutline'];
 const DISABLED_SHADOW = Object.freeze({ enabled: false, blur: 0, opacity: 0, x: 0, y: 0 });
 export const sameRasterInput = (a,b) => {
@@ -125,7 +126,9 @@ export function rasterizeObject(id, descriptor, world, referenceItems, preferred
   const bounds = objectBounds(descriptor.local, referenceItems, world.width, world.height);
   const { shadow } = descriptor;
   const borderPad = descriptor.local.kind === 'shape' && descriptor.local.strokeEnabled !== false ? Math.ceil(shapeStrokeWidth(descriptor.local) / 2) + 2 : 2;
-  const pad = Math.max(descriptor.local.__selectionOutline ? 4 : 2, borderPad + (shadow.enabled ? Math.ceil(shadow.blur * 3 + Math.max(Math.abs(shadow.x), Math.abs(shadow.y))) : 0));
+  let pad = Math.max(descriptor.local.__selectionOutline ? 4 : 2, borderPad + (shadow.enabled ? Math.ceil(shadow.blur * 3 + Math.max(Math.abs(shadow.x), Math.abs(shadow.y))) : 0));
+  const snapshot = descriptor.local.__snapshot ? snapshotImage(descriptor.local.__snapshot) : null;
+  if (snapshot) pad = snapshot.pad;
   let left = bounds.minX * world.width - pad, top = bounds.minY * world.height - pad;
   let right = bounds.maxX * world.width + pad, bottom = bounds.maxY * world.height + pad;
   // A long connector is rasterized only around the viewport (world px clip) so a
@@ -144,11 +147,14 @@ export function rasterizeObject(id, descriptor, world, referenceItems, preferred
   } else {
     raw = document.createElement('canvas');
     raw.width = pixelWidth; raw.height = pixelHeight;
-    context = raw.getContext('2d');
+    // These pixels leave for the GPU worker as soon as they are drawn. Drawn on the
+    // GPU they would first be read back here, stalling this thread on every object.
+    context = raw.getContext('2d', { willReadFrequently: true });
   }
   context.imageSmoothingQuality=textAppearance.smoothingQuality||'high';
   context.setTransform(ratio,0,0,ratio,-left*ratio,-top*ratio);
-  if (descriptor.local.__overviewKind) drawRichOverview(context, descriptor.local, world, textAppearance, textAppearance.imagePreview);
+  if (descriptor.local.__snapshot) { if (snapshot) context.drawImage(snapshot.image, -snapshot.pad, -snapshot.pad, snapshot.width + snapshot.pad * 2, snapshot.height + snapshot.pad * 2); }
+  else if (descriptor.local.__overviewKind) drawRichOverview(context, descriptor.local, world, textAppearance, textAppearance.imagePreview);
   else if (descriptor.local.__imagePreview) drawImagePreview(context, descriptor.local, world, textAppearance.imagePreview);
   else if(isRasterCode(descriptor.local))drawCodePreview(context,descriptor.local,world,textAppearance.codeFont);
   else if (descriptor.local.kind === 'text') drawPlainText(context,descriptor.local,world,textAppearance.font || 'serif',textAppearance.color || '#3c5144');

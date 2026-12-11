@@ -1,4 +1,6 @@
 const WORDS_PER_INSTANCE = 12;
+// Batches with this texture id draw an ink mesh: their start is the mesh id.
+const MESH_BATCH = 0x80000000;
 const DEG_TO_RAD = Math.PI / 180;
 
 export class WgpuSceneBatcher {
@@ -70,6 +72,22 @@ export class WgpuSceneBatcher {
     for (let i = 0; i < length; i++) {
       const record = ordered[i];
       if (!record || record.hidden) continue;
+      if (record.mesh) {
+        const pb = record.paintedBounds;
+        if (useCull && pb && (pb.maxX < cMinX || pb.minX > cMaxX || pb.maxY < cMinY || pb.minY > cMaxY)) continue;
+        if (batchCount === this.batchCapacity) {
+          this.ensureBatchCapacity(batchCount + 1);
+          batchTexIds = this.batchTexIds;
+          batchStarts = this.batchStarts;
+          batchCounts = this.batchCounts;
+        }
+        currentTexId = MESH_BATCH;
+        batchTexIds[batchCount] = MESH_BATCH;
+        batchStarts[batchCount] = record.mesh;
+        batchCounts[batchCount] = 1;
+        batchCount++;
+        continue;
+      }
       const handle = record.resource?.textureHandle;
       const descriptor = record.descriptor;
       const raster = record.raster;

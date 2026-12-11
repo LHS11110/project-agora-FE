@@ -195,13 +195,27 @@ function pumpPrefetchQueue(){
   }
 }
 
-// Raster previews and DOM images share bytes and in-flight requests. Returning a
-// Blob keeps decoding safe even if its unused object URL is evicted meanwhile.
+const blobInflight = new Map();
+async function fetchImageBlob(target) {
+  const response = await canvasFetch(target.href, {
+    cache: 'no-store',
+    headers: target.internal && target.token ? { Authorization: bearer(target.token) } : {},
+  });
+  if (!response.ok) throw new Error(`Image request failed (${response.status})`);
+  const blob = await response.blob();
+  return blob?.size ? blob : null;
+}
+
+// Raster previews reuse bytes a DOM image already holds or is fetching. Otherwise
+// they fetch the original once without caching it or minting an object URL:
+// the decoded preview is what stays, and camera-sized originals would only
+// churn the shared cache.
 export function sharedAuthenticatedImageBlob(source,token){
   let target;try{target=resolveTarget(source,token);}catch{return null;}
   if(!target||target.direct||!target.retain)return null;
   const entry=entries.get(target.key);if(entry&&!entry.revoked){touch(entry);return Promise.resolve(entry.blob);}
-  let promise=inflight.get(target.key);
-  if(!promise){promise=fetchImageEntry(target).finally(()=>inflight.delete(target.key));inflight.set(target.key,promise);}
-  return promise.then(entry=>entry?.blob||null);
+  const shared=inflight.get(target.key);if(shared)return shared.then(entry=>entry?.blob||null);
+  let promise=blobInflight.get(target.key);
+  if(!promise){promise=fetchImageBlob(target).finally(()=>blobInflight.delete(target.key));blobInflight.set(target.key,promise);}
+  return promise;
 }

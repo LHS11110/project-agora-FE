@@ -9,7 +9,9 @@ export class PreloadImageSelector {
   constructor(visible,limit=64){this.visible=visible;this.limit=limit;this.rows=[];this.bySource=new Map();this.cx=(visible.minX+visible.maxX)/2;this.cy=(visible.minY+visible.maxY)/2;this.width=Math.max(1e-9,visible.maxX-visible.minX);this.height=Math.max(1e-9,visible.maxY-visible.minY);}
   compare(a,b){return a.visible-b.visible||a.distance-b.distance;}
   add(entry){
-    const item=entry.item,source=item?.kind==='image'?item.src:item?.kind==='pdf'?item.thumbnail:'';
+    // Image originals are not prefetched: unselected images draw from their raster
+    // preview, and the original loads only when one is selected.
+    const item=entry.item,source=item?.kind==='pdf'?item.thumbnail:'';
     if(!source||/^(data|blob):/i.test(source)||this.limit<=0)return;
     const b=entry.bounds||entry,v=this.visible;
     const dx=Math.max(b.minX-this.cx,0,this.cx-b.maxX)/this.width,dy=Math.max(b.minY-this.cy,0,this.cy-b.maxY)/this.height;

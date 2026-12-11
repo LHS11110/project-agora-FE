@@ -1,6 +1,7 @@
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
+use lyon_tessellation::{BuffersBuilder, FillOptions, FillRule, FillTessellator, FillVertex, VertexBuffers, math::point, path::Path};
 use wasm_bindgen::prelude::*;
 use web_sys::{HtmlCanvasElement, OffscreenCanvas, ImageBitmap};
 
@@ -36,6 +37,62 @@ struct TextureEntry {
     height: u32,
 }
 
+/// A batch whose texture id carries this bit draws one ink mesh: `start` is its id.
+const MESH_BATCH: u32 = 0x8000_0000;
+const MSAA_SAMPLES: u32 = 4;
+/// Beyond this surface size a 4x target costs more memory than its edges are worth.
+const MSAA_MAX_PIXELS: u64 = 16_000_000;
+const TESSELLATION_TOLERANCE: f32 = 0.03;
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Pod, Zeroable)]
+struct MeshVertex {
+    position: [f32; 2],
+    /// Premultiplied RGBA8.
+    color: u32,
+}
+
+/// Where one stroke lives in the shared vertex and index buffers.
+#[derive(Clone, Copy)]
+struct MeshEntry {
+    vertex_start: u32,
+    vertex_count: u32,
+    index_start: u32,
+    index_count: u32,
+}
+
+struct PipelineSet {
+    sprite: wgpu::RenderPipeline,
+    mesh: wgpu::RenderPipeline,
+}
+
+/// A growable GPU buffer of fixed-size elements, appended to and compacted.
+struct Arena {
+    buffer: wgpu::Buffer,
+    label: &'static str,
+    usage: wgpu::BufferUsages,
+    stride: u64,
+    capacity: u32,
+    used: u32,
+    live: u32,
+}
+
+impl Arena {
+    fn allocate(device: &wgpu::Device, label: &'static str, usage: wgpu::BufferUsages, stride: u64, capacity: u32) -> wgpu::Buffer {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size: stride * capacity as u64,
+            usage: usage | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        })
+    }
+    fn new(device: &wgpu::Device, label: &'static str, stride: u64, usage: wgpu::BufferUsages) -> Self {
+        let capacity = 1024;
+        Arena { buffer: Self::allocate(device, label, usage, stride, capacity), label, usage, stride, capacity, used: 0, live: 0 }
+    }
+    fn fits(&self, count: u32) -> bool { self.used + count <= self.capacity }
+}
+
 #[derive(Clone, Copy)]
 struct DrawBatch {
     tex_id: u32,
@@ -50,6 +107,7 @@ struct SceneState {
     instance_capacity: usize,
     cached_batches: Vec<DrawBatch>,
     cached_bundle: Option<wgpu::RenderBundle>,
+    bundle_samples: u32,
 }
 
 #[wasm_bindgen]
@@ -60,7 +118,12 @@ pub struct WgpuCanvasRenderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
-    pipeline: wgpu::RenderPipeline,
+    pipelines: PipelineSet,
+    msaa_pipelines: Option<PipelineSet>,
+    msaa_target: Option<(wgpu::TextureView, u32, u32)>,
+    meshes: HashMap<u32, MeshEntry>,
+    mesh_vertices: Arena,
+    mesh_indices: Arena,
     camera_buffer: wgpu::Buffer,
     camera_bind_group: wgpu::BindGroup,
     texture_bind_group_layout: wgpu::BindGroupLayout,
@@ -70,6 +133,7 @@ pub struct WgpuCanvasRenderer {
     textures: HashMap<u32, TextureEntry>,
     cached_batches: Vec<DrawBatch>,
     cached_bundle: Option<wgpu::RenderBundle>,
+    bundle_samples: u32,
     backend_name: String,
     adapter_description: String,
     width: u32,
@@ -84,9 +148,9 @@ async fn try_init_backend(
     canvas: &JsValue,
     backends: wgpu::Backends,
 ) -> Result<(wgpu::Surface<'static>, wgpu::Adapter, wgpu::Device, wgpu::Queue), String> {
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends,
-        ..Default::default()
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
     let target = if let Some(html) = canvas.dyn_ref::<HtmlCanvasElement>() {
         wgpu::SurfaceTarget::Canvas(html.clone())
@@ -101,9 +165,10 @@ async fn try_init_backend(
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: Some(&surface),
             force_fallback_adapter: false,
+            apply_limit_buckets: false,
         })
         .await
-        .ok_or_else(|| "no suitable GPU adapter".to_string())?;
+        .map_err(|e| format!("no suitable GPU adapter: {e}"))?;
 
     let info = adapter.get_info();
     let lower_name = format!("{} {} {:?}", info.name, info.driver, info.device_type).to_lowercase();
@@ -124,8 +189,8 @@ async fn try_init_backend(
                 required_features: wgpu::Features::empty(),
                 required_limits,
                 memory_hints: wgpu::MemoryHints::Performance,
+                ..Default::default()
             },
-            None,
         )
         .await
         .map_err(|e| format!("device error: {e}"))?;
@@ -188,7 +253,7 @@ impl WgpuCanvasRenderer {
             .formats
             .iter()
             .copied()
-            .find(|f| !f.is_srgb())
+            .find(|f| f.remove_srgb_suffix() == *f)
             .or_else(|| caps.formats.first().copied())
             .ok_or_else(|| JsValue::from_str("no surface format"))?;
 
@@ -211,6 +276,7 @@ impl WgpuCanvasRenderer {
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
+            color_space: wgpu::SurfaceColorSpace::Auto,
             width: clamped_w,
             height: clamped_h,
             present_mode: wgpu::PresentMode::AutoNoVsync,
@@ -286,14 +352,14 @@ impl WgpuCanvasRenderer {
             address_mode_w: wgpu::AddressMode::ClampToEdge,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::FilterMode::Nearest,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
             ..Default::default()
         });
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("agora-pipeline-layout"),
-            bind_group_layouts: &[&camera_bind_group_layout, &texture_bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&camera_bind_group_layout), Some(&texture_bind_group_layout)],
+            immediate_size: 0,
         });
 
         let instance_layout = wgpu::VertexBufferLayout {
@@ -338,39 +404,58 @@ impl WgpuCanvasRenderer {
             ],
         };
 
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("agora-sprite-pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                buffers: &[instance_layout],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                strip_index_format: None,
-                front_face: wgpu::FrontFace::Ccw,
-                cull_mode: None,
-                unclipped_depth: false,
-                polygon_mode: wgpu::PolygonMode::Fill,
-                conservative: false,
-            },
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview: None,
-            cache: None,
+        let mesh_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("agora-mesh-layout"),
+            bind_group_layouts: &[Some(&camera_bind_group_layout)],
+            immediate_size: 0,
         });
+        let mesh_vertex_layout = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<MeshVertex>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &[
+                wgpu::VertexAttribute { offset: 0, shader_location: 0, format: wgpu::VertexFormat::Float32x2 },
+                wgpu::VertexAttribute { offset: 8, shader_location: 1, format: wgpu::VertexFormat::Unorm8x4 },
+            ],
+        };
+        // Sprites have their own antialiased edges; tessellated ink does not. A layer
+        // holding ink is rendered multisampled when the surface format allows it.
+        let msaa_supported = adapter
+            .get_texture_format_features(format)
+            .flags
+            .contains(wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4 | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE);
+        let build_pipeline = |label, layout, vs, fs, buffer: &wgpu::VertexBufferLayout<'static>, samples: u32| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some(vs),
+                    buffers: &[Some(buffer.clone())],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(fs),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let build_set = |samples: u32| PipelineSet {
+            sprite: build_pipeline("agora-sprite-pipeline", &pipeline_layout, "vs_main", "fs_main", &instance_layout, samples),
+            mesh: build_pipeline("agora-mesh-pipeline", &mesh_layout, "vs_mesh", "fs_mesh", &mesh_vertex_layout, samples),
+        };
+        let pipelines = build_set(1);
+        let msaa_pipelines = if msaa_supported { Some(build_set(MSAA_SAMPLES)) } else { None };
 
         let initial_capacity = 256usize;
         let instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -379,6 +464,9 @@ impl WgpuCanvasRenderer {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+
+        let mesh_vertices = Arena::new(&device, "agora-mesh-vertices", std::mem::size_of::<MeshVertex>() as u64, wgpu::BufferUsages::VERTEX);
+        let mesh_indices = Arena::new(&device, "agora-mesh-indices", 4, wgpu::BufferUsages::INDEX);
 
         // Surface/context loss must return control to the cached Canvas2D path,
         // rather than letting wgpu's default uncaptured-error handler panic.
@@ -389,7 +477,7 @@ impl WgpuCanvasRenderer {
         device.set_device_lost_callback(move |reason, message| { *lost_message.lock().unwrap()=Some(format!("GPU device lost: {reason:?}: {message}"));lost.store(true, Ordering::Relaxed); });
         let failed = device_failed.clone();
         let failed_message=error_message.clone();
-        device.on_uncaptured_error(Box::new(move |error| { *failed_message.lock().unwrap()=Some(error.to_string());failed.store(true, Ordering::Relaxed); }));
+        device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| { *failed_message.lock().unwrap()=Some(error.to_string());failed.store(true, Ordering::Relaxed); }));
 
         Ok(WgpuCanvasRenderer {
             active_scene: 0,
@@ -398,7 +486,12 @@ impl WgpuCanvasRenderer {
             device,
             queue,
             config,
-            pipeline,
+            pipelines,
+            msaa_pipelines,
+            msaa_target: None,
+            meshes: HashMap::new(),
+            mesh_vertices,
+            mesh_indices,
             camera_buffer,
             camera_bind_group,
             texture_bind_group_layout,
@@ -408,6 +501,7 @@ impl WgpuCanvasRenderer {
             textures: HashMap::new(),
             cached_batches: Vec::new(),
             cached_bundle: None,
+            bundle_samples: 1,
             backend_name,
             adapter_description,
             width: clamped_w,
@@ -418,6 +512,11 @@ impl WgpuCanvasRenderer {
             error_message,
         })
     }
+
+    /// Destroy the GPU device, as a driver reset would (recovery tests).
+    pub fn lose_device(&self) { self.device.destroy(); self.device_failed.store(true, Ordering::Relaxed); }
+
+    pub fn is_lost(&self) -> bool { self.device_failed.load(Ordering::Relaxed) }
 
     pub fn last_error(&self) -> Option<String> { self.error_message.lock().unwrap().clone() }
 
@@ -448,6 +547,7 @@ impl WgpuCanvasRenderer {
         self.height = h;
         self.config.width = w;
         self.config.height = h;
+        self.msaa_target = None;
         self.surface.configure(&self.device, &self.config);
     }
 
@@ -521,12 +621,14 @@ impl WgpuCanvasRenderer {
             instance_capacity: 256,
             cached_batches: Vec::new(),
             cached_bundle: None,
+            bundle_samples: 1,
         });
         let previous = SceneState {
             instance_buffer: std::mem::replace(&mut self.instance_buffer, next.instance_buffer),
             instance_capacity: std::mem::replace(&mut self.instance_capacity, next.instance_capacity),
             cached_batches: std::mem::replace(&mut self.cached_batches, next.cached_batches),
             cached_bundle: std::mem::replace(&mut self.cached_bundle, next.cached_bundle),
+            bundle_samples: std::mem::replace(&mut self.bundle_samples, next.bundle_samples),
         };
         self.saved_scenes.insert(self.active_scene, previous);
         self.active_scene = scene_id;
@@ -579,6 +681,7 @@ impl WgpuCanvasRenderer {
                     | wgpu::TextureUsages::COPY_DST
                     | wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             });
             let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
             let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -653,6 +756,128 @@ impl WgpuCanvasRenderer {
         true
     }
 
+    /// Tessellate one ink stroke. `coords` are x,y pairs relative to (origin_x, origin_y)
+    /// split into closed contours by `contour_lengths` (points each); `fills` is a
+    /// list of (contour count, premultiplied RGBA8, convex flag) triples. Contours of
+    /// a fill are merged by the nonzero rule, so translucent ink never darkens where
+    /// it crosses itself; convex contours are fanned without that merge.
+    pub fn set_mesh(&mut self, mesh_id: u32, origin_x: f32, origin_y: f32, coords: &[f32], contour_lengths: &[u32], fills: &[u32]) -> bool {
+        let mut vertices: Vec<MeshVertex> = Vec::new();
+        let mut indices: Vec<u32> = Vec::new();
+        let (mut contour, mut cursor) = (0usize, 0usize);
+        for fill in fills.chunks_exact(3) {
+            let end = (contour + fill[0] as usize).min(contour_lengths.len());
+            let color = fill[1];
+            if fill[2] != 0 {
+                for length in &contour_lengths[contour..end] {
+                    let length = *length as usize;
+                    let Some(points) = coords.get(cursor..cursor + length * 2) else { return false };
+                    cursor += length * 2;
+                    if length < 3 { continue; }
+                    let base = vertices.len() as u32;
+                    vertices.extend(points.chunks_exact(2).map(|p| MeshVertex { position: [p[0] + origin_x, p[1] + origin_y], color }));
+                    for i in 1..length as u32 - 1 { indices.extend([base, base + i, base + i + 1]); }
+                }
+            } else {
+                let mut builder = Path::builder();
+                for length in &contour_lengths[contour..end] {
+                    let length = *length as usize;
+                    let Some(points) = coords.get(cursor..cursor + length * 2) else { return false };
+                    cursor += length * 2;
+                    if length < 3 { continue; }
+                    builder.begin(point(points[0], points[1]));
+                    for p in points[2..].chunks_exact(2) { builder.line_to(point(p[0], p[1])); }
+                    builder.end(true);
+                }
+                let path = builder.build();
+                let mut geometry: VertexBuffers<MeshVertex, u32> = VertexBuffers::new();
+                let options = FillOptions::default().with_fill_rule(FillRule::NonZero).with_tolerance(TESSELLATION_TOLERANCE);
+                let result = FillTessellator::new().tessellate_path(&path, &options, &mut BuffersBuilder::new(&mut geometry, |v: FillVertex| {
+                    let p = v.position();
+                    MeshVertex { position: [p.x + origin_x, p.y + origin_y], color }
+                }));
+                if result.is_err() { return false; }
+                let base = vertices.len() as u32;
+                vertices.extend(geometry.vertices);
+                indices.extend(geometry.indices.into_iter().map(|i| i + base));
+            }
+            contour = end;
+        }
+        if vertices.iter().any(|v| !v.position[0].is_finite() || !v.position[1].is_finite()) { return false; }
+        self.remove_mesh(mesh_id);
+        let (vertex_count, index_count) = (vertices.len() as u32, indices.len() as u32);
+        self.reserve_meshes(vertex_count, index_count);
+        let entry = MeshEntry { vertex_start: self.mesh_vertices.used, vertex_count, index_start: self.mesh_indices.used, index_count };
+        if index_count > 0 {
+            self.queue.write_buffer(&self.mesh_vertices.buffer, entry.vertex_start as u64 * self.mesh_vertices.stride, bytemuck::cast_slice(&vertices));
+            // Indices are absolute, so neighbouring strokes can share one draw call.
+            for index in &mut indices { *index += entry.vertex_start; }
+            self.queue.write_buffer(&self.mesh_indices.buffer, entry.index_start as u64 * 4, bytemuck::cast_slice(&indices));
+        }
+        for (arena, count) in [(&mut self.mesh_vertices, vertex_count), (&mut self.mesh_indices, index_count)] {
+            arena.used += count;
+            arena.live += count;
+        }
+        self.meshes.insert(mesh_id, entry);
+        true
+    }
+
+    pub fn remove_mesh(&mut self, mesh_id: u32) {
+        let Some(entry) = self.meshes.remove(&mesh_id) else { return };
+        self.mesh_vertices.live -= entry.vertex_count;
+        self.mesh_indices.live -= entry.index_count;
+        self.invalidate_mesh_bundles(Some(mesh_id));
+    }
+
+    fn invalidate_mesh_bundles(&mut self, mesh_id: Option<u32>) {
+        let uses = |batches: &[DrawBatch]| batches.iter().any(|b| b.tex_id & MESH_BATCH != 0 && mesh_id.is_none_or(|id| b.start == id));
+        if uses(&self.cached_batches) { self.cached_bundle = None; }
+        for scene in self.saved_scenes.values_mut() {
+            if uses(&scene.cached_batches) { scene.cached_bundle = None; }
+        }
+    }
+
+    /// Make room for a mesh. Vertex indices are absolute, so space freed by removed
+    /// strokes returns only when nothing is left; growth copies the buffers as is.
+    fn reserve_meshes(&mut self, vertex_count: u32, index_count: u32) {
+        if self.meshes.is_empty() {
+            self.mesh_vertices.used = 0;
+            self.mesh_indices.used = 0;
+        }
+        let mut grown = false;
+        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("agora-mesh-grow") });
+        for (arena, count) in [(&mut self.mesh_vertices, vertex_count), (&mut self.mesh_indices, index_count)] {
+            if arena.fits(count) { continue; }
+            let capacity = (arena.used + count).next_power_of_two();
+            let next = Arena::allocate(&self.device, arena.label, arena.usage, arena.stride, capacity);
+            if arena.used > 0 { encoder.copy_buffer_to_buffer(&arena.buffer, 0, &next, 0, Some(arena.used as u64 * arena.stride)); }
+            arena.buffer = next;
+            arena.capacity = capacity;
+            grown = true;
+        }
+        if grown {
+            self.queue.submit(std::iter::once(encoder.finish()));
+            self.invalidate_mesh_bundles(None);
+        }
+    }
+
+    /// Share of mesh storage still occupied by removed strokes (0 to 1).
+    pub fn mesh_waste(&self) -> f32 {
+        if self.mesh_vertices.used < 65_536 { return 0.0; }
+        1.0 - self.mesh_vertices.live as f32 / self.mesh_vertices.used as f32
+    }
+
+    pub fn clear_meshes(&mut self) {
+        self.meshes.clear();
+        for arena in [&mut self.mesh_vertices, &mut self.mesh_indices] {
+            arena.used = 0;
+            arena.live = 0;
+        }
+        self.invalidate_mesh_bundles(None);
+    }
+
+    pub fn mesh_count(&self) -> u32 { self.meshes.len() as u32 }
+
     pub fn remove_texture(&mut self, tex_id: u32) {
         self.invalidate_bundles_using(tex_id);
         if let Some(entry) = self.textures.remove(&tex_id) {
@@ -726,6 +951,29 @@ impl WgpuCanvasRenderer {
         self.queue
             .write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&cam));
 
+        let multisampled = self.msaa_pipelines.is_some()
+            && self.width as u64 * self.height as u64 <= MSAA_MAX_PIXELS
+            && self.cached_batches.iter().any(|batch| batch.tex_id & MESH_BATCH != 0);
+        let sample_count = if multisampled { MSAA_SAMPLES } else { 1 };
+        if self.bundle_samples != sample_count {
+            self.cached_bundle = None;
+            self.bundle_samples = sample_count;
+        }
+        if multisampled && !matches!(&self.msaa_target, Some((_, w, h)) if *w == self.width && *h == self.height) {
+            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("agora-msaa"),
+                size: wgpu::Extent3d { width: self.width, height: self.height, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: MSAA_SAMPLES,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.config.format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
+            self.msaa_target = Some((texture.create_view(&wgpu::TextureViewDescriptor::default()), self.width, self.height));
+        }
+
         // Record unchanged draw commands once. Camera motion only updates the
         // uniform buffer; texture order and instance-buffer bindings stay valid.
         if self.cached_bundle.is_none() && !self.cached_batches.is_empty() {
@@ -734,33 +982,66 @@ impl WgpuCanvasRenderer {
                 label: Some("agora-cached-scene"),
                 color_formats: &formats,
                 depth_stencil: None,
-                sample_count: 1,
+                sample_count,
                 multiview: None,
             });
-            bundle.set_pipeline(&self.pipeline);
-            bundle.set_bind_group(0, &self.camera_bind_group, &[]);
-            bundle.set_vertex_buffer(0, self.instance_buffer.slice(..));
-            for batch in &self.cached_batches {
-                if let Some(tex) = self.textures.get(&batch.tex_id) {
+            let pipelines = match &self.msaa_pipelines {
+                Some(set) if sample_count > 1 => set,
+                _ => &self.pipelines,
+            };
+            let mut mode = 0u8;
+            let mut index = 0;
+            while index < self.cached_batches.len() {
+                let batch = self.cached_batches[index];
+                index += 1;
+                if batch.tex_id & MESH_BATCH == 0 {
+                    let Some(tex) = self.textures.get(&batch.tex_id) else { continue };
+                    if mode != 1 {
+                        bundle.set_pipeline(&pipelines.sprite);
+                        bundle.set_bind_group(0, &self.camera_bind_group, &[]);
+                        bundle.set_vertex_buffer(0, self.instance_buffer.slice(..));
+                        mode = 1;
+                    }
                     bundle.set_bind_group(1, &tex.bind_group, &[]);
                     bundle.draw(0..6, batch.start..(batch.start + batch.count));
+                    continue;
                 }
+                let Some(first) = self.meshes.get(&batch.start) else { continue };
+                let (start, mut end) = (first.index_start, first.index_start + first.index_count);
+                // Strokes usually arrive in paint order: merge neighbouring ranges.
+                while let Some(next) = self.cached_batches.get(index).filter(|b| b.tex_id & MESH_BATCH != 0) {
+                    match self.meshes.get(&next.start) {
+                        Some(mesh) if mesh.index_start == end => { end += mesh.index_count; index += 1; }
+                        None => index += 1,
+                        _ => break,
+                    }
+                }
+                if end == start { continue; }
+                if mode != 2 {
+                    bundle.set_pipeline(&pipelines.mesh);
+                    bundle.set_bind_group(0, &self.camera_bind_group, &[]);
+                    bundle.set_vertex_buffer(0, self.mesh_vertices.buffer.slice(..));
+                    bundle.set_index_buffer(self.mesh_indices.buffer.slice(..), wgpu::IndexFormat::Uint32);
+                    mode = 2;
+                }
+                bundle.draw_indexed(start..end, 0, 0..1);
             }
             self.cached_bundle = Some(bundle.finish(&wgpu::RenderBundleDescriptor {
                 label: Some("agora-cached-scene"),
             }));
         }
 
+        use wgpu::CurrentSurfaceTexture::{Lost, Outdated, Success, Suboptimal};
         let output = match self.surface.get_current_texture() {
-            Ok(frame) => frame,
-            Err(wgpu::SurfaceError::Outdated | wgpu::SurfaceError::Lost) => {
+            Success(frame) | Suboptimal(frame) => frame,
+            Outdated | Lost => {
                 self.surface.configure(&self.device, &self.config);
                 match self.surface.get_current_texture() {
-                    Ok(frame) => frame,
-                    Err(_) => return false,
+                    Success(frame) | Suboptimal(frame) => frame,
+                    _ => return false,
                 }
             }
-            Err(_) => return false,
+            _ => return false,
         };
 
         let view = output
@@ -772,20 +1053,26 @@ impl WgpuCanvasRenderer {
                 label: Some("agora-render-encoder"),
             });
 
+        let (target, resolve_target) = match &self.msaa_target {
+            Some((msaa, _, _)) if multisampled => (msaa, Some(&view)),
+            _ => (&view, None),
+        };
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("agora-sprite-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    resolve_target: None,
+                    view: target,
+                    depth_slice: None,
+                    resolve_target,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
+                        store: if multisampled { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store },
                     },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
 
             if let Some(bundle) = &self.cached_bundle {
@@ -794,7 +1081,7 @@ impl WgpuCanvasRenderer {
         }
 
         self.queue.submit(std::iter::once(encoder.finish()));
-        output.present();
+        self.queue.present(output);
         true
     }
 
@@ -804,6 +1091,10 @@ impl WgpuCanvasRenderer {
         for (_, entry) in self.textures.drain() {
             entry.texture.destroy();
         }
+        self.meshes.clear();
+        self.msaa_target = None;
+        self.mesh_vertices.buffer.destroy();
+        self.mesh_indices.buffer.destroy();
         self.instance_buffer.destroy();
         self.camera_buffer.destroy();
     }

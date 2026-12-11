@@ -19,6 +19,7 @@ export default function ConnectorCreationPreview({
   vectorHitOrder,
   cameraScale = 1,
   representationScale = 1,
+  gpuObject,
 }) {
   const shaftRef = useRef(null);
   const filledHeadRef = useRef(null);
@@ -26,12 +27,12 @@ export default function ConnectorCreationPreview({
   const startDotRef = useRef(null);
   const targetBoxRef = useRef(null);
   const pointerPosRef = useRef(pointerPosition);
-  const scaleRef = useRef({ cameraScale, representationScale, vectorHitOrder });
+  const scaleRef = useRef({ cameraScale, representationScale, vectorHitOrder, gpuObject });
   const latestEventRef = useRef(null);
   const rafRef = useRef(0);
 
   pointerPosRef.current = pointerPosition;
-  scaleRef.current = { cameraScale, representationScale, vectorHitOrder };
+  scaleRef.current = { cameraScale, representationScale, vectorHitOrder, gpuObject };
 
   useEffect(() => {
     const stage = boardRef?.current;
@@ -60,7 +61,7 @@ export default function ConnectorCreationPreview({
         return;
       }
 
-      const { cameraScale: cScale, representationScale: rScale, vectorHitOrder: hitOrder } = scaleRef.current;
+      const { cameraScale: cScale, representationScale: rScale, vectorHitOrder: hitOrder, gpuObject: gpuHit } = scaleRef.current;
       const worldWidth = Math.max(1, Number(boardSize?.width) || 1600);
       const worldHeight = Math.max(1, Number(boardSize?.height) || 1000);
 
@@ -74,7 +75,7 @@ export default function ConnectorCreationPreview({
         if (frameHit && String(frameHit.id) !== String(startId)) {
           targetId = String(frameHit.id);
         } else {
-          const vectorHit = hitTestVector(spatialIndex, pt, boardSize, cScale, hitOrder, rScale);
+          const vectorHit = hitTestVector(spatialIndex, pt, boardSize, cScale, hitOrder, rScale, gpuHit);
           if (vectorHit && String(vectorHit.id) !== String(startId) && vectorHit.item?.kind !== 'connector') {
             targetId = String(vectorHit.id);
           }

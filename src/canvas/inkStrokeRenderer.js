@@ -19,7 +19,7 @@ const MAX_PAN_MARGIN_CSS = 128;
 // key through the snapshot proxy again.
 // Depth layers render alternately, so remember a few recent snapshots per lineage.
 const recentStrokeItems = [];
-function cachedStrokeEntries(items) {
+export function cachedStrokeEntries(items) {
   if (!items || typeof items !== 'object') return [];
   let cached = strokeItemsCache.get(items);
   if (cached) return cached;
@@ -122,6 +122,7 @@ function computeVisualBounds(minX, minY, maxX, maxY, stroke) {
   };
 }
 
+export { quickStrokeWorldBounds as strokeWorldBounds };
 function quickStrokeWorldBounds(stroke, width, height) {
   const key = `${width}:${height}`;
   const cachedPath = stroke.complete !== false ? completedPaths.get(stroke) : null;
@@ -146,7 +147,7 @@ function quickStrokeWorldBounds(stroke, width, height) {
   return bounds;
 }
 
-function buildStrokeGeometry(stroke, width, height, createPath) {
+export function buildStrokeGeometry(stroke, width, height, createPath) {
   const rawPoints = stroke.points;
   const points = [];
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -227,7 +228,9 @@ export function strokeSvgData(stroke, width, height) {
   };
 }
 
-export function drawStroke(context, stroke, width, height) {
+/** `shadowShift` (device px) paints only the shadow: the stroke itself is moved that
+ * far off the surface while its shadow stays in place. */
+export function drawStroke(context, stroke, width, height, shadowShift = 0) {
   if (!stroke?.points?.length) return;
   const { path, bristles, centerX, centerY, dot, rawMinX, rawMinY, rawMaxX, rawMaxY } = strokePath(stroke, width, height);
   context.save();
@@ -237,11 +240,12 @@ export function drawStroke(context, stroke, width, height) {
   const scaledBlur = Math.min(64, shadow.blur * scale);
   const scaledOffX = shadow.x * scale;
   const scaledOffY = shadow.y * scale;
-  const paintShadow = shadow.enabled && shadow.opacity > 0 && (scaledBlur >= 0.75 || Math.hypot(scaledOffX, scaledOffY) >= 0.75);
+  const paintShadow = shadow.enabled && shadow.opacity > 0 && (shadowShift > 0 || scaledBlur >= 0.75 || Math.hypot(scaledOffX, scaledOffY) >= 0.75);
   context.shadowColor = paintShadow ? `rgba(24,34,43,${shadow.opacity})` : 'transparent';
   context.shadowBlur = paintShadow ? scaledBlur : 0;
-  context.shadowOffsetX = paintShadow ? scaledOffX : 0;
+  context.shadowOffsetX = (paintShadow ? scaledOffX : 0) + shadowShift;
   context.shadowOffsetY = paintShadow ? scaledOffY : 0;
+  if (shadowShift) context.setTransform(transform.a, transform.b, transform.c, transform.d, transform.e - shadowShift, transform.f);
   if (stroke.rotation) {
     context.translate(centerX, centerY);
     context.rotate(Number(stroke.rotation) * Math.PI / 180);
@@ -475,7 +479,7 @@ export function createInkStrokeRenderer(host, vectorCanvas, { requestRender = ()
     overviewTimer = setTimeout(() => { overviewTimer = null; if (state && !state.interactive && !overviewFresh(hidden)) paintOverview(entries, hidden); }, OVERVIEW_IDLE_MS);
     overviewTimer?.unref?.();
   }
-  let state, savedPainted = false, livePainted = false, savedBuffer = null, liveDirty = null, liveReleaseTimer = null;
+  let state, savedPainted = false, livePainted = false, savedBuffer = null, liveDirty = null, liveReleaseTimer = null, savedReleaseTimer = null;
   // Dragged strokes are painted once into a bounded overlay and moved by CSS.
   // `settling` keeps them there after release until the moved items arrive.
   let dragPaint = null, settling = null;
@@ -678,11 +682,15 @@ export function createInkStrokeRenderer(host, vectorCanvas, { requestRender = ()
         savedBuffer = null;
         saved.style.display = 'none';
         saved.style.transform = '';
-        releaseBacking(saved);
+        // The GPU takes each finished stroke over within a few frames; keep the surface
+        // between strokes rather than reallocating a viewport-sized canvas every time.
+        if (!state.keepSurface) releaseBacking(saved);
+        else if (!savedReleaseTimer) { savedReleaseTimer = setTimeout(() => { savedReleaseTimer = null; if (!savedPainted) releaseBacking(saved); }, 3000); savedReleaseTimer?.unref?.(); }
         renderDraft(state.draft);
         return dragEntries.length;
       }
 
+      clearTimeout(savedReleaseTimer); savedReleaseTimer = null;
       const ratio = state.pixelRatio || Math.min(window.devicePixelRatio || 1, 2);
       const sameView = Boolean(
         savedBuffer
@@ -849,6 +857,6 @@ export function createInkStrokeRenderer(host, vectorCanvas, { requestRender = ()
       renderDraft(draft);
       return true;
     },
-    destroy() { strokeSpatial = null; flushContext = null; settleJob = null; if (settleCanvas) releaseBacking(settleCanvas); settleCanvas = null; clearTimeout(overviewTimer); releaseBacking(overview); overview.remove(); overviewView = null; clearTimeout(liveReleaseTimer); clearTimeout(settling?.timer); settling = null; hideDrag(); if (gestureScratch) releaseBacking(gestureScratch); gestureScratch = null; releaseBacking(saved); releaseBacking(live); saved.remove(); live.remove(); drag.remove(); state = null; savedBuffer = null; },
+    destroy() { strokeSpatial = null; flushContext = null; settleJob = null; if (settleCanvas) releaseBacking(settleCanvas); settleCanvas = null; clearTimeout(overviewTimer); releaseBacking(overview); overview.remove(); overviewView = null; clearTimeout(liveReleaseTimer); clearTimeout(savedReleaseTimer); clearTimeout(settling?.timer); settling = null; hideDrag(); if (gestureScratch) releaseBacking(gestureScratch); gestureScratch = null; releaseBacking(saved); releaseBacking(live); saved.remove(); live.remove(); drag.remove(); state = null; savedBuffer = null; },
   };
 }

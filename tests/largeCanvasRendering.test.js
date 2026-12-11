@@ -219,3 +219,15 @@ test('connect tool can target a frame border covered by another object',async()=
  assert.equal(hitTestFrameBorder(index,{x:.5,y:.3},world,1)?.id,'frame');
  assert.equal(hitTestFrameBorder(index,{x:.3,y:.3},world,1),null);
 });
+
+test('image objects draw from their preview and mount the original only while selected', async () => {
+  const { needsVectorDom, hitTestVector } = await import('../src/canvas/vectorHitTest.js');
+  const world = { width: 1600, height: 1000 };
+  const image = { kind: 'image', src: '/api/canvases/1/media/a.png', x: .1, y: .1, width: .4, height: .4 };
+  assert.equal(needsVectorDom('img', image, new Set(), null, null, world, 2), false);
+  assert.equal(needsVectorDom('img', image, new Set(['img']), null, null, world, 2), true);
+  assert.equal(needsVectorDom('img', image, new Set(), null, 'img', world, 2), true, 'connecting from an image keeps its DOM handle');
+  const index = { query: () => [{ id: 'img', item: image }], items: { img: image } };
+  assert.ok(hitTestVector(index, { x: .3, y: .3 }, world, 2), 'clicking a rasterized image still hits it');
+  assert.equal(hitTestVector(index, { x: .9, y: .9 }, world, 2), null);
+});

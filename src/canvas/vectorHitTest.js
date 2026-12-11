@@ -7,11 +7,12 @@ import { itemDepth } from './itemDepth.js';
 import { connectorGeometry } from '../components/connectorGeometry.js';
 import { strokeSelectionGeometry } from './strokeSelection.js';
 import { isRasterContent as isRasterText } from './plainTextRaster.js';
-import { isOverviewProxy } from './sceneRepresentation.js';
+import { isOverviewProxy, isRasterImage } from './sceneRepresentation.js';
 
+export { isRasterImage };
 export const isVectorItem = item => !item?.runtimeRole && (['shape', 'stroke', 'connector'].includes(item?.kind) || isRasterText(item));
 export const needsVectorDom = (id, item, selected, editingId, connectionStartId, world = {width:1600,height:1000}, scale = 1, quality = 'high') =>
-  hasRenderedAnimation(item) || (!isVectorItem(item) && !isOverviewProxy(item,world,scale,quality)) || selected.has(String(id)) || editingId === id || connectionStartId === id
+  hasRenderedAnimation(item) || (!isVectorItem(item) && !isRasterImage(item) && !isOverviewProxy(item,world,scale,quality)) || selected.has(String(id)) || editingId === id || connectionStartId === id
   || (item.kind === 'connector' && Boolean(item.label));
 
 function distance(point, a, b) {
@@ -38,13 +39,14 @@ export function hitTestFrameBorder(index, point, world, scale = 1) {
 }
 
 // Query only nearby bounds, then test the actual hit area. Shadows are not clickable.
-export function hitTestVector(index, point, world, scale = 1, order = new Map(), representationScale = scale) {
+export function hitTestVector(index, point, world, scale = 1, order = new Map(), representationScale = scale, gpuObject = () => null) {
   const pad = 10 / Math.max(.01, scale);
   const candidates = index.query({minX:point.x-pad/world.width, minY:point.y-pad/world.height,
     maxX:point.x+pad/world.width, maxY:point.y+pad/world.height});
   const pixel = {x:point.x*world.width, y:point.y*world.height};
   const hits = candidates.filter(({id, item}) => {
-    if (!isVectorItem(item) && !isOverviewProxy(item,world,representationScale)) return false;
+    const drawn = gpuObject(id, item);
+    if (!drawn && !isVectorItem(item) && !isRasterImage(item) && !isOverviewProxy(item,world,representationScale)) return false;
     if (item.kind === 'connector') {
       const geometry = connectorGeometry(item,index.items,world.width,world.height,index);
       return geometry?.points.some((p,i,points) => i && distance(pixel,points[i-1],p) <= pad)
@@ -58,8 +60,14 @@ export function hitTestVector(index, point, world, scale = 1, order = new Map(),
       return geometry.points.some((p,i,points)=>distance(local,i?points[i-1]:p,p)<=Math.max(pad,geometry.hitWidth/2));
     }
     const x=(Number(item.x)||0)*world.width,y=(Number(item.y)||0)*world.height;
-    const w=(Number(item.width)||.14)*world.width,h=isRasterCode(item)?codePreviewHeight(item,world.height):(Number(item.height)||.12)*world.height;
+    const w=drawn?drawn.width:(Number(item.width)||.14)*world.width,h=drawn?drawn.height:isRasterCode(item)?codePreviewHeight(item,world.height):(Number(item.height)||.12)*world.height;
     const local=unrotate(pixel,x+w/2,y+h/2,item.rotation);
+    // Only a frame's border and caption take the pointer; its inside is canvas.
+    if (item.kind === 'frame') {
+      const near=local.x>=x-pad&&local.x<=x+w+pad&&local.y>=y-pad&&local.y<=y+h+pad;
+      const inside=local.x>x+pad&&local.x<x+w-pad&&local.y>y+pad&&local.y<y+h-pad;
+      return near&&!inside;
+    }
     if (item.kind === 'shape' && item.shapeType === 'arrow') {
       const geometry = shapeArrowGeometry(w, h, item.bend, item.startHead, item.endHead, item);
       const relative = { x: local.x - x, y: local.y - y };

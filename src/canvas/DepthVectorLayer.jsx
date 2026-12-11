@@ -18,6 +18,8 @@ import { hasHardwareWebGL } from './gpuCapability.js';
 import { cachedCameraProjection } from './cachedCameraProjection.js';
 import { memo, useLayoutEffect, useRef } from 'react';
 import { createWgpuRenderer, WgpuSceneBatcher } from './wgpu/wgpuEngine.js';
+import { GPU_LOST_EVENT } from './gpuObjects/gpuLostEvent.js';
+import InkMeshScene from './wgpu/InkMeshScene.js';
 import { createInkStrokeRenderer, hasStrokeItems } from './inkStrokeRenderer.js';
 import { CONNECTOR_METRICS_EVENT } from './connectors/objectMetrics.js';
 import { acquireGpuSlot, rasterDescriptor, rasterizeObject, rasterWorldSize, sameRasterInput } from './rasterObjectCache.js';
@@ -30,6 +32,9 @@ import '../components/vector-layer.css';
 const EMPTY_PREVIEWS = [];
 const EMPTY_ITEMS={};
 const GPU_CULL_THRESHOLD = 4096;
+const SNAPSHOT_PIXEL_BUDGET = 48_000_000;
+// Rasters uploaded per displayed frame.
+const MAX_FRAME_RASTER_PIXELS = 1_500_000;
 const CAMERA_RASTER_PIXEL_CAP = 262_144;
 // Matches rasterizeObject's side limit; viewport-clipped rasters may use up to 4M px.
 const MAX_RASTER_SIDE = 4096;
@@ -69,13 +74,25 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
       (source, ids) => {
         for (const id of ids) if (latest.current.items[id]?.__imagePreview === source) readyImageIds.add(id);
         schedule();
-      });
+      },
+      // Room for about ten 1536px previews so re-rasterizing on zoom does not refetch them.
+      { maxPixels: 24_000_000 });
     let previewToken = props.token, previewEpoch = 0, imagePreviews = createImagePreviews();
     const atlas = new RasterTextureAtlas();
     const resources = new SharedRasterCache(resource => {
       if(resource.textureHandle) atlas.release(resource.textureHandle);
       if(resource.raster.canvas)resource.raster.canvas.width=resource.raster.canvas.height=1;
     });
+    const attachTexture = resource => {
+      if(resource.textureHandle)return;
+      resource.textureHandle=atlas.allocate(resource.raster.canvas);
+      // A direct slot keeps its canvas until the worker captures it (then frees it).
+      if(resource.textureHandle.page){
+        if(!resource.textureHandle.direct)resource.raster.canvas.width=resource.raster.canvas.height=1;
+        resource.raster.canvas=null;
+      }
+    };
+    const inkMeshes = new InkMeshScene(resources, attachTexture, () => schedule());
     const stats = element.__agoraRenderStats = { frames: 0, rasterizations: 0, cacheHits: 0, descriptorsUpdated: 0, drawnObjects: 0, texturePages: 0 };
     let stopGpuEvents = () => {};
     let gpuCanvas;
@@ -91,7 +108,7 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
     // (fallback, idle release, a new GPU context) re-rasterizes from the scene.
     const resetRasters = () => {
       for (const record of records.values()) paintIndex.remove(record);
-      records.clear(); resources.destroy(); atlas.destroy(); clippedConnectors.clear();
+      records.clear(); inkMeshes.reset(true); resources.destroy(); atlas.destroy(); clippedConnectors.clear();
       sceneInputs = null; previousPaintKey = ''; bufferCamera = null; gpuSceneDirty = true; paintIndexValid = false; gpuDragIds = null;
     };
     let gpuOnlyRasterSkipped = false;
@@ -109,6 +126,8 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
     const fallBackToCanvas = () => {
       if (disposed || gpuFailed) return;
       gpuFailed = true; gpuSceneDirty = false; preparedSinceGpuSync = 0;
+      // Captured DOM objects have no 2D stand-in: they go back to the DOM.
+      window.dispatchEvent(new Event(GPU_LOST_EVENT));
       if (deferredCandidate) { deferredCandidate.candidate.destroy(); deferredCandidate.candidate.free(); deferredCandidate = null; }
       if (gpuCanvas) gpuCanvas.style.display = 'none';
       stopGpuEvents();
@@ -121,6 +140,26 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
       sceneInputs = null; previousPaintKey = ''; bufferCamera = null;
       ensureWorker(); schedule();
     };
+    // DOM objects drawn by the GPU sit above shapes and ink, as their DOM did.
+    let capturedRecords = [];
+    const unconfirmedSnapshots = new Map(), confirmedSnapshots = new Map();
+    const stackScene = (slots, strokes) => {
+      capturedRecords = [];
+      for (const record of slots) if (record?.item.__snapshot && !record.hidden) capturedRecords.push(record);
+      if (!capturedRecords.length) return strokes.length ? slots.concat(strokes) : slots;
+      capturedRecords.sort((a, b) => a.descriptor.y - b.descriptor.y);
+      return [...slots.filter(record => record && !record.item.__snapshot), ...strokes, ...capturedRecords];
+    };
+    const reportPresented = () => {
+      if (!unconfirmedSnapshots.size) return;
+      const presented = app?.threaded ? app.presentedSceneVersion ?? -1 : Infinity;
+      for (const [id, { key, version }] of unconfirmedSnapshots) {
+        if (version > presented) continue;
+        unconfirmedSnapshots.delete(id); confirmedSnapshots.set(id, key);
+        latest.current.onGpuObjectPresented?.(id, key);
+      }
+    };
+    const hasGpuContent = () => Boolean(preparation?.count || inkMeshes.count);
     const activateCandidate = (candidate, surface) => {
       if (disposed || gpuFailed) { candidate.destroy(); candidate.free(); releaseGpu?.(); releaseGpu = null; return; }
       const adapter = candidate.adapter_name();
@@ -137,7 +176,7 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
       if(candidate.threaded){
         surface.style.display='none';let first=true;
         candidate.onError=error=>{stats.gpuError=error;fallBackToCanvas();};
-        candidate.onFrame=()=>{stats.gpuWorkerFrames=(stats.gpuWorkerFrames||0)+1;if(first){first=false;element.dataset.renderer=candidate.backend_kind();surface.style.display=preparation?.count?'':'none';compositor?.destroy();compositor=null;canvas.style.display='none';buffer.style.display='none';releaseCanvasSurfaces();schedule();}else if(gpuSceneDirty)schedule();};
+        candidate.onFrame=()=>{stats.gpuWorkerFrames=(stats.gpuWorkerFrames||0)+1;reportPresented();if(first){first=false;element.dataset.renderer=candidate.backend_kind();surface.style.display=hasGpuContent()?'':'none';compositor?.destroy();compositor=null;canvas.style.display='none';buffer.style.display='none';releaseCanvasSurfaces();schedule();}else if(inkMeshes.awaiting){cancelScheduledRender();render();}else if(gpuSceneDirty)schedule();};
       }else{canvas.style.display = 'none'; buffer.style.display = 'none'; releaseCanvasSurfaces();}
       element.dataset.renderer = candidate.backend_kind();
       if (atlasHoldsOnlyGpuPixels()) resetRasters(); else atlas.resetGpuState();
@@ -151,7 +190,7 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
     let gpuReleaseTimer=null;
     const releaseIdleGpu=()=>{
       gpuReleaseTimer=null;
-      if(disposed||!app||records.size||pendingApp)return;
+      if(disposed||!app||records.size||inkMeshes.strokes||pendingApp)return;
       stopGpuEvents();stopGpuEvents=()=>{};
       app.onFrame=null;app.onError=null;app.destroy();app.free?.();
       gpuCanvas?.remove();gpuCanvas=null;app=null;delete element.__agoraGpuRenderer;
@@ -167,7 +206,7 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         activateCandidate(pending.candidate, pending.surface);
         return;
       }
-      if (app || pendingApp || deferredCandidate || gpuFailed || disposed || !records.size || cameraActive) return;
+      if (app || pendingApp || deferredCandidate || gpuFailed || disposed || (!records.size && !inkMeshes.strokes) || cameraActive) return;
       if(!navigator.gpu && !hasHardwareWebGL()){gpuFailed=true;element.dataset.renderer='canvas2d';ensureWorker();return;}
       releaseGpu = acquireGpuSlot();
       if (!releaseGpu){ensureWorker();return;}
@@ -188,7 +227,7 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
     const render = () => {
       frame = null;
       if (disposed) return;
-      const { items, referenceItems, worldSize: world, camera, routingRevision = 0, previewStrokes = EMPTY_PREVIEWS, inkItems = EMPTY_ITEMS } = latest.current;
+      const { items, referenceItems, worldSize: world, camera, routingRevision = 0, previewStrokes = EMPTY_PREVIEWS, inkItems: sceneInk = EMPTY_ITEMS } = latest.current;
       if (previewToken !== latest.current.token) {
         // Authenticated images belong to the current account/capability scope.
         imagePreviews.destroy(); imagePreviews = createImagePreviews();
@@ -246,7 +285,7 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
       };
       const presentGpu = (hasPendingGpuSync = false) => {
         if (!app.threaded || app.hasFrame) {
-          const display=preparation?.count?'':'none';
+          const display=hasGpuContent()?'':'none';
           if(gpuCanvas.style.display!==display)gpuCanvas.style.display=display;
         }
         if (canReuseWorkerFrame(hasPendingGpuSync) || (app.threaded && app.hasFrame && gpuSceneDirty && (app.inFlight || app.preparing))) {
@@ -258,7 +297,18 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         if (app.threaded) app.interactive = cameraActive;
         if (!app.render_frame(camera.x,camera.y,camera.scale,width,height)) throw new Error("GPU surface unavailable");
         stats.presentedCamera={x:camera.x,y:camera.y,scale:camera.scale};
+        if (!app.threaded) reportPresented();
       };
+      // Saved ink is tessellated and drawn by the GPU. `inkItems` is what the 2D ink
+      // renderer still owns: live, selected and dragged strokes, strokes whose mesh
+      // is not on screen yet, or everything while no GPU renderer is available.
+      const routedInk = (draft?.id || previewStrokes.length || dragPreview?.ids?.size)
+        ? new Set([...previewStrokes.map(stroke => String(stroke.id)), ...(draft?.id ? [String(draft.id)] : []), ...(dragPreview?.ids || [])].map(String)) : undefined;
+      if (inkMeshes.update({ app: app && !gpuFailed ? app : null, items: sceneInk, world, routed: routedInk, budgetMs: cameraActive ? 1 : 3 })) gpuSceneDirty = true;
+      const inkItems = inkMeshes.items2d;
+      stats.inkMeshes = inkMeshes.count;
+      if (inkMeshes.building) schedule();
+      if (!app && inkMeshes.strokes) ensureGpu();
       const rawDesiredRatio = graphicsRasterRatio('high', camera.scale, window.devicePixelRatio);
       const quantizedDesiredRatio = Math.min(profile.maxRasterRatio, Math.max(ratio, Math.ceil(rawDesiredRatio * 2) / 2));
       if (!cameraActive || settledDesiredRatio === null) {
@@ -337,12 +387,12 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         const nextInkKey=`${quality}:${ratio}:${width}:${height}:${world.width}:${world.height}:${camera.x}:${camera.y}:${camera.scale}:${cameraActive?1:0}`;
         if(inkRerender || nextInkKey!==inkKey || previousPreviews!==previewStrokes || previousDraft!==draft || previousInkItems!==inkItems || dragInkChanged){
           inkRerender=false;
-          inkVisibleCount = ink.render({items:inkItems,previews:previewStrokes,draft,dragPreview:activeDrag,width:world.width,height:world.height,viewportWidth:width,viewportHeight:height,camera,pixelRatio:ratio,interactive:cameraActive}) || 0;
+          inkVisibleCount = ink.render({items:inkItems,previews:previewStrokes,draft,dragPreview:activeDrag,width:world.width,height:world.height,viewportWidth:width,viewportHeight:height,camera,pixelRatio:ratio,interactive:cameraActive,keepSurface:inkMeshes.mode==='gpu'}) || 0;
           inkKey=nextInkKey;previousPreviews=previewStrokes;previousDraft=draft;previousInkItems=inkItems;
           inkHasContent=hasAnyInk;
           stats.inkFrames=(stats.inkFrames||0)+1;
           stats.inkObjects=inkVisibleCount;
-          stats.visibleObjects=(preparation?.count||0)+inkVisibleCount;
+          stats.visibleObjects=(preparation?.count||0)+inkVisibleCount+inkMeshes.gpuOnly;
           if(!(preparation?.count>0))stats.presentedCamera={x:camera.x,y:camera.y,scale:camera.scale};
         }
       }else if(previousPreviews!==previewStrokes || previousDraft!==draft || previousInkItems!==inkItems){
@@ -374,12 +424,18 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
       const zoomRatio=bufferCamera && camera.scale>0 && bufferCamera.scale>0 ? camera.scale/bufferCamera.scale : 0;
       const keepZoomedBuffer=false;
       const scaleSettling=!gpu && Boolean(bufferCamera && (zoomRatio<0.96 || zoomRatio>1.04));
-      const cullChanged = Boolean(gpu && (preparation?.count || 0) > GPU_CULL_THRESHOLD && gpuCullKey !== lastGpuCullKey);
+      const cullChanged = Boolean(gpu && (preparation?.count || 0) + inkMeshes.count > GPU_CULL_THRESHOLD && gpuCullKey !== lastGpuCullKey);
       if (cullChanged) gpuSceneDirty = true;
       const syncGpuBatch = (slots) => {
         const useGpuDrag = Boolean(app?.set_drag_offset);
         const batchDrag = dragPx ? (useGpuDrag ? { ids: dragPx.ids, dx: 0, dy: 0, gpuOffset: true } : dragPx) : null;
-        const count = gpuBatcher.sync(app, slots, batchDrag, preparation.count > GPU_CULL_THRESHOLD ? gpuCullBounds : null);
+        const drawables = stackScene(slots, inkMeshes.drawables());
+        const count = gpuBatcher.sync(app, drawables, batchDrag, preparation.count + inkMeshes.count > GPU_CULL_THRESHOLD ? gpuCullBounds : null);
+        inkMeshes.synced(app.version ?? 0);
+        for (const id of confirmedSnapshots.keys()) if (records.get(id)?.item.__snapshot !== confirmedSnapshots.get(id)) confirmedSnapshots.delete(id);
+        for (const record of capturedRecords) {
+          if (confirmedSnapshots.get(record.id) !== record.item.__snapshot && !unconfirmedSnapshots.has(record.id)) unconfirmedSnapshots.set(record.id, { key: record.item.__snapshot, version: app.version ?? 0 });
+        }
         gpuDragIds = useGpuDrag ? (dragPx?.ids || null) : null;
         app.set_drag_offset?.(dragPx ? dragPx.dx : 0, dragPx ? dragPx.dy : 0);
         lastGpuCullKey = gpuCullKey;
@@ -522,20 +578,29 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
       readyImageIds.clear();
       const { slots:ordered, hidden, targetRatio, pixelBudget } = preparation;
       const worldKey = `${world.width}:${world.height}`;
+      const snapshotBudget = 2 ** Math.floor(Math.log2(Math.min(4_000_000, SNAPSHOT_PIXEL_BUDGET / Math.max(1, capturedRecords.length))));
       const hadUrgentBeforeRun = preparationQueue.urgent.size > 0;
-      let frameRasterizations = 0;
+      let frameRasterizations = 0, frameRasterPixels = 0;
       const incrementalFrame = records.size > 0;
-      const frameBudgetMs = cameraActive ? 1.5 : 2.5;
-      const maxFrameRasters = cameraActive ? 4 : incrementalFrame ? 8 : 32;
+      // A new slide or a jump across the canvas has objects with nothing on screen yet:
+      // draw those straight away. Sharpening what is already visible can be spread out.
+      const lacksRecord = entry => Boolean(entry && !records.has(entry[0]) && !hidden.has(entry[0]));
+      const missing = !cameraActive && (preparationQueue.entries.length <= 64 ? preparationQueue.entries.some(lacksRecord)
+        : [...preparationQueue.urgent].some(index => lacksRecord(preparationQueue.entries[index])));
+      const frameBudgetMs = cameraActive ? 1.5 : missing ? 8 : 2.5;
+      const maxFrameRasters = cameraActive ? 4 : incrementalFrame && !missing ? 8 : 32;
       const qualityRatioThreshold = 1.25;
       const prepStart = performance.now();
-      const prepClock = () => (frameRasterizations >= maxFrameRasters ? prepStart + frameBudgetMs + 1 : performance.now());
+      const prepClock = () => (frameRasterizations >= maxFrameRasters || (!missing && frameRasterPixels >= MAX_FRAME_RASTER_PIXELS) ? prepStart + frameBudgetMs + 1 : performance.now());
       const runPrep = unchanged && dragVectorChanged && !pending && !imagesChanged && !qualityRefresh ? 0 : preparationQueue.run((id,item,index)=>{
         if ((!['shape','connector','stroke'].includes(item?.kind) && !isRasterText(item)) || hidden.has(id)) return;
+        // Captured objects hold text that the DOM always showed sharply: they get their
+        // own share of texture memory instead of thinning out with the shape count.
+        const itemBudget = item.__snapshot ? Math.max(pixelBudget, snapshotBudget) : pixelBudget;
         let record=records.get(id);
         const sameImage = record?.item.__imagePreview === item.__imagePreview;
         let preview = item.__imagePreview ? imagePreviews.peek(item.__imagePreview) : null;
-        if (item.__imagePreview && (!sameImage || !record?.previewVersion || !sameRasterInput(record.item, item) || record.worldKey !== worldKey || (!cameraActive && !cameraZooming && targetRatio > record.quality * qualityRatioThreshold) || record.pixelBudget > pixelBudget * 1.1)) {
+        if (item.__imagePreview && (!sameImage || !record?.previewVersion || !sameRasterInput(record.item, item) || record.worldKey !== worldKey || (!cameraActive && !cameraZooming && targetRatio > record.quality * qualityRatioThreshold) || record.pixelBudget > itemBudget * 1.1)) {
           const left=Number(item.x)*world.width*camera.scale+camera.x,top=Number(item.y)*world.height*camera.scale+camera.y;
           const visible=left<=width+64&&top<=height+64&&left+Number(item.width)*world.width*camera.scale>=-64&&top+Number(item.height)*world.height*camera.scale>=-64;
           preview = imagePreviews.request(item.__imagePreview, id,visible);
@@ -555,22 +620,22 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         const qualityNeeded=!cameraActive && record && targetRatio>record.quality*qualityRatioThreshold;
         const deferPreview = item.__imagePreview && preview?.state !== 'ready' && sameImage && record?.previewVersion;
         const rebuild = !deferPreview && (!record || record.key !== key || qualityNeeded || record.clipStale || (!cameraActive && provisionalIds.has(id))
-          || (record.pixelBudget > pixelBudget*1.1 && record.raster.pixelWidth*record.raster.pixelHeight > pixelBudget*1.1));
+          || (record.pixelBudget > itemBudget*1.1 && record.raster.pixelWidth*record.raster.pixelHeight > itemBudget*1.1));
         if (rebuild) {
           if (record) {paintIndex.remove(record);damage.push(record.paintedBounds);destroyRecord(record);}
-          let clip=null,objectBudget=pixelBudget;
+          let clip=null,objectBudget=itemBudget;
           // Clip any object the shared budget (or the 4096px side limit) would sample
           // below 60% of the target to the viewport. Without this, a 240px text at
           // 1600% zoom was rasterized at ~11x and stretched 16x, so glyphs and strokes
           // blurred at max zoom. The clipped raster is budgeted by its visible area.
           const size=rasterWorldSize(descriptor,referenceItems,world),area=size.width*size.height;
           const vw=width/safeScale,vh=height/safeScale,mx=vw*.15,my=vh*.15;
-          const undersampled=area*targetRatio*targetRatio*.36>pixelBudget || Math.max(size.width,size.height)*targetRatio*.6>MAX_RASTER_SIDE;
+          const undersampled=area*targetRatio*targetRatio*.36>itemBudget || Math.max(size.width,size.height)*targetRatio*.6>MAX_RASTER_SIDE;
           // Non-connectors clip only when the viewport covers well under half of them;
           // otherwise a pan would re-raster them for little sharpness gain.
           if (area && undersampled && (item.kind==='connector' || (vw+2*mx)*(vh+2*my)<area*.5)) {
             clip={minX:Math.floor(-camera.x/safeScale-mx),minY:Math.floor(-camera.y/safeScale-my),maxX:Math.ceil((width-camera.x)/safeScale+mx),maxY:Math.ceil((height-camera.y)/safeScale+my)};
-            objectBudget=Math.max(pixelBudget,Math.min(CLIPPED_RASTER_PIXEL_CAP,Math.min(area,(vw+2*mx)*(vh+2*my))*targetRatio*targetRatio));
+            objectBudget=Math.max(itemBudget,Math.min(CLIPPED_RASTER_PIXEL_CAP,Math.min(area,(vw+2*mx)*(vh+2*my))*targetRatio*targetRatio));
           }
           if (cameraActive && objectBudget > CAMERA_RASTER_PIXEL_CAP) { objectBudget = CAMERA_RASTER_PIXEL_CAP; provisionalIds.add(id); }
           else provisionalIds.delete(id);
@@ -580,17 +645,11 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
             frameRasterizations++;
             const raster=rasterizeObject(id,descriptor,world,referenceItems,targetRatio,objectBudget,{...textAppearance,smoothingQuality:'high',imagePreview:preview?.canvas,clip});
             raster.pixelWidth=raster.canvas.width;raster.pixelHeight=raster.canvas.height;
+            frameRasterPixels+=raster.pixelWidth*raster.pixelHeight;
             return raster;
           });
-          if(!resource.textureHandle){
-            resource.textureHandle=atlas.allocate(resource.raster.canvas);
-            // A direct slot keeps its canvas until the worker captures it (then frees it).
-            if(resource.textureHandle.page){
-              if(!resource.textureHandle.direct)resource.raster.canvas.width=resource.raster.canvas.height=1;
-              resource.raster.canvas=null;
-            }
-          }
-          record = { id, slotIndex: index, key, quality:targetRatio, pixelBudget, raster:resource.raster, resource, clip };
+          attachTexture(resource);
+          record = { id, slotIndex: index, key, quality:targetRatio, pixelBudget:itemBudget, raster:resource.raster, resource, clip };
           if (clip) clippedConnectors.add(id); else clippedConnectors.delete(id);
           records.set(id,record);
           structuralGpuChange = true;
@@ -624,6 +683,7 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
       const urgentJustFinished = hadUrgentBeforeRun && preparationQueue.urgent.size === 0;
       const workerBusy = Boolean(app?.threaded && (app.inFlight || app.preparing));
       const syncAllowed = gpuSceneDirty && (
+        (inkMeshes.awaiting && !workerBusy) ||
         !app?.threaded
         || (!workerBusy && (
           !deferredQuality
@@ -812,16 +872,16 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         try{atlas.flush(app);syncGpuBatch(ordered);gpuSceneDirty=false;preparedSinceGpuSync=0;presentGpu();}catch(error){stats.gpuError=String(error);fallBackToCanvas();}
       }
       previousDragPreview = dragPreview;
-      stats.drawnObjects += drawn; stats.lastDrawnObjects = drawn; stats.visibleObjects = preparation.count + inkVisibleCount;
+      stats.drawnObjects += drawn; stats.lastDrawnObjects = drawn; stats.visibleObjects = preparation.count + inkVisibleCount + inkMeshes.gpuOnly;
       stats.imagePreviews={scope:previewEpoch,active:imagePreviews.active,queued:imagePreviews.queued,entries:imagePreviews.entries.size,pixels:imagePreviews.pixels};
       stats.sharedRasters=resources.live.size;stats.retainedRasters=resources.idle.size;
       stats.texturePages=atlas.pages.length;
       stats.frames++;
       stats.preparing=deferredQuality;stats.deferredFrames=(stats.deferredFrames||0)+Number(deferredQuality);
-      if(app&&!records.size){if(!gpuReleaseTimer)gpuReleaseTimer=setTimeout(releaseIdleGpu,5000);}
+      if(app&&!records.size&&!inkMeshes.strokes){if(!gpuReleaseTimer)gpuReleaseTimer=setTimeout(releaseIdleGpu,5000);}
       else if(gpuReleaseTimer){clearTimeout(gpuReleaseTimer);gpuReleaseTimer=null;}
       ensureGpu();
-      if (deferredQuality) schedule();
+      if (deferredQuality) { if (frameRasterizations && incrementalFrame && !missing) scheduleNextFrame(); else schedule(); }
     };
     const scheduleChannel = typeof MessageChannel === 'function' ? new MessageChannel() : null;
     if (scheduleChannel) scheduleChannel.port1.onmessage = () => {
@@ -840,6 +900,14 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
       } else {
         frame = setTimeout(render, 0);
       }
+    };
+    // Rasterizing is cheap to call but each raster still has to be drawn and uploaded
+    // by the GPU process. Continuing at once would queue a whole scene's worth of
+    // that work inside one displayed frame, so it continues in the next one.
+    const scheduleNextFrame = () => {
+      if (disposed || frame !== null) return;
+      if (document.hidden) { schedule(); return; }
+      requestAnimationFrame(schedule);
     };
     const metricsChanged=()=>{if(!types.connectors)return;metricsRevision++;schedule();};
     const appearanceChanged=()=>{fontRevision++;metricsRevision++;textAppearanceCache=null;schedule();};

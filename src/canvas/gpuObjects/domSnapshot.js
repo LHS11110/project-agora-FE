@@ -1,0 +1,258 @@
+import { embeddedFonts } from './fontEmbed.js';
+
+// Turns a rendered canvas object into a self-contained SVG image. The GPU layer
+// rasterizes that image at whatever resolution the zoom needs, so text and lines
+// stay as sharp as the DOM they were captured from.
+
+const XHTML = 'http://www.w3.org/1999/xhtml';
+const SVG = 'http://www.w3.org/2000/svg';
+const MAX_ELEMENTS = 1500;
+const MAX_SOURCE = 3_000_000;
+
+// Content that plays, runs or accepts input on its own cannot be a still image.
+const LIVE_CONTENT = 'video,audio,iframe,object,embed,.xterm,.monaco-editor,[contenteditable="true"],:focus';
+
+const INHERITED = ['color', 'font-family', 'font-size', 'font-style', 'font-weight', 'font-stretch', 'font-variant-numeric', 'font-variant-caps', 'font-feature-settings', 'font-kerning', 'letter-spacing', 'line-height', 'text-align', 'text-indent', 'text-transform', 'text-shadow', 'text-rendering', 'white-space', 'word-break', 'overflow-wrap', 'word-spacing', 'tab-size', 'visibility', 'list-style-type', 'list-style-position', 'border-collapse', 'border-spacing', 'caption-side', 'direction', 'writing-mode', 'quotes', 'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'text-anchor', 'dominant-baseline', 'color-scheme', '-webkit-text-stroke-width', '-webkit-text-stroke-color', '-webkit-text-fill-color', '-webkit-font-smoothing', 'marker-start', 'marker-end', 'accent-color'];
+// Values every element starts with; only differences are written out.
+const INITIAL = {
+  display: 'inline', position: 'static', float: 'none', clear: 'none', 'z-index': 'auto', top: 'auto', right: 'auto', bottom: 'auto', left: 'auto',
+  'margin-top': '0px', 'margin-right': '0px', 'margin-bottom': '0px', 'margin-left': '0px',
+  'padding-top': '0px', 'padding-right': '0px', 'padding-bottom': '0px', 'padding-left': '0px',
+  'min-width': 'auto', 'min-height': 'auto', 'max-width': 'none', 'max-height': 'none', width: 'auto', height: 'auto',
+  'border-top-left-radius': '0px', 'border-top-right-radius': '0px', 'border-bottom-left-radius': '0px', 'border-bottom-right-radius': '0px',
+  'background-color': 'rgba(0, 0, 0, 0)', 'background-image': 'none', 'background-size': 'auto', 'background-position': '0% 0%', 'background-repeat': 'repeat', 'background-clip': 'border-box', 'background-origin': 'padding-box',
+  'box-shadow': 'none', filter: 'none', opacity: '1', transform: 'none', rotate: 'none', scale: 'none', translate: 'none', 'mix-blend-mode': 'normal', 'clip-path': 'none',
+  'mask-image': 'none', 'overflow-x': 'visible', 'overflow-y': 'visible', 'text-overflow': 'clip', 'vertical-align': 'baseline', 'text-decoration-line': 'none',
+  'flex-direction': 'row', 'flex-wrap': 'nowrap', 'flex-grow': '0', 'flex-shrink': '1', 'flex-basis': 'auto', 'justify-content': 'normal', 'align-items': 'normal', 'align-content': 'normal', 'align-self': 'auto', 'justify-self': 'auto', 'justify-items': 'normal', order: '0', 'row-gap': 'normal', 'column-gap': 'normal',
+  'grid-template-columns': 'none', 'grid-template-rows': 'none', 'grid-template-areas': 'none', 'grid-auto-flow': 'row', 'grid-auto-rows': 'auto', 'grid-auto-columns': 'auto', 'grid-column-start': 'auto', 'grid-column-end': 'auto', 'grid-row-start': 'auto', 'grid-row-end': 'auto',
+  'table-layout': 'auto', 'object-fit': 'fill', 'object-position': '50% 50%', appearance: 'none', 'box-sizing': 'content-box', 'aspect-ratio': 'auto', 'column-count': 'auto', content: 'normal',
+  '-webkit-line-clamp': 'none', '-webkit-box-orient': 'horizontal', 'stop-color': 'rgb(0, 0, 0)', 'stop-opacity': '1', 'vector-effect': 'none', 'paint-order': 'normal',
+};
+const INITIAL_ENTRIES = Object.entries(INITIAL);
+const SIDES = ['top', 'right', 'bottom', 'left'];
+// Elements whose user-agent style differs from the initial value need it stated.
+const ALWAYS = ['display', 'box-sizing', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'background-color', 'appearance', 'text-decoration-line'];
+const UA_STYLED = new Set(['p', 'ul', 'ol', 'li', 'dl', 'dd', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'pre', 'blockquote', 'figure', 'hr', 'button', 'input', 'select', 'textarea', 'fieldset', 'legend', 'table', 'th', 'td', 'a', 'mark', 'details', 'summary', 'progress', 'meter', 'img', 'svg', 'u', 's', 'del', 'ins']);
+const FORM = new Set(['button', 'input', 'select', 'textarea', 'progress', 'meter']);
+
+function declarations(computed, parent, tag, isRoot) {
+  const out = [];
+  const uaStyled = UA_STYLED.has(tag);
+  for (const name of INHERITED) {
+    const value = computed.getPropertyValue(name);
+    if (value && (isRoot || uaStyled || value !== parent?.getPropertyValue(name))) out.push(`${name}:${value}`);
+  }
+  for (const [name, initial] of INITIAL_ENTRIES) {
+    const value = computed.getPropertyValue(name);
+    // An image cannot scroll: show the visible part without scrollbars.
+    if ((name === 'overflow-x' || name === 'overflow-y') && /auto|scroll/.test(value)) { out.push(`${name}:hidden`); continue; }
+    if (value && (value !== initial || (uaStyled && ALWAYS.includes(name)))) out.push(`${name}:${value}`);
+  }
+  if (computed.textDecorationLine !== 'none') out.push(`text-decoration-style:${computed.textDecorationStyle};text-decoration-color:${computed.textDecorationColor};text-underline-offset:${computed.textUnderlineOffset};text-decoration-thickness:${computed.textDecorationThickness}`);
+  for (const side of SIDES) {
+    const style = computed.getPropertyValue(`border-${side}-style`);
+    if (style !== 'none') out.push(`border-${side}:${computed.getPropertyValue(`border-${side}-width`)} ${style} ${computed.getPropertyValue(`border-${side}-color`)}`);
+    else if (FORM.has(tag)) out.push(`border-${side}:none`);
+  }
+  if (computed.outlineStyle !== 'none') out.push(`outline:${computed.outlineWidth} ${computed.outlineStyle} ${computed.outlineColor};outline-offset:${computed.outlineOffset}`);
+  if (computed.transform !== 'none' || computed.rotate !== 'none' || computed.scale !== 'none') out.push(`transform-origin:${computed.transformOrigin}`);
+  return out;
+}
+
+const resources = new Map();
+/** Data URL of an image resource, or null if it may not be read. */
+function dataUrl(url) {
+  if (/^data:/i.test(url)) return Promise.resolve(url);
+  let pending = resources.get(url);
+  if (!pending) {
+    pending = fetch(url).then(response => (response.ok ? response.blob() : Promise.reject(new Error('unavailable')))).then(blob => new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result); reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    })).catch(() => null);
+    resources.set(url, pending);
+    if (resources.size > 64) resources.delete(resources.keys().next().value);
+  }
+  return pending;
+}
+async function inlineUrls(css) {
+  const urls = [...new Set([...css.matchAll(/url\("([^"]+)"\)/g)].map(match => match[1]).filter(url => !url.startsWith('#') && !url.startsWith('data:')))];
+  for (const url of urls) {
+    if (url.startsWith(location.href.split('#')[0] + '#')) { css = css.split(`url("${url}")`).join(`url("${url.slice(url.indexOf('#'))}")`); continue; }
+    const inlined = await dataUrl(url);
+    if (!inlined) return null;
+    css = css.split(`url("${url}")`).join(`url("${inlined}")`);
+  }
+  return css;
+}
+
+const SETTLE_STEP_MS = 90, SETTLE_LIMIT_MS = 2000;
+let probe = null;
+function fingerprint(image) {
+  if (!probe) { const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128; probe = canvas.getContext('2d', { willReadFrequently: true }); }
+  probe.clearRect(0, 0, 128, 128);
+  probe.drawImage(image, 0, 0, 128, 128);
+  const pixels = new Uint32Array(probe.getImageData(0, 0, 128, 128).data.buffer);
+  let hash = 2166136261;
+  for (let i = 0; i < pixels.length; i++) hash = Math.imul(hash ^ pixels[i], 16777619);
+  return hash;
+}
+/** Fonts inside an SVG image load after the image itself, with no event to wait for:
+ * text is absent until then. Ready once three samples in a row draw the same. */
+async function settled(image) {
+  const start = performance.now();
+  let last = fingerprint(image), same = 0;
+  while (performance.now() - start < SETTLE_LIMIT_MS) {
+    await new Promise(resolve => setTimeout(resolve, SETTLE_STEP_MS));
+    const next = fingerprint(image);
+    same = next === last ? same + 1 : 0;
+    last = next;
+    if (same >= 3) return true;
+  }
+  return false;
+}
+
+/** Why an element cannot be captured now, or null. */
+export function snapshotObstacle(element) {
+  if (!element?.isConnected || !(element.offsetWidth > 0 && element.offsetHeight > 0)) return 'unmeasured';
+  if (element.matches(LIVE_CONTENT) || element.querySelector(LIVE_CONTENT)) return 'live';
+  if (element.getElementsByTagName('*').length > MAX_ELEMENTS) return 'large';
+  for (const image of element.querySelectorAll('img')) if (!image.complete) return 'loading';
+  for (const animation of element.getAnimations?.({ subtree: true }) || []) if (animation.playState === 'running') return 'animated';
+  return null;
+}
+
+/**
+ * Capture `element` (a canvas object inside the unscaled world layer).
+ * Resolves to null when its content may not be copied. The result's `image` holds
+ * the box plus `pad` world pixels on every side, without the object's rotation.
+ * `pause` is awaited between the expensive steps.
+ */
+export async function snapshotElement(element, { pad = 24, pause = async () => {} } = {}) {
+  if (snapshotObstacle(element)) return null;
+  const width = element.offsetWidth, height = element.offsetHeight;
+  const rootStyle = getComputedStyle(element);
+  const matrix = rootStyle.transform === 'none' ? null : new DOMMatrixReadOnly(rootStyle.transform);
+  const rotation = (matrix ? Math.atan2(matrix.b, matrix.a) * 180 / Math.PI : 0) + (parseFloat(rootStyle.rotate) || 0);
+  const pseudoRules = [], pending = [], fonts = new Map();
+  const useFont = (style, text) => {
+    if (!text) return;
+    const key = `${style.fontFamily}|${style.fontWeight}|${style.fontStyle.startsWith('oblique') ? 'italic' : style.fontStyle}`;
+    let points = fonts.get(key);
+    if (!points) fonts.set(key, points = new Set());
+    for (const character of text) points.add(character.codePointAt(0));
+  };
+  let blurred = false, count = 0;
+
+  const clone = (node, parentStyle, isRoot) => {
+    if (node.nodeType === Node.TEXT_NODE) { if (parentStyle) useFont(parentStyle, node.nodeValue); return document.createTextNode(node.nodeValue); }
+    if (node.nodeType !== Node.ELEMENT_NODE) return null;
+    const computed = getComputedStyle(node);
+    if (!isRoot && computed.display === 'none' && node.namespaceURI !== SVG) return null;
+    if (computed.backdropFilter && computed.backdropFilter !== 'none') blurred = true;
+    const isSvg = node.namespaceURI === SVG, tag = node.localName;
+    const swatch = tag === 'input' && node.type === 'color';
+    let copy;
+    if (swatch) copy = document.createElementNS(XHTML, 'span');
+    else if (tag === 'canvas') {
+      copy = document.createElementNS(XHTML, 'img');
+      copy.setAttribute('src', node.toDataURL());
+    } else {
+      copy = document.createElementNS(isSvg ? SVG : XHTML, tag);
+      for (const { name, value } of node.attributes) {
+        // Styles are stated explicitly; handlers and identity mean nothing in an image.
+        if (/^(class|style|src|srcset|on.*|data-.*|aria-.*|tabindex|contenteditable|autofocus|loading|href)$/i.test(name) && !(isSvg && /href$/.test(name))) continue;
+        try { copy.setAttribute(name, value); } catch { /* invalid XML name */ }
+      }
+      if (tag === 'img' && (node.currentSrc || node.src)) pending.push(dataUrl(node.currentSrc || node.src).then(url => { if (!url) return false; copy.setAttribute('src', url); return true; }));
+      if (tag === 'input') { copy.setAttribute('value', node.value); if (node.checked) copy.setAttribute('checked', ''); else copy.removeAttribute('checked'); }
+      if (tag === 'option') { if (node.selected) copy.setAttribute('selected', ''); else copy.removeAttribute('selected'); }
+      if (tag === 'progress') copy.setAttribute('value', String(node.value));
+    }
+    const css = declarations(computed, parentStyle, tag, isRoot);
+    if (tag === 'input' || tag === 'textarea') useFont(computed, node.value || node.placeholder);
+    // Fractional widths round differently inside an image: text on one line stays there.
+    if (!isSvg && node.childElementCount === 0 && node.firstChild && /^(normal|pre-wrap|break-spaces)$/.test(computed.whiteSpace)) {
+      const line = parseFloat(computed.lineHeight) || parseFloat(computed.fontSize) * 1.3;
+      const inner = node.offsetHeight - parseFloat(computed.paddingTop) - parseFloat(computed.paddingBottom) - parseFloat(computed.borderTopWidth) - parseFloat(computed.borderBottomWidth);
+      if (inner > 0 && inner < line * 1.5) css.push(`white-space:${computed.whiteSpace === 'normal' ? 'nowrap' : 'pre'}`);
+    }
+    if (swatch) {
+      // Themed color wells show their value; the native widget ignores that inside an image.
+      const well = getComputedStyle(node, '::-webkit-color-swatch');
+      css.push(`background-color:${node.value}`, 'background-clip:content-box', `border-radius:${well.borderRadius !== '0px' ? well.borderRadius : computed.borderRadius}`);
+    }
+    if (tag === 'canvas') css.push(`width:${computed.width}`, `height:${computed.height}`);
+    if (isRoot) css.push(`position:absolute`, `left:${pad}px`, `top:${pad}px`, 'right:auto', 'bottom:auto', `width:${computed.width}`, `height:${computed.height}`, 'margin:0', 'transform:none', 'rotate:none', 'transition:none');
+    const text = css.join(';');
+    if (/url\("/.test(text)) pending.push(inlineUrls(text).then(value => { if (value === null) return false; copy.setAttribute('style', value); return true; }));
+    else copy.setAttribute('style', text);
+    if (!isSvg) {
+      for (const pseudo of ['::before', '::after', '::marker']) {
+        const style = getComputedStyle(node, pseudo);
+        if (pseudo === '::marker' ? tag !== 'li' : (style.content === 'none' || style.content === 'normal')) continue;
+        useFont(style, style.content);
+        const name = `p${count}`;
+        const rule = pseudo === '::marker' ? `color:${style.color};font-size:${style.fontSize};font-weight:${style.fontWeight}` : declarations(style, computed, 'span', true).join(';');
+        copy.classList.add(name);
+        pseudoRules.push(`.${name}${pseudo}{${rule}}`);
+      }
+    }
+    count++;
+    if (tag === 'textarea') copy.textContent = node.value;
+    else if (tag !== 'canvas') {
+      for (const child of node.childNodes) { const next = clone(child, computed, false); if (next) copy.appendChild(next); }
+      // A scrolled area shows its current position.
+      if (!isSvg && (node.scrollTop || node.scrollLeft) && copy.firstElementChild) {
+        const shift = document.createElementNS(XHTML, 'div');
+        shift.setAttribute('style', `transform:translate(${-node.scrollLeft}px,${-node.scrollTop}px)`);
+        shift.append(...copy.childNodes); copy.appendChild(shift);
+      }
+    }
+    return copy;
+  };
+
+  const body = clone(element, null, true);
+  // A backdrop blur samples whatever lies underneath, which an image cannot hold.
+  if (blurred) return null;
+  if (!(await Promise.all(pending)).every(Boolean)) return null;
+  const fullWidth = width + pad * 2, fullHeight = height + pad * 2;
+  const pseudo = pseudoRules.length ? await inlineUrls(pseudoRules.join('')) : '';
+  const faces = await embeddedFonts(fonts);
+  if (pseudo === null || faces === null) return null;
+  const rules = faces + pseudo;
+  await pause();
+  const wrapper = document.createElementNS(XHTML, 'div');
+  wrapper.setAttribute('style', `position:relative;width:${fullWidth}px;height:${fullHeight}px;margin:0;overflow:hidden`);
+  if (rules) { const style = document.createElementNS(XHTML, 'style'); style.textContent = rules; wrapper.appendChild(style); }
+  wrapper.appendChild(body);
+  // Control characters are legal in the DOM but not in XML.
+  // eslint-disable-next-line no-control-regex
+  const markup = new XMLSerializer().serializeToString(wrapper).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/g, '');
+  if (markup.length > MAX_SOURCE) return null;
+  const source = `<svg xmlns="${SVG}" width="${fullWidth}" height="${fullHeight}" viewBox="0 0 ${fullWidth} ${fullHeight}"><foreignObject x="0" y="0" width="${fullWidth}" height="${fullHeight}">${markup}</foreignObject></svg>`;
+  const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
+  // Loading the image parses its markup and fonts on this thread.
+  await pause();
+  const image = new Image(fullWidth, fullHeight);
+  image.src = url;
+  try { await image.decode(); } catch { return null; }
+  if (faces && !(await settled(image))) return null;
+  return { image, width, height, pad, rotation, bytes: source.length };
+}
+
+let readable;
+/** Whether this browser lets a canvas holding an SVG of HTML be read back. Without
+ * that the pixels cannot reach the GPU and objects stay in the DOM. */
+export function canSnapshot() {
+  return readable ||= (async () => {
+    try {
+      const image = new Image(4, 4);
+      image.src = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="${SVG}" width="4" height="4"><foreignObject width="4" height="4"><div xmlns="${XHTML}" style="width:4px;height:4px;background:rgb(255,0,0)"></div></foreignObject></svg>`)}`;
+      await image.decode();
+      const canvas = document.createElement('canvas'); canvas.width = canvas.height = 4;
+      const context = canvas.getContext('2d'); context.drawImage(image, 0, 0);
+      return context.getImageData(1, 1, 1, 1).data[0] > 200;
+    } catch { return false; }
+  })();
+}

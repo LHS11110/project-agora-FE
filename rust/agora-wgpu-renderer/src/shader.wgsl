@@ -104,3 +104,28 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let tex = textureSample(sprite_texture, sprite_sampler, in.uv);
     return vec4<f32>(tex.rgb * in.tint.rgb, tex.a * in.tint.a);
 }
+
+struct MeshOutput {
+    @builtin(position) clip_position: vec4<f32>,
+    @location(0) color: vec4<f32>,
+};
+
+// Ink strokes: world-space triangles with a premultiplied vertex color.
+@vertex
+fn vs_mesh(@location(0) position: vec2<f32>, @location(1) color: vec4<f32>) -> MeshOutput {
+    let screen = position * camera.camera_scale + vec2<f32>(camera.camera_x, camera.camera_y);
+    var out: MeshOutput;
+    out.clip_position = vec4<f32>(
+        screen.x * 2.0 / max(1.0, camera.viewport_width) - 1.0,
+        1.0 - screen.y * 2.0 / max(1.0, camera.viewport_height),
+        0.0,
+        1.0,
+    );
+    out.color = color;
+    return out;
+}
+
+@fragment
+fn fs_mesh(in: MeshOutput) -> @location(0) vec4<f32> {
+    return in.color;
+}
