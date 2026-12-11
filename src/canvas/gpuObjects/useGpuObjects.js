@@ -4,11 +4,11 @@ import { objectShadow } from '../objectShadow.js';
 import { hasHardwareWebGPU } from '../wgpu/webgpuSupport.js';
 import { hasHardwareWebGL } from '../gpuCapability.js';
 import { hitTestVector } from '../vectorHitTest.js';
-import { canSnapshot, snapshotElement, snapshotObstacle } from './domSnapshot.js';
+import { canSnapshot, snapshotElements, snapshotObstacle } from './domSnapshot.js';
 import { GPU_LOST_EVENT } from './gpuLostEvent.js';
 import { canUseGpuObject, hasOutsideContent, isPressable } from './gpuObjectStore.js';
 
-const STABLE_MS = 700, REMOTE_STABLE_MS = 4000, TICK_MS = 250, MAX_CAPTURES = 4, QUIET_MS = 1200, RETRY_MS = 15_000, HOVER_MS = 60;
+const STABLE_MS = 700, REMOTE_STABLE_MS = 4000, TICK_MS = 250, MAX_CAPTURES = 2, BATCH_OBJECTS = 32, BATCH_ELEMENTS = 400, QUIET_MS = 1200, RETRY_MS = 15_000, HOVER_MS = 60;
 // These load previews or pages after mounting; give them time to finish.
 const LOADS_LATER = new Set(['pdf', 'link', 'user-group']);
 const BUSY = '[aria-busy="true"],[role="progressbar"],.mathjax-output:empty';
@@ -57,8 +57,9 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
 
   useEffect(() => {
     let disposed = false, timer = null, observer = null;
-    // Most of a capture is waiting for its image to decode, so a few overlap.
+    // Most of a capture is waiting for its image to settle, so two overlap.
     const capturing = new Set();
+    let running = 0;
     const touched = new WeakMap(), retryAt = new WeakMap();
     const schedule = (delay = TICK_MS) => { if (!disposed && timer === null) timer = setTimeout(tick, delay); };
     const blocked = (id, element) => {
@@ -76,19 +77,19 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
       do await new Promise(resolve => (typeof requestIdleCallback === 'function' ? requestIdleCallback(resolve, { timeout: 1000 }) : setTimeout(resolve, 50)));
       while (!disposed && gesturing() && await new Promise(resolve => setTimeout(resolve, 200, true)));
     };
-    const capture = async (id, element, item, startedAt) => {
-      const html = visibleHtml(element);
-      let snapshot = null;
-      try { snapshot = await snapshotElement(element, { pad: paddingFor(item), pause: idle }); } catch { /* stays DOM */ }
+    const capture = async (batch, startedAt) => {
+      for (const target of batch) target.html = visibleHtml(target.element);
+      let snapshots = [];
+      try { snapshots = await snapshotElements(batch.map(({ element, item }) => ({ element, pad: paddingFor(item) })), idle); } catch { /* stay DOM */ }
       // Swapping the DOM for a picture re-renders the scene: not in mid-gesture.
       while (!disposed && gesturing()) await new Promise(resolve => setTimeout(resolve, 300));
       if (disposed) return;
-      const still = latest.current.active && latest.current.items[id] === item && element.isConnected && touched.get(element) <= startedAt && visibleHtml(element) === html && !blocked(id, element);
-      if (!snapshot) retryAt.set(element, performance.now() + RETRY_MS);
-      else if (still) {
-        const changed = () => store.invalidate(id);
-        store.set(id, { item, snapshot, html, unsubscribe: latest.current.runtimeStore?.subscribe?.(id, changed) });
-      }
+      batch.forEach(({ id, element, item, html }, index) => {
+        const snapshot = snapshots[index];
+        if (!snapshot) { retryAt.set(element, performance.now() + RETRY_MS); return; }
+        const still = latest.current.active && latest.current.items[id] === item && element.isConnected && touched.get(element) <= startedAt && visibleHtml(element) === html && !blocked(id, element);
+        if (still) store.set(id, { item, snapshot, html, unsubscribe: latest.current.runtimeStore?.subscribe?.(id, () => store.invalidate(id)) });
+      });
     };
     const tick = () => {
       timer = null;
@@ -98,7 +99,8 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
       // Never compete with a gesture.
       if (document.hidden || gesturing() || document.fonts?.status === 'loading') { schedule(600); return; }
       const now = performance.now();
-      let pending = false;
+      let pending = false, elements = 0;
+      const batch = [];
       for (const element of scene.querySelectorAll('.canvas-object[data-item-id]')) {
         const id = element.dataset.itemId, item = current[id];
         if (!canUseGpuObject(item) || store.refused.get(id) === item || capturing.has(id) || blocked(id, element)) continue;
@@ -110,10 +112,15 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
         const wait = LOADS_LATER.has(item.kind) ? REMOTE_STABLE_MS : STABLE_MS;
         if (now - touched.get(element) < wait || now < (retryAt.get(element) || 0)) continue;
         if (element.querySelector(BUSY) || snapshotObstacle(element)) { retryAt.set(element, now + 2000); continue; }
-        if (capturing.size >= MAX_CAPTURES) return;
-        capturing.add(id);
-        capture(id, element, item, now).finally(() => { capturing.delete(id); schedule(60); });
-        // One start per turn keeps the main thread responsive.
+        const size = element.getElementsByTagName('*').length + 1;
+        if (batch.length && elements + size > BATCH_ELEMENTS) break;
+        batch.push({ id, element, item }); elements += size;
+        if (batch.length >= BATCH_OBJECTS) break;
+      }
+      if (batch.length && running < MAX_CAPTURES) {
+        running++;
+        for (const { id } of batch) capturing.add(id);
+        capture(batch, now).finally(() => { running--; for (const { id } of batch) capturing.delete(id); schedule(60); });
         schedule(60);
         return;
       }

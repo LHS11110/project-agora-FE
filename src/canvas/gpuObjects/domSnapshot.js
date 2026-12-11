@@ -7,7 +7,7 @@ import { embeddedFonts } from './fontEmbed.js';
 const XHTML = 'http://www.w3.org/1999/xhtml';
 const SVG = 'http://www.w3.org/2000/svg';
 const MAX_ELEMENTS = 1500;
-const MAX_SOURCE = 3_000_000;
+const MAX_SOURCE = 6_000_000;
 
 // Content that plays, runs or accepts input on its own cannot be a still image.
 const LIVE_CONTENT = 'video,audio,iframe,object,embed,.xterm,.monaco-editor,[contenteditable="true"],:focus';
@@ -89,10 +89,10 @@ async function inlineUrls(css) {
 const SETTLE_STEP_MS = 90, SETTLE_LIMIT_MS = 2000;
 let probe = null;
 function fingerprint(image) {
-  if (!probe) { const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128; probe = canvas.getContext('2d', { willReadFrequently: true }); }
-  probe.clearRect(0, 0, 128, 128);
-  probe.drawImage(image, 0, 0, 128, 128);
-  const pixels = new Uint32Array(probe.getImageData(0, 0, 128, 128).data.buffer);
+  if (!probe) { const canvas = document.createElement('canvas'); canvas.width = canvas.height = 256; probe = canvas.getContext('2d', { willReadFrequently: true }); }
+  probe.clearRect(0, 0, 256, 256);
+  probe.drawImage(image, 0, 0, 256, 256);
+  const pixels = new Uint32Array(probe.getImageData(0, 0, 256, 256).data.buffer);
   let hash = 2166136261;
   for (let i = 0; i < pixels.length; i++) hash = Math.imul(hash ^ pixels[i], 16777619);
   return hash;
@@ -122,19 +122,15 @@ export function snapshotObstacle(element) {
   return null;
 }
 
-/**
- * Capture `element` (a canvas object inside the unscaled world layer).
- * Resolves to null when its content may not be copied. The result's `image` holds
- * the box plus `pad` world pixels on every side, without the object's rotation.
- * `pause` is awaited between the expensive steps.
- */
-export async function snapshotElement(element, { pad = 24, pause = async () => {} } = {}) {
+/** A detached copy of `element` with its styles, images and text spelled out, or null
+ * when its content may not be copied. Adds the text it draws to `fonts`. */
+async function copyElement(element, pad, fonts, prefix) {
   if (snapshotObstacle(element)) return null;
   const width = element.offsetWidth, height = element.offsetHeight;
   const rootStyle = getComputedStyle(element);
   const matrix = rootStyle.transform === 'none' ? null : new DOMMatrixReadOnly(rootStyle.transform);
   const rotation = (matrix ? Math.atan2(matrix.b, matrix.a) * 180 / Math.PI : 0) + (parseFloat(rootStyle.rotate) || 0);
-  const pseudoRules = [], pending = [], fonts = new Map();
+  const pseudoRules = [], pending = [];
   const useFont = (style, text) => {
     if (!text) return;
     const key = `${style.fontFamily}|${style.fontWeight}|${style.fontStyle.startsWith('oblique') ? 'italic' : style.fontStyle}`;
@@ -192,7 +188,7 @@ export async function snapshotElement(element, { pad = 24, pause = async () => {
         const style = getComputedStyle(node, pseudo);
         if (pseudo === '::marker' ? tag !== 'li' : (style.content === 'none' || style.content === 'normal')) continue;
         useFont(style, style.content);
-        const name = `p${count}`;
+        const name = `${prefix}p${count}`;
         const rule = pseudo === '::marker' ? `color:${style.color};font-size:${style.fontSize};font-weight:${style.fontWeight}` : declarations(style, computed, 'span', true).join(';');
         copy.classList.add(name);
         pseudoRules.push(`.${name}${pseudo}{${rule}}`);
@@ -216,29 +212,57 @@ export async function snapshotElement(element, { pad = 24, pause = async () => {
   // A backdrop blur samples whatever lies underneath, which an image cannot hold.
   if (blurred) return null;
   if (!(await Promise.all(pending)).every(Boolean)) return null;
-  const fullWidth = width + pad * 2, fullHeight = height + pad * 2;
-  const pseudo = pseudoRules.length ? await inlineUrls(pseudoRules.join('')) : '';
+  const rules = pseudoRules.length ? await inlineUrls(pseudoRules.join('')) : '';
+  if (rules === null) return null;
+  return { element, body, rules, width, height, pad, rotation };
+}
+
+/**
+ * Capture canvas objects (inside the unscaled world layer) into one picture, so
+ * that they share its fonts and its loading cost.
+ *
+ * Resolves to one entry per target, null where it could not be captured. Each
+ * holds the shared `image`, the `top` of its own area in it, and its box
+ * `width`/`height` surrounded by `pad` world pixels, without its rotation.
+ * `pause` is awaited between the expensive steps.
+ */
+export async function snapshotElements(targets, pause = async () => {}) {
+  const fonts = new Map(), copies = [];
+  for (const [index, { element, pad }] of targets.entries()) {
+    copies.push(await copyElement(element, pad, fonts, `o${index}`).catch(() => null));
+    await pause();
+  }
   const faces = await embeddedFonts(fonts);
-  if (pseudo === null || faces === null) return null;
-  const rules = faces + pseudo;
-  await pause();
+  const results = targets.map(() => null), used = copies.filter(Boolean);
+  if (faces === null || !used.length) return results;
+  let top = 0, width = 0;
   const wrapper = document.createElementNS(XHTML, 'div');
-  wrapper.setAttribute('style', `position:relative;width:${fullWidth}px;height:${fullHeight}px;margin:0;overflow:hidden`);
+  const rules = faces + used.map(copy => copy.rules).join('');
   if (rules) { const style = document.createElementNS(XHTML, 'style'); style.textContent = rules; wrapper.appendChild(style); }
-  wrapper.appendChild(body);
+  for (const copy of used) {
+    const area = document.createElementNS(XHTML, 'div');
+    copy.top = top;
+    area.setAttribute('style', `position:absolute;left:0;top:${top}px;width:${copy.width + copy.pad * 2}px;height:${copy.height + copy.pad * 2}px;overflow:hidden`);
+    area.appendChild(copy.body); wrapper.appendChild(area);
+    // Multiples of 8 stay whole pixels at every raster scale (snapshotSheet.js).
+    top += Math.ceil((copy.height + copy.pad * 2) / 8) * 8; width = Math.max(width, copy.width + copy.pad * 2);
+  }
+  wrapper.setAttribute('style', `position:relative;width:${width}px;height:${top}px;margin:0;overflow:hidden`);
   // Control characters are legal in the DOM but not in XML.
   // eslint-disable-next-line no-control-regex
-  const markup = new XMLSerializer().serializeToString(wrapper).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/g, '');
-  if (markup.length > MAX_SOURCE) return null;
-  const source = `<svg xmlns="${SVG}" width="${fullWidth}" height="${fullHeight}" viewBox="0 0 ${fullWidth} ${fullHeight}"><foreignObject x="0" y="0" width="${fullWidth}" height="${fullHeight}">${markup}</foreignObject></svg>`;
+  const markup = new XMLSerializer().serializeToString(wrapper).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '');
+  if (markup.length > MAX_SOURCE) return results;
+  const source = `<svg xmlns="${SVG}" width="${width}" height="${top}" viewBox="0 0 ${width} ${top}"><foreignObject x="0" y="0" width="${width}" height="${top}">${markup}</foreignObject></svg>`;
   const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
   // Loading the image parses its markup and fonts on this thread.
   await pause();
-  const image = new Image(fullWidth, fullHeight);
+  const image = new Image(width, top);
   image.src = url;
-  try { await image.decode(); } catch { return null; }
-  if (faces && !(await settled(image))) return null;
-  return { image, width, height, pad, rotation, bytes: source.length };
+  try { await image.decode(); } catch { return results; }
+  if (faces && !(await settled(image))) return results;
+  const bytes = Math.ceil(source.length / used.length);
+  copies.forEach((copy, index) => { if (copy) results[index] = { image, top: copy.top, width: copy.width, height: copy.height, pad: copy.pad, rotation: copy.rotation, bytes }; });
+  return results;
 }
 
 let readable;

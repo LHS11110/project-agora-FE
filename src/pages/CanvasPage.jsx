@@ -49,6 +49,8 @@ import { supportsAnyCorners, supportsObjectCorners, validObjectCornerStyle } fro
 import { validShapeAppearance } from '../canvas/shapeAppearance.js';
 import { isVolumeShape } from '../canvas/volumeGeometry.js';
 import { numericObjectPatch } from '../canvas/objectNumericGeometry.js';
+import { canRasterStyle } from '../canvas/styling/styledShapeRaster.js';
+import { styleImagesVersion, subscribeStyleImages } from '../canvas/styling/styleImages.js';
 import { createGpuObjectStore } from '../canvas/gpuObjects/gpuObjectStore.js';
 import { useGpuObjects } from '../canvas/gpuObjects/useGpuObjects.js';
 import SceneViewModel from '../canvas/SceneViewModel.js';
@@ -1572,10 +1574,11 @@ function CanvasWorkspace() {
   // Objects whose DOM has been captured are drawn by the GPU until they are used.
   const gpuStore = useMemo(() => createGpuObjectStore(), []);
   const gpuObjects = useSyncExternalStore(gpuStore.subscribe, gpuStore.getSnapshot, gpuStore.getSnapshot);
+  const styleImagesReady = useSyncExternalStore(subscribeStyleImages, styleImagesVersion, styleImagesVersion);
   const styledDomIds = useMemo(() => {
     const candidates = [];
     for (const [id, item] of styledCandidates) {
-      if (!item || item.kind === 'stroke' || !hasAdvancedStyle(item)) continue;
+      if (!item || item.kind === 'stroke' || !hasAdvancedStyle(item) || canRasterStyle(item)) continue;
       if (!portfolioViewing && !selectedObjectIdSet.has(String(id)) && ['both', 'gpu'].includes(gpuStore.get(id, item)?.phase)) continue;
       candidates.push(String(id));
     }
@@ -1587,7 +1590,7 @@ function CanvasWorkspace() {
       ids.add(candidates[i]);
     }
     return ids;
-  }, [styledCandidates, gpuObjects, portfolioViewing, selectedObjectIdSet]);
+  }, [styledCandidates, gpuObjects, portfolioViewing, selectedObjectIdSet, styleImagesReady]);
   const visibilityDomIds = useMemo(() => {
     let ids = null;
     for (const [id, item] of hiddenCandidates) {
@@ -1635,7 +1638,7 @@ function CanvasWorkspace() {
   const renderGroupCacheRef = useRef(null); if (!renderGroupCacheRef.current) renderGroupCacheRef.current = new Map();
   const renderGroups = useMemo(() => {
     const persistent = new Set([...liveContentIds, ...styledDomIds, ...visibilityDomIds, ...(pendingEntrance || [])].map(String));
-    return buildDepthRenderGroups(depthLayers, (id, item) => persistent.has(id) || needsVectorDom(id, item, EMPTY_ID_SET, null, null, boardSize, representationScale, 'high'), renderGroupCacheRef.current);
+    return buildDepthRenderGroups(depthLayers, (id, item) => item.kind !== 'frame' && (persistent.has(id) || needsVectorDom(id, item, EMPTY_ID_SET, null, null, boardSize, representationScale, 'high')), renderGroupCacheRef.current);
   }, [depthLayers, liveContentIds, styledDomIds, visibilityDomIds, pendingEntrance, boardSize, representationScale]);
   const blurBudgetRef = useRef(null);
   const blurBudgetIds = useMemo(() => {
@@ -2790,7 +2793,7 @@ function CanvasWorkspace() {
               <div className="coordinate-plane" style={coordinatePlaneStyle} aria-hidden="true">{(showXAxis || showYAxis) && <CanvasAxisTicks boardRef={boardRef} camera={camera} showXAxis={showXAxis} showYAxis={showYAxis} isLabelCovered={isAxisLabelCovered} />}{showXAxis && <span className="coordinate-x" />}{showYAxis && <span className="coordinate-y" />}{(showXAxis || showYAxis) && <i className="coordinate-origin">0</i>}</div>
               <BlurBudgetContext.Provider value={blurBudgetIds}><div className="canvas-scene" ref={sceneRef} style={sceneStyle}>
                 {renderGroups.map((layer, index) => <div className="canvas-depth-layer" key={layer.key} data-depth={layer.depths.at(-1)} style={{ position: 'absolute', inset: 0, zIndex: index + 1, pointerEvents: 'none' }}>
-                  <Suspense fallback={null}><VectorLayer token={token} style={vectorLayerStyle} worldSize={boardSize} items={layer.vectors} referenceItems={items} routingRevision={spatialIndex.stats.boundsCalculated} inkItems={layer.inkItems} previewStrokes={layer.hasDepthZero ? remoteDrawingStrokes : undefined} camera={camera} onReady={layer.hasDepthZero ? uiActions.onVectorDraftReady : undefined} onDragReady={getVectorDragCallback(layer.key)} onGpuObjectPresented={gpuStore.confirm} /></Suspense>
+                  {(index === 0 || layer.vectorCount > 0) && <Suspense fallback={null}><VectorLayer token={token} style={vectorLayerStyle} worldSize={boardSize} items={layer.vectors} referenceItems={items} routingRevision={spatialIndex.stats.boundsCalculated} inkItems={layer.inkItems} previewStrokes={layer.hasDepthZero ? remoteDrawingStrokes : undefined} camera={camera} onReady={layer.hasDepthZero ? uiActions.onVectorDraftReady : undefined} onDragReady={getVectorDragCallback(layer.key)} onGpuObjectPresented={gpuStore.confirm} /></Suspense>}
                   <div className="canvas-world-layer" style={worldLayerStyle}><PresentationContext.Provider value={portfolioViewing}><VisibilityContext.Provider value={visibilityContextValue}><Suspense fallback={null}><CanvasLayerObjects pendingEntrance={pendingEntrance} objects={layer.domObjects} allItems={items} domSelection={domSelection} editingId={editingId} connectionStartId={connectionStartId} world={boardSize} scale={representationScale} token={token} runtimeStore={runtimeStore} selected={selectedObjectIdSet} singleSelection={hasSingleSelection} activeTool={activeTool} dirtyItems={dirtyItems} editorsByItem={editorsByItem} actions={objectActions} access={capabilities} canWriteItem={uiActions.canWriteItem} canExecuteItem={canExecuteItem} /></Suspense></VisibilityContext.Provider></PresentationContext.Provider></div>
                 </div>)}
                 <div className="canvas-world-layer" style={worldLayerOverlayStyle}>

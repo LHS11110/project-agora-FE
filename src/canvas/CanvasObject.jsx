@@ -1,5 +1,6 @@
 import Timer from './CanvasTimer.jsx';
-import {hasAnimation} from './portfolio/portfolioModel.js';
+import { canRasterStyle } from './styling/styledShapeRaster.js';
+import {hasAnimation,hasRenderedAnimation} from './portfolio/portfolioModel.js';
 import {useObjectAnimation} from './portfolio/animationStore.js';
 import AnimatedVector from './portfolio/AnimatedVector.jsx';
 import UploadedMedia from './media/UploadedMedia.jsx';
@@ -337,13 +338,15 @@ function CanvasObjectView({ presentationHidden=false, mediaWritable, readOnly=fa
   if (item.kind === 'question') return withResizeHandles(<div className={`${classes} canvas-question-object`} style={style} {...handlers}><QuestionCard id={id} item={item} readOnly={readOnly||item.locked||activeTool!=='select'} onChange={onQuestionChange} /></div>);
   if (item.kind === 'chart') return withResizeHandles(<div key={id} className={`${classes} canvas-chart-object`} style={style} data-item-id={id} {...handlers}><ChartView item={item} /></div>);
   if (item.kind === 'shape') {
+    // Its vector paints it; here it only takes the pointer and shows handles.
+    const drawnByGpu = advancedStyled && !presentation && !presentationHidden && !showHiddenPreview && !reveal.hiddenFlag && !hasRenderedAnimation(item) && canRasterStyle(item);
     const arrowGeometry = item.shapeType === 'arrow' ? shapeArrowGeometry(width * viewSize.width, height * viewSize.height, item.bend, item.startHead, item.endHead, item) : null;
     const bendHandle = arrowGeometry && selected && !item.locked && !readOnly && allowSingleSelectionControls && movable && !editing
       ? arrowGeometry.controlHandles.map((point, index) => <button key={index} type="button" className="shape-arrow-bend-handle" style={{ left: `${point.x / arrowGeometry.width * 100}%`, top: `${point.y / arrowGeometry.height * 100}%` }} title={ui("드래그해 곡선 조절")} aria-label={ui("화살표 곡선 조절점 {v0}", {
   v0: index + 1
 })} onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); onArrowBendStart(event, id, item, index); }} />)
       : null;
-    return withResizeHandles(<div key={id} className={`${classes} shape-object shape-vector-hit${advancedStyled ? ' canvas-object-vector-dom' : ''} shape-${item.shapeType || 'rectangle'}`} style={style} {...handlers}>{advancedStyled && <AdvancedShapeSurface id={id} item={item} widthPx={width * viewSize.width} heightPx={height * viewSize.height} />}{(!advancedStyled && (hasAnimation(item) || showHiddenPreview))&&<AnimatedVector id={id} item={item} world={viewSize} origin={{x:(Number(item.x)||0)*viewSize.width,y:(Number(item.y)||0)*viewSize.height}}/>}{bendHandle}</div>);
+    return withResizeHandles(<div key={id} className={`${classes} shape-object shape-vector-hit${advancedStyled ? ' canvas-object-vector-dom' : ''} shape-${item.shapeType || 'rectangle'}`} style={style} {...handlers}>{advancedStyled && !drawnByGpu && <AdvancedShapeSurface id={id} item={item} widthPx={width * viewSize.width} heightPx={height * viewSize.height} />}{(!advancedStyled && (hasAnimation(item) || showHiddenPreview))&&<AnimatedVector id={id} item={item} world={viewSize} origin={{x:(Number(item.x)||0)*viewSize.width,y:(Number(item.y)||0)*viewSize.height}}/>}{bendHandle}</div>);
   }
   return null;
 }

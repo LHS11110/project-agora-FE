@@ -1,5 +1,6 @@
 import {needsFreshWorkerFrame} from './wgpu/workerFramePolicy.js';
 import CameraIdleTask from './CameraIdleTask.js';
+import { rasterPixelLimit } from './rasterBudget.js';
 import RasterPaintIndex from './RasterPaintIndex.js';
 import {isRasterCode} from './codePreviewMetrics.js';
 import { ui } from '../i18n/locale.js';
@@ -18,6 +19,8 @@ import { hasHardwareWebGL } from './gpuCapability.js';
 import { cachedCameraProjection } from './cachedCameraProjection.js';
 import { memo, useLayoutEffect, useRef } from 'react';
 import { createWgpuRenderer, WgpuSceneBatcher } from './wgpu/wgpuEngine.js';
+import { styleRasterKey } from './styling/styledShapeRaster.js';
+import { subscribeStyleImages } from './styling/styleImages.js';
 import { GPU_LOST_EVENT } from './gpuObjects/gpuLostEvent.js';
 import InkMeshScene from './wgpu/InkMeshScene.js';
 import { createInkStrokeRenderer, hasStrokeItems } from './inkStrokeRenderer.js';
@@ -32,7 +35,6 @@ import '../components/vector-layer.css';
 const EMPTY_PREVIEWS = [];
 const EMPTY_ITEMS={};
 const GPU_CULL_THRESHOLD = 4096;
-const SNAPSHOT_PIXEL_BUDGET = 48_000_000;
 // Rasters uploaded per displayed frame.
 const MAX_FRAME_RASTER_PIXELS = 1_500_000;
 const CAMERA_RASTER_PIXEL_CAP = 262_144;
@@ -50,7 +52,7 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
     canvas.style.display='none';
     const viewportContext=canvas.getContext('2d',{alpha:true,desynchronized:true});
     const buffer=document.createElement('canvas'),bufferContext=buffer.getContext('2d',{alpha:true,desynchronized:true});
-    let scrollBuffer = null, scrollBufferContext = null;
+    let scrollBuffer = null, scrollBufferContext = null, scenePixelLimit = null;
     const margin=128;
     buffer.className='vector-composite-surface';element.insertBefore(buffer,canvas);
     let compositor=null,bufferVersion=0,surfaceChanged=false,worldPaintBounds=null,bufferCamera=null,previousPaintCamera=null,previousPaintRatio=0,sceneInputs=null,lastCamera=null,cameraIdleTimer=null,budgetIdleTimer=null,refreshCamera=false,cameraActive=false,cameraIdlePending=false,viewportMetrics=null,textAppearanceCache=null,inkHasContent=false,inkVisibleCount=0,settledDesiredRatio=null,dragPreview=null,previousDragPreview=null,gpuDragIds=null,lastGpuCullKey='';
@@ -140,15 +142,13 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
       sceneInputs = null; previousPaintKey = ''; bufferCamera = null;
       ensureWorker(); schedule();
     };
-    // DOM objects drawn by the GPU sit above shapes and ink, as their DOM did.
+    // Records come in paint order (depthRenderGroups.js); a group's ink follows them.
     let capturedRecords = [];
     const unconfirmedSnapshots = new Map(), confirmedSnapshots = new Map();
     const stackScene = (slots, strokes) => {
       capturedRecords = [];
       for (const record of slots) if (record?.item.__snapshot && !record.hidden) capturedRecords.push(record);
-      if (!capturedRecords.length) return strokes.length ? slots.concat(strokes) : slots;
-      capturedRecords.sort((a, b) => a.descriptor.y - b.descriptor.y);
-      return [...slots.filter(record => record && !record.item.__snapshot), ...strokes, ...capturedRecords];
+      return strokes.length ? slots.concat(strokes) : slots;
     };
     const reportPresented = () => {
       if (!unconfirmedSnapshots.size) return;
@@ -419,6 +419,19 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         if (stale.length) preparationQueue.invalidate(stale);
       }
       if (!cameraActive && provisionalIds.size) preparationQueue.invalidate([...provisionalIds]);
+      // Objects well outside the view keep their current sharpness: a zoom would
+      // otherwise redraw the whole scene. They catch up when the camera rests near them.
+      const nearView = item => {
+        const x = Number(item?.x) * world.width, y = Number(item?.y) * world.height, w = Number(item?.width) * world.width, h = Number(item?.height) * world.height;
+        if (!(w > 0 && h > 0)) return true;
+        const px = width / safeScale * .5, py = height / safeScale * .5;
+        return x + w >= -camera.x / safeScale - px && x <= (width - camera.x) / safeScale + px && y + h >= -camera.y / safeScale - py && y <= (height - camera.y) / safeScale + py;
+      };
+      if (settling) {
+        const blurry = [];
+        for (const [id, record] of records) if (desiredRatio > record.quality * 1.25 && nearView(record.item)) blurry.push(id);
+        if (blurry.length) preparationQueue.invalidate(blurry);
+      }
       const pending = preparationQueue.pending;
       const imagesChanged = readyImageIds.size > 0;
       const zoomRatio=bufferCamera && camera.scale>0 && bufferCamera.scale>0 ? camera.scale/bufferCamera.scale : 0;
@@ -516,10 +529,13 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
       };
       let partial=false;
       let structuralGpuChange = false;
+      // Zoomed in past the display's own resolution, large objects are clipped to the
+      // viewport, so only that base resolution has to fit in the budget.
       const computeScenePixelBudget = () => {
-        const effectiveCount = Math.max(1, preparationQueue.entries.length, Math.min(4096, records.size + resources.idle.size));
-        const raw = Math.min(2_000_000, profile.scenePixelBudget / effectiveCount);
-        return 2 ** Math.floor(Math.log2(Math.max(64, raw)));
+        if (scenePixelLimit?.count !== preparationQueue.entries.length || scenePixelLimit.ratio !== ratio) {
+          scenePixelLimit = { count: preparationQueue.entries.length, ratio, pixels: rasterPixelLimit(preparationQueue.entries, world, ratio, profile.scenePixelBudget) };
+        }
+        return scenePixelLimit.pixels;
       };
       if (!unchanged || qualityRefresh || imagesChanged) {
         const compatible=sceneInputs && !qualityRefresh && inputs.every((value,i)=>i===0 || value===sceneInputs[i]);
@@ -578,7 +594,6 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
       readyImageIds.clear();
       const { slots:ordered, hidden, targetRatio, pixelBudget } = preparation;
       const worldKey = `${world.width}:${world.height}`;
-      const snapshotBudget = 2 ** Math.floor(Math.log2(Math.min(4_000_000, SNAPSHOT_PIXEL_BUDGET / Math.max(1, capturedRecords.length))));
       const hadUrgentBeforeRun = preparationQueue.urgent.size > 0;
       let frameRasterizations = 0, frameRasterPixels = 0;
       const incrementalFrame = records.size > 0;
@@ -594,9 +609,7 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
       const prepClock = () => (frameRasterizations >= maxFrameRasters || (!missing && frameRasterPixels >= MAX_FRAME_RASTER_PIXELS) ? prepStart + frameBudgetMs + 1 : performance.now());
       const runPrep = unchanged && dragVectorChanged && !pending && !imagesChanged && !qualityRefresh ? 0 : preparationQueue.run((id,item,index)=>{
         if ((!['shape','connector','stroke'].includes(item?.kind) && !isRasterText(item)) || hidden.has(id)) return;
-        // Captured objects hold text that the DOM always showed sharply: they get their
-        // own share of texture memory instead of thinning out with the shape count.
-        const itemBudget = item.__snapshot ? Math.max(pixelBudget, snapshotBudget) : pixelBudget;
+        const itemBudget = pixelBudget;
         let record=records.get(id);
         const sameImage = record?.item.__imagePreview === item.__imagePreview;
         let preview = item.__imagePreview ? imagePreviews.peek(item.__imagePreview) : null;
@@ -607,7 +620,7 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         }
         const previewVersion = preview?.version || (sameImage ? record?.previewVersion : 0) || 0;
         const routeVersion = item.__imagePreview ? `image:${previewEpoch}:${previewVersion}` : item.kind === 'connector'  ? `${routingRevision}:${metricsRevision}`
-          : isRasterCode(item)?`${textAppearance.codeFont}:${fontRevision}`:item.kind==='text' ? `${textAppearance.font}:${textAppearance.color}:${fontRevision}` : '';
+          : isRasterCode(item)?`${textAppearance.codeFont}:${fontRevision}`:item.kind==='text' ? `${textAppearance.font}:${textAppearance.color}:${fontRevision}` : item.kind==='shape' ? styleRasterKey(item) : '';
         const changed = !record || !sameRasterInput(record.item,item) || record.worldKey !== worldKey || record.routeVersion !== routeVersion;
         const tint = changed ? flatRectangleTint(item) : record.tint;
         const descriptor = changed ? rasterDescriptor(id, item, world, referenceItems, routeVersion, { tint }) : record.descriptor;
@@ -617,7 +630,8 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         const paintChanged = !record || (changed && (record.key!==key || record.tint!==tint || record.descriptor.x!==descriptor.x || record.descriptor.y!==descriptor.y || record.descriptor.rotation!==descriptor.rotation || record.descriptor.centerX!==descriptor.centerX || record.descriptor.centerY!==descriptor.centerY));
         // Sharper re-rasters wait for a still camera: their texture uploads would compete
         // with the zoom frames they are meant to improve.
-        const qualityNeeded=!cameraActive && record && targetRatio>record.quality*qualityRatioThreshold;
+        const sharpen=nearView(item);
+        const qualityNeeded=!cameraActive && record && sharpen && targetRatio>record.quality*qualityRatioThreshold;
         const deferPreview = item.__imagePreview && preview?.state !== 'ready' && sameImage && record?.previewVersion;
         const rebuild = !deferPreview && (!record || record.key !== key || qualityNeeded || record.clipStale || (!cameraActive && provisionalIds.has(id))
           || (record.pixelBudget > itemBudget*1.1 && record.raster.pixelWidth*record.raster.pixelHeight > itemBudget*1.1));
@@ -629,7 +643,10 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
           // 1600% zoom was rasterized at ~11x and stretched 16x, so glyphs and strokes
           // blurred at max zoom. The clipped raster is budgeted by its visible area.
           const size=rasterWorldSize(descriptor,referenceItems,world),area=size.width*size.height;
-          const vw=width/safeScale,vh=height/safeScale,mx=vw*.15,my=vh*.15;
+          const vw=width/safeScale,vh=height/safeScale;
+          // Only the part of a connector inside the clip costs pixels, and it is thin: a
+          // generous clip keeps panning from redrawing it.
+          const margin=item.kind==='connector'?1:.15,mx=vw*margin,my=vh*margin;
           const undersampled=area*targetRatio*targetRatio*.36>itemBudget || Math.max(size.width,size.height)*targetRatio*.6>MAX_RASTER_SIDE;
           // Non-connectors clip only when the viewport covers well under half of them;
           // otherwise a pan would re-raster them for little sharpness gain.
@@ -662,7 +679,7 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         }
         record.id=id;record.slotIndex=index;record.previewVersion=previewVersion;record.item=item;record.worldKey=worldKey;record.routeVersion=routeVersion;
         record.descriptor=descriptor;record.tint=tint;record.hidden=false;
-        preparation.lowestQuality=Math.min(preparation.lowestQuality,record.quality);
+        preparation.lowestQuality=Math.min(preparation.lowestQuality,sharpen?record.quality:targetRatio);
         if(!ordered[index])preparation.count++;
         ordered[index]=record;
         if (gpu) paintIndexValid = false;
@@ -972,8 +989,10 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
     stage?.addEventListener('agora-camera',cameraChanged);
     window.addEventListener(CONNECTOR_METRICS_EVENT,metricsChanged);
     document.fonts?.addEventListener('loadingdone',fontsLoaded);
+    const stopStyleImages = subscribeStyleImages(() => { sceneInputs = null; schedule(); });
     element.dataset.renderer = 'canvas2d';schedule();
     return () => {
+      stopStyleImages();
       disposed = true;delete element.__agoraGpuRenderer;cameraIdleTimer?.cancel();clearTimeout(budgetIdleTimer);clearTimeout(gpuReleaseTimer); cancelScheduledRender(); scheduleChannel?.port1?.close?.(); scheduleChannel?.port2?.close?.();
       observer.disconnect();themeObserver.disconnect();stage?.removeEventListener('agora-camera',cameraChanged); window.removeEventListener(CONNECTOR_METRICS_EVENT,metricsChanged);
       document.fonts?.removeEventListener('loadingdone',fontsLoaded);

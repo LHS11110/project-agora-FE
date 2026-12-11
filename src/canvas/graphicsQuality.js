@@ -15,7 +15,9 @@ export const UNIFIED_GRAPHICS_PROFILE = Object.freeze({
   // Per-object rasters still reach native DPR × zoom (maxRasterRatio); these caps
   // bound the total so dense scenes do not exhaust GPU memory.
   documentPixelBudget: 8_000_000,
-  scenePixelBudget: 32_000_000,
+  // One renderer now draws nearly the whole canvas (depthRenderGroups.js), where
+  // dozens used to hold 32M each.
+  scenePixelBudget: 48_000_000,
 });
 export const GRAPHICS_PROFILES = Object.freeze({
   high: UNIFIED_GRAPHICS_PROFILE,

@@ -1,5 +1,5 @@
 import { getLocale } from '../i18n/locale.js';
-import {hasRenderedAnimation} from './portfolio/portfolioModel.js';
+import {hasRenderedAnimation,hasSettledAnimation} from './portfolio/portfolioModel.js';
 import { isDrawableCanvasItem } from './drawableItems.js';
 import { itemSnapshot,changeItems,changedItemIds } from './itemSnapshots.js';
 import { itemDepth } from './itemDepth.js';
@@ -116,13 +116,16 @@ export default class SceneViewModel {
     this.depthLayers=[...this.layers.values()].sort((a,b)=>a.depth-b.depth);return this;
   }
   entry(entry,items,world,index=null){const item=items[entry.id]||entry.item;return [entry.id,item,entry.bounds,item.kind==='connector'?connectorGeometry(item,items,world.width,world.height,index):null];}
+  // Without `gpu` this is a presentation, which keeps finished animations apart.
+  animates(item){return hasRenderedAnimation(item)&&!(this.gpu&&hasSettledAnimation(item));}
   gpuEntry(id,item,domIds,selected){
-    if(!this.gpu||domIds.has(String(id))||selected.has(String(id))||hasRenderedAnimation(item))return null;
+    if(!this.gpu||domIds.has(String(id))||selected.has(String(id))||this.animates(item))return null;
     const entry=this.gpu.get(id,item);return entry&&entry.phase!=='dom'?entry:null;
   }
   needsDom(id,item,domIds,selected,world,scale){
     const entry=this.gpuEntry(id,item,domIds,selected);
-    return entry?entry.phase==='both':needsVectorDom(id,item,domIds,null,null,world,scale,this.quality);
+    const resting=hasRenderedAnimation(item)&&!this.animates(item)?{...item,animationPlayback:undefined}:item;
+    return entry?entry.phase==='both':needsVectorDom(id,resting,domIds,null,null,world,scale,this.quality);
   }
   removeEntries(ids,patches){
     const sortedFrom=[],layerFrom=new Map();
@@ -147,7 +150,7 @@ export default class SceneViewModel {
   representation(id,item,domIds,selected,world,scale){
     const proxyTier=overviewProxyTier(item,world,scale,this.quality),locale=getLocale(),worldKey=world.width+':'+world.height+':'+locale,dom=domIds.has(String(id)),selection=selected.has(String(id)),old=this.representations.get(id),entry=this.gpuEntry(id,item,domIds,selected);
     if(old&&old.gpuKey===entry?.key&&old.item===item&&old.proxyTier===proxyTier&&old.worldKey===worldKey&&old.dom===dom&&old.selection===selection)return old.result;
-    if(hasRenderedAnimation(item)){const result={vector:null};this.representations.set(id,{item,proxyTier,worldKey,dom,selection,result});return result;}
+    if(this.animates(item)){const result={vector:null};this.representations.set(id,{item,proxyTier,worldKey,dom,selection,result});return result;}
     if(entry){const result={vector:gpuObjectProxy(item,entry,world)};this.representations.set(id,{item,proxyTier,worldKey,dom,selection,gpuKey:entry.key,result});return result;}
     if(item.kind==='stroke'){
       const result={ink:selection && !dom ? {...item,__selectionOutline:true} : item};

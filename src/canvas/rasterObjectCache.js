@@ -12,6 +12,8 @@ import { canvasGraphics } from './canvasGraphics.js';
 import { objectShadow } from './objectShadow.js';
 import { drawPlainText } from './plainTextRaster.js';
 import { objectFontSize } from './objectSize.js';
+import { canRasterStyle, drawStyledShape } from './styling/styledShapeRaster.js';
+import { drawSnapshot } from './gpuObjects/snapshotSheet.js';
 import { snapshotImage } from './gpuObjects/gpuObjectStore.js';
 import { textColorRanges } from './content/textColors.js';
 
@@ -80,7 +82,7 @@ export function rasterDescriptor(id, item, world, referenceItems, routeKey = '',
   const seed = item.visualStyle === 'sketch' || item.kind === 'connector' ? id : '';
   const appearanceRoute = item.kind === 'connector'
     ? connectorGeometry(item, referenceItems, world.width, world.height)?.points
-    : (item.kind === 'text' || item.kind === 'code' || item.__imagePreview ? routeKey : '');
+    : (item.kind === 'text' || item.kind === 'code' || item.kind === 'shape' || item.__imagePreview ? routeKey : '');
   let key = (seed ? seed.length + ':' + seed : '0') + '|' + world.width + 'x' + world.height + '|';
   for (let i = 0; i < fields.length; i++) {
     const field = fields[i];
@@ -96,6 +98,11 @@ export function rasterDescriptor(id, item, world, referenceItems, routeKey = '',
   if (appearanceRoute !== '') key += encodePart(appearanceRoute);
   return { key, local, shadow, x, y, centerX, centerY, rotation };
 }
+
+// Pixels leave for the GPU worker as soon as they are drawn. A small raster drawn on
+// the GPU would first be read back, stalling this thread for every object; a large
+// one takes longer to draw here than to read back.
+const CPU_RASTER_PIXELS = 1_000_000;
 
 let shadowScratch = null, shadowScratchCtx = null, shadowScratchTimer = null;
 function acquireShadowScratch(width, height) {
@@ -122,6 +129,31 @@ function releaseShadowScratchIdle() {
   shadowScratchTimer?.unref?.();
 }
 
+/** The part of `clip` (world px) that a connector's line and heads pass through, or
+ * null. A diagonal across the screen still fills it; most connectors are far less. */
+function connectorExtent(item, referenceItems, world, clip, reach) {
+  const geometry = connectorGeometry(item, referenceItems, world.width, world.height);
+  if (!geometry?.points?.length) return clip;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const add = (x, y) => { if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; };
+  const x0 = clip.minX - reach, y0 = clip.minY - reach, x1 = clip.maxX + reach, y1 = clip.maxY + reach;
+  const segment = (a, b) => {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    let from = 0, to = 1;
+    for (const [p, q] of [[-dx, a.x - x0], [dx, x1 - a.x], [-dy, a.y - y0], [dy, y1 - a.y]]) {
+      if (p === 0) { if (q < 0) return; continue; }
+      const t = q / p;
+      if (p < 0) from = Math.max(from, t); else to = Math.min(to, t);
+      if (from > to) return;
+    }
+    add(a.x + dx * from, a.y + dy * from); add(a.x + dx * to, a.y + dy * to);
+  };
+  geometry.points.forEach((point, i, points) => { if (i) segment(points[i - 1], point); });
+  for (const head of geometry.heads || []) for (const point of head.points || []) if (point.x >= x0 && point.x <= x1 && point.y >= y0 && point.y <= y1) add(point.x, point.y);
+  if (!(maxX >= minX)) return null;
+  return { minX: minX - reach, minY: minY - reach, maxX: maxX + reach, maxY: maxY + reach };
+}
+
 export function rasterizeObject(id, descriptor, world, referenceItems, preferredRatio = 1, pixelBudget = 2_000_000, textAppearance = {}) {
   const bounds = objectBounds(descriptor.local, referenceItems, world.width, world.height);
   const { shadow } = descriptor;
@@ -133,7 +165,13 @@ export function rasterizeObject(id, descriptor, world, referenceItems, preferred
   let right = bounds.maxX * world.width + pad, bottom = bounds.maxY * world.height + pad;
   // A long connector is rasterized only around the viewport (world px clip) so a
   // thin line spanning the canvas keeps full sampling instead of a tiny ratio.
-  const clip = textAppearance.clip;
+  let clip = textAppearance.clip;
+  if (clip && descriptor.local.kind === 'connector') {
+    const reach = pad + Math.max(24, (Number(descriptor.local.strokeWidth) || 1.5) * 4, Number(descriptor.local.headSize) || 14);
+    const extent = connectorExtent(descriptor.local, referenceItems, world, clip, reach);
+    clip = extent ? { minX: Math.max(clip.minX, extent.minX), minY: Math.max(clip.minY, extent.minY), maxX: Math.min(clip.maxX, extent.maxX), maxY: Math.min(clip.maxY, extent.maxY) }
+      : { minX: left, minY: top, maxX: left + 1, maxY: top + 1 };
+  }
   if (clip) { left = Math.max(left, clip.minX); top = Math.max(top, clip.minY); right = Math.max(left, Math.min(right, clip.maxX)); bottom = Math.max(top, Math.min(bottom, clip.maxY)); }
   const width = Math.max(1, right-left);
   const height = Math.max(1, bottom-top);
@@ -141,19 +179,20 @@ export function rasterizeObject(id, descriptor, world, referenceItems, preferred
   const pixelWidth = Math.max(1, Math.ceil(width * ratio));
   const pixelHeight = Math.max(1, Math.ceil(height * ratio));
   const needsShadow = shadow.enabled && shadow.opacity > 0;
+  // Blurring is far cheaper on the GPU.
+  const cpu = !needsShadow && pixelWidth * pixelHeight <= CPU_RASTER_PIXELS;
   let raw, context;
   if (needsShadow) {
     ({ canvas: raw, context } = acquireShadowScratch(pixelWidth, pixelHeight));
   } else {
     raw = document.createElement('canvas');
     raw.width = pixelWidth; raw.height = pixelHeight;
-    // These pixels leave for the GPU worker as soon as they are drawn. Drawn on the
-    // GPU they would first be read back here, stalling this thread on every object.
-    context = raw.getContext('2d', { willReadFrequently: true });
+    context = raw.getContext('2d', { willReadFrequently: cpu });
   }
   context.imageSmoothingQuality=textAppearance.smoothingQuality||'high';
   context.setTransform(ratio,0,0,ratio,-left*ratio,-top*ratio);
-  if (descriptor.local.__snapshot) { if (snapshot) context.drawImage(snapshot.image, -snapshot.pad, -snapshot.pad, snapshot.width + snapshot.pad * 2, snapshot.height + snapshot.pad * 2); }
+  if (descriptor.local.__snapshot) { if (snapshot) drawSnapshot(context, snapshot, ratio, !clip); }
+  else if (descriptor.local.kind === 'shape' && canRasterStyle(descriptor.local)) drawStyledShape(context, descriptor.local, (bounds.maxX-bounds.minX)*world.width, (bounds.maxY-bounds.minY)*world.height);
   else if (descriptor.local.__overviewKind) drawRichOverview(context, descriptor.local, world, textAppearance, textAppearance.imagePreview);
   else if (descriptor.local.__imagePreview) drawImagePreview(context, descriptor.local, world, textAppearance.imagePreview);
   else if(isRasterCode(descriptor.local))drawCodePreview(context,descriptor.local,world,textAppearance.codeFont);
@@ -169,8 +208,22 @@ export function rasterizeObject(id, descriptor, world, referenceItems, preferred
   if (needsShadow) {
     canvas = document.createElement('canvas'); canvas.width = pixelWidth; canvas.height = pixelHeight;
     const shaded = canvas.getContext('2d');
-    shaded.filter = `drop-shadow(${shadow.x*ratio}px ${shadow.y*ratio}px ${shadow.blur*ratio}px rgba(24,34,43,${shadow.opacity}))`;
-    shaded.drawImage(raw,0,0);
+    // A blur has no fine detail: make it on a small copy and stretch that underneath.
+    // Filtering the full raster of a zoomed-in connector held the GPU for over 100ms.
+    const deviation = shadow.blur * ratio;
+    const k = deviation >= 4 ? Math.min(.5, 4 / deviation) : 1;
+    const smallWidth = Math.max(1, Math.ceil(pixelWidth * k)), smallHeight = Math.max(1, Math.ceil(pixelHeight * k));
+    const small = document.createElement('canvas'); small.width = smallWidth; small.height = smallHeight;
+    const blurred = small.getContext('2d'), away = smallWidth + 64;
+    blurred.shadowColor = `rgba(24,34,43,${shadow.opacity})`;
+    // A canvas shadow's deviation is half its blur; a drop-shadow's is the whole of it.
+    blurred.shadowBlur = deviation * k * 2;
+    blurred.shadowOffsetX = shadow.x * ratio * k + away; blurred.shadowOffsetY = shadow.y * ratio * k;
+    blurred.drawImage(raw, -away, 0, smallWidth, smallHeight);
+    shaded.imageSmoothingQuality = 'high';
+    shaded.drawImage(small, 0, 0, pixelWidth, pixelHeight);
+    shaded.drawImage(raw, 0, 0);
+    small.width = small.height = 1;
     releaseShadowScratchIdle();
   }
   // Preserve the sampling ratio after integer pixel rounding; otherwise the

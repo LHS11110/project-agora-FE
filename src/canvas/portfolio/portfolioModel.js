@@ -30,3 +30,10 @@ export function hasRenderedAnimation(item){
  const p=item?.animationPlayback;
  return hasAnimation(item)&&p?.action==='play'&&playbackStart(p)>0;
 }
+/** An entrance or emphasis that ended long ago: the object rests as it always was,
+ * so editing does not need to keep it apart. (A presentation does, since swapping
+ * renderers between steps could show.) */
+export function hasSettledAnimation(item,now=Date.now()){
+ const p=item?.animationPlayback,c=p?.config||item?.animation;
+ return hasRenderedAnimation(item)&&!c?.loop&&playbackOffset(p,now)>(c?.delay||0)+(c?.duration||0)+60000;
+}

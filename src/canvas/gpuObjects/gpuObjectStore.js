@@ -1,10 +1,11 @@
 import { objectContentView } from '../objectContentCache.js';
 import { renderValueEqual } from '../canvasRenderEquality.js';
 import { inheritConnectorObjectSize } from '../connectors/objectMetrics.js';
+import { canRasterStyle } from '../styling/styledShapeRaster.js';
 import { hasAdvancedStyle } from '../styling/objectStyleModel.js';
 import { isVectorItem, isRasterImage } from '../vectorHitTest.js';
 
-const MAX_ENTRIES = 300, MAX_BYTES = 64_000_000;
+const MAX_ENTRIES = 1000, MAX_BYTES = 64_000_000;
 const CONFIRM_TIMEOUT_MS = 5000;
 const EMPTY = new Map();
 // Runtime objects that hold still between runs. Others (a terminal) stay DOM.
@@ -18,9 +19,10 @@ export const snapshotImage = key => images.get(key) || null;
 /** Objects the GPU can stand in for: everything normally rendered as DOM except
  * what never holds still (terminals, HTML frames, media, a counting timer). */
 export function canUseGpuObject(item) {
-  if (!item || isRasterImage(item) || ['connector', 'stroke'].includes(item.kind)) return false;
+  // A frame is a huge box holding only an outline and a caption: cheaper as DOM.
+  if (!item || isRasterImage(item) || ['connector', 'stroke', 'frame'].includes(item.kind)) return false;
   // Plain vectors are already drawn by the GPU; heavily styled ones use the DOM.
-  if (isVectorItem(item) && !hasAdvancedStyle(item)) return false;
+  if (isVectorItem(item) && (!hasAdvancedStyle(item) || canRasterStyle(item))) return false;
   if (item.runtimeRole && (!STILL_ROLES.has(item.runtimeRole) || item.timerDeadline)) return false;
   if (item.language === 'html' && ['text', 'code'].includes(item.kind)) return false;
   if (item.kind === 'link' && item.mediaType && item.mediaType !== 'link') return false;

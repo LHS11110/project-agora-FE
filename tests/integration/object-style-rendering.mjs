@@ -211,7 +211,7 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(`${origin}/canvases/999077`);
   await page.waitForFunction(() => Boolean(window.frelogCanvas?.read().items?.rect), null, { timeout: 45000 });
-  await page.waitForFunction((ids) => ids.every((id) => document.querySelector(`[data-item-id="${id}"]`)), Object.keys(items).filter((id) => !id.startsWith('end')), { timeout: 30000 });
+  await page.waitForFunction((ids) => ids.every((id) => document.querySelector(`[data-item-id="${id}"]`)), Object.keys(items).filter((id) => !id.startsWith('end') && id !== 'plainOff'), { timeout: 30000 });
   await page.waitForTimeout(800);
 
   const probe = await page.evaluate(() => {
@@ -334,8 +334,9 @@ try {
       };
     }
     {
-      const el = host('plainOff');
-      out.plainOff = { strokePaths: el.querySelectorAll('.canvas-shape-svg path[stroke]').length, boxShadow: cs(el.querySelector('.canvas-shape-advanced-surface'))?.boxShadow, filter: cs(el.querySelector('.canvas-shape-advanced-surface'))?.filter };
+      // Plain enough for the GPU to draw: it has no DOM until it is selected.
+      const el = host('plainOff') || document.createElement('div');
+      out.plainOff = { dom: Boolean(host('plainOff')), strokePaths: el.querySelectorAll('.canvas-shape-svg path[stroke]').length, boxShadow: cs(el.querySelector('.canvas-shape-advanced-surface'))?.boxShadow, filter: cs(el.querySelector('.canvas-shape-advanced-surface'))?.filter };
     }
     return out;
   });
@@ -415,6 +416,7 @@ try {
   check('connector: label style', p.conn.label && p.conn.label.bg === 'rgb(238, 242, 255)' && p.conn.label.color === 'rgb(55, 48, 163)' && p.conn.label.border === 'rgb(67, 56, 202)' && p.conn.label.radius === '4px', JSON.stringify(p.conn.label));
   check('connector: label typography', p.conn.label && p.conn.label.family.includes('Georgia') && p.conn.label.weight === '700' && p.conn.label.letter === '2px', JSON.stringify(p.conn.label));
   // Disabled
+  check('a shape with no effects needs no DOM', p.plainOff.dom === false, JSON.stringify(p.plainOff));
   check('disabled stroke/effects render nothing', p.plainOff.strokePaths === 0 && (p.plainOff.boxShadow === 'none' || !p.plainOff.boxShadow) && (p.plainOff.filter === 'none' || !p.plainOff.filter), JSON.stringify(p.plainOff));
 
   check('no page errors', errors.length === 0, errors.join(' | '));
