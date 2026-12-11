@@ -71,7 +71,7 @@ import { useCanvasBackground } from '../canvas/background/useCanvasBackground.js
 import { useParticipantProfiles } from '../canvas/useParticipantProfiles.js';
 import ResizablePanel from '../canvas/panels/ResizablePanel.jsx';
 import { usePanelLayout } from '../canvas/panels/usePanelLayout.js';
-import { openTerminalSocket } from '../canvas/runtime/terminalApi.js';
+import { getTerminalAccount, openTerminalSocket, saveTerminalAccount } from '../canvas/runtime/terminalApi.js';
 import { useObjectClipboard } from '../canvas/clipboard/useObjectClipboard.js';
 import { MAX_BEND_POINTS, connectorBendPatch, resizeConnectorControls } from '../canvas/connectors/controlPoints.js';
 import { isContentMode, isTextContent } from '../canvas/content/contentPresentation.js';
@@ -84,6 +84,7 @@ import CanvasAsCodeDialog from '../canvas/asCode/CanvasAsCodeDialog.jsx';
 import { createBlueprintStore } from '../canvas/runtime/blueprintStore.js';
 import Timer, {initialTimer} from '../canvas/CanvasTimer.jsx';
 import ManagementTerminalLauncher from '../canvas/terminal/ManagementTerminalLauncher.jsx';
+import TerminalAccountDialog from '../canvas/terminal/TerminalAccountDialog.jsx';
 import { createCanvasMcpEngine } from '../canvas/mcp/canvasMcpEngine.js';
 import { createCanvasMcpBridge } from '../canvas/mcp/canvasMcpBridge.js';
 import RuntimeSettingsDialog from '../canvas/runtime/RuntimeSettingsDialog.jsx';
@@ -218,6 +219,8 @@ function CanvasWorkspace() {
   const [showManagementTerminal, setShowManagementTerminal] = useState(false);
   const terminalOpenedRef = useRef(false); if (showManagementTerminal) terminalOpenedRef.current = true;
   const [mgmtVmConnected, setMgmtVmConnected] = useState(false);
+  const [terminalAccount, setTerminalAccount] = useState(null);
+  const [terminalAccountModal, setTerminalAccountModal] = useState(null);
   const { canvasId } = useParams();
   const [personalTimer, setPersonalTimer] = useState(initialTimer);
   const liveContent=useMemo(()=>createLiveContentRegistry(),[canvasId]);
@@ -2331,6 +2334,16 @@ function CanvasWorkspace() {
       }
     }, [canvasId, hostStatus.editable, items, canWriteItem]);
     runtimeStore.connectTerminal = (objectId, request) => openTerminalSocket({ canvasId, token, user, objectId, ...request });
+    runtimeStore.getTerminalAccount = () => getTerminalAccount({ canvasId, token, user });
+    runtimeStore.saveTerminalAccount = async (account) => {
+      const saved = await saveTerminalAccount({ canvasId, token, user, account });
+      setTerminalAccount(saved);
+      return saved;
+    };
+    runtimeStore.setTerminalAccount = setTerminalAccount;
+    runtimeStore.openTerminalAccountModal = ({ mode = 'create', accountInfo, isConnected = false }) => new Promise(resolve => {
+      setTerminalAccountModal({ mode, accountInfo, isConnected, resolve });
+    });
     const panelLayout = usePanelLayout();
     const autoOpenedInspectorRef = useRef(false);
     const prevSelectionCountRef = useRef(selectedObjectIds.length);
@@ -2951,10 +2964,34 @@ function CanvasWorkspace() {
             bridgeState={mcpBridgeState}
             canExecute={!watchState.watching_id && canUseCanvas(capabilities, 'execute')}
             connectTerminal={runtimeStore.connectTerminal}
+            getTerminalAccount={runtimeStore.getTerminalAccount}
+            openTerminalAccountModal={runtimeStore.openTerminalAccountModal}
+            terminalAccount={terminalAccount}
+            onTerminalAccountChange={setTerminalAccount}
             onVmStatusChange={setMgmtVmConnected}
           /></Suspense>}
         </div>}
         {passwordPrompt.prompt && <CanvasPasswordDialog prompt={passwordPrompt.prompt} theme={theme} />}
+        {terminalAccountModal && (
+          <TerminalAccountDialog
+            open
+            mode={terminalAccountModal.mode}
+            accountInfo={terminalAccountModal.accountInfo}
+            user={user}
+            isConnected={terminalAccountModal.isConnected}
+            onSubmit={async (payload) => {
+              const saved = await runtimeStore.saveTerminalAccount(payload);
+              const done = terminalAccountModal.resolve;
+              setTerminalAccountModal(null);
+              done?.(saved);
+            }}
+            onClose={() => {
+              const done = terminalAccountModal.resolve;
+              setTerminalAccountModal(null);
+              done?.(null);
+            }}
+          />
+        )}
         {fileUploads.length > 0 && <div className="toast-message canvas-file-upload-status" role="status">
           <span className="runtime-spinner" aria-hidden="true" />
           <span className="canvas-file-upload-name" title={fileUploads[0].name}>{fileUploads[0].name}</span>

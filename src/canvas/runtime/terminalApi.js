@@ -1,7 +1,28 @@
 import {api,apiUrl} from '../../api/client.js';
 import {canvasPasswordGrantKey,readCanvasPasswordGrant} from '../canvasAccess.js';
-export async function openTerminalSocket({canvasId,token,user,objectId,cols,rows,offset,onFrame,onClose}){
- const issued=await api(`/api/canvases/${encodeURIComponent(canvasId)}/runtime/terminal/ticket`,{method:'POST',token,body:{objectId,passwordGrant:readCanvasPasswordGrant(canvasPasswordGrantKey(canvasId,user))}});
+
+export async function getTerminalAccount({canvasId,token,user}){
+ const grant=readCanvasPasswordGrant(canvasPasswordGrantKey(canvasId,user));
+ return api(`/api/canvases/${encodeURIComponent(canvasId)}/runtime/terminal/account`,{
+  method:'GET',
+  token,
+  headers:grant?{'X-Canvas-Password-Grant':grant}:undefined,
+ });
+}
+
+export async function saveTerminalAccount({canvasId,token,user,account}){
+ const grant=readCanvasPasswordGrant(canvasPasswordGrantKey(canvasId,user));
+ return api(`/api/canvases/${encodeURIComponent(canvasId)}/runtime/terminal/account`,{
+  method:'PUT',
+  token,
+  body:{...account,passwordGrant:grant},
+ });
+}
+
+export async function openTerminalSocket({canvasId,token,user,objectId,account,cols,rows,offset,onFrame,onClose}){
+ const body={objectId,passwordGrant:readCanvasPasswordGrant(canvasPasswordGrantKey(canvasId,user))};
+ if(account)body.account=account;
+ const issued=await api(`/api/canvases/${encodeURIComponent(canvasId)}/runtime/terminal/ticket`,{method:'POST',token,body});
  // Only a short-lived, single-use ticket goes in a WS frame; never in a URL.
  if(issued.path!=='/api/terminal/ws'||typeof issued.ticket!=='string')throw Error('Invalid terminal ticket');
  const address=new URL(apiUrl(issued.path));address.protocol='wss:';

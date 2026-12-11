@@ -611,3 +611,244 @@
     border-radius: 9px;
   }
 }
+
+/* Terminal Account Badge & Dialog */
+.canvas-mgmt-vm-account {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #232a42;
+  color: #cdd8ff;
+  font-size: 11px;
+}
+
+.canvas-mgmt-vm-account[data-admin='true'] {
+  background: #3a2a1d;
+  color: #ffd089;
+}
+
+.canvas-terminal-account-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: #090c14b3;
+  backdrop-filter: blur(4px);
+}
+
+.canvas-terminal-account-dialog {
+  width: min(560px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  border: 1px solid #343d59;
+  border-radius: 18px;
+  background: #161b29;
+  color: #e6eaf5;
+  box-shadow: 0 24px 60px #05070e80;
+  padding: 18px 20px;
+  font-family: var(--display, system-ui);
+}
+
+.canvas-terminal-account-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.canvas-terminal-account-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.canvas-terminal-account-heading svg {
+  margin-top: 2px;
+  color: #8ca4ff;
+  flex-shrink: 0;
+}
+
+.canvas-terminal-account-heading h2 {
+  margin: 0 0 3px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.canvas-terminal-account-heading p {
+  margin: 0;
+  font-size: 12px;
+  color: #9ba6c2;
+}
+
+.canvas-terminal-account-close {
+  border: 1px solid #353f5c;
+  border-radius: 8px;
+  background: #22283c;
+  color: #cbd4ec;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.canvas-terminal-account-role {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  margin-bottom: 14px;
+  font-size: 12px;
+  border: 1px solid #2e3854;
+  background: #1d2436;
+}
+
+.canvas-terminal-account-role.is-admin {
+  border-color: #6b5228;
+  background: #2d2417;
+  color: #ffe0ab;
+}
+
+.canvas-terminal-account-role span {
+  font-size: 11px;
+  opacity: 0.9;
+}
+
+.canvas-terminal-account-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.canvas-terminal-account-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.canvas-terminal-account-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.canvas-terminal-account-field label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #d4dcf0;
+}
+
+.canvas-terminal-account-field input,
+.canvas-terminal-account-field select {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #36405d;
+  border-radius: 9px;
+  background: #101420;
+  color: #eef2fc;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.canvas-terminal-account-field input:disabled {
+  opacity: 0.65;
+}
+
+.canvas-terminal-account-field small {
+  font-size: 11px;
+  color: #8f9bb8;
+}
+
+.canvas-terminal-account-password {
+  display: flex;
+  gap: 6px;
+}
+
+.canvas-terminal-account-password button {
+  flex-shrink: 0;
+  border: 1px solid #384361;
+  border-radius: 9px;
+  background: #22293e;
+  color: #dce3f6;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.canvas-terminal-account-extras {
+  border: 1px solid #2b344d;
+  border-radius: 12px;
+  padding: 12px;
+  margin: 2px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.canvas-terminal-account-extras legend {
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #9ba8c8;
+}
+
+.canvas-terminal-account-error {
+  font-size: 11px;
+  color: #ff9fa8;
+}
+
+.canvas-terminal-account-banner {
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid #723642;
+  background: #361c22;
+  color: #ffc2c9;
+  font-size: 12px;
+}
+
+.canvas-terminal-account-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.canvas-terminal-account-footer button {
+  border-radius: 9px;
+  padding: 8px 14px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.canvas-terminal-account-footer button.is-secondary {
+  border: 1px solid #384260;
+  background: #20273b;
+  color: #dde3f4;
+}
+
+.canvas-terminal-account-footer button.is-primary {
+  border: 1px solid #4d67d6;
+  background: #4762d9;
+  color: #ffffff;
+}
+
+.canvas-terminal-account-footer button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+@media (max-width: 600px) {
+  .canvas-terminal-account-row {
+    grid-template-columns: 1fr;
+  }
+}

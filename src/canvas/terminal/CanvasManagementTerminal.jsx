@@ -90,12 +90,37 @@ function McpConsolePane({ active, engine, bridge, canvasId }) {
   );
 }
 
-function VmShellPane({ active, tabId, canExecute, connectTerminal, onStatusChange, onRegisterSender }) {
+function VmShellPane({
+  active,
+  tabId,
+  canExecute,
+  connectTerminal,
+  getTerminalAccount,
+  openTerminalAccountModal,
+  terminalAccount,
+  onTerminalAccountChange,
+  onStatusChange,
+  onRegisterSender,
+}) {
   const hostRef = useRef(null);
   const sessionRef = useRef(null);
   const mountedRef = useRef(true);
-  const latestRef = useRef({ canExecute, connectTerminal, onStatusChange });
-  latestRef.current = { canExecute, connectTerminal, onStatusChange };
+  const latestRef = useRef({
+    canExecute,
+    connectTerminal,
+    getTerminalAccount,
+    openTerminalAccountModal,
+    onTerminalAccountChange,
+    onStatusChange,
+  });
+  latestRef.current = {
+    canExecute,
+    connectTerminal,
+    getTerminalAccount,
+    openTerminalAccountModal,
+    onTerminalAccountChange,
+    onStatusChange,
+  };
 
   const [state, setState] = useState('disconnected');
   const [error, setError] = useState('');
@@ -129,10 +154,57 @@ function VmShellPane({ active, tabId, canExecute, connectTerminal, onStatusChang
     if (mountedRef.current) updateState('disconnected');
   }, [updateState]);
 
+  const openAccountSettings = useCallback(async () => {
+    if (!latestRef.current.canExecute || !latestRef.current.getTerminalAccount || !latestRef.current.openTerminalAccountModal) return;
+    setError('');
+    try {
+      const info = await latestRef.current.getTerminalAccount();
+      if (!mountedRef.current) return;
+      if (info?.exists) latestRef.current.onTerminalAccountChange?.(info);
+      const saved = await latestRef.current.openTerminalAccountModal({
+        mode: info?.exists ? 'edit' : 'create',
+        accountInfo: info,
+        isConnected: state === 'connected',
+      });
+      if (saved && mountedRef.current) {
+        latestRef.current.onTerminalAccountChange?.(saved);
+      }
+    } catch (err) {
+      if (mountedRef.current) setError(err?.message || ui('터미널 계정 정보를 불러오지 못했습니다.'));
+    }
+  }, [state]);
+
   const connect = useCallback(async () => {
     if (sessionRef.current || !latestRef.current.canExecute || !latestRef.current.connectTerminal) return;
     updateState('connecting');
     setError('');
+    if (latestRef.current.getTerminalAccount && latestRef.current.openTerminalAccountModal) {
+      try {
+        const info = await latestRef.current.getTerminalAccount();
+        if (!mountedRef.current) return;
+        if (info?.exists) {
+          latestRef.current.onTerminalAccountChange?.(info);
+        } else {
+          const created = await latestRef.current.openTerminalAccountModal({
+            mode: 'create',
+            accountInfo: info,
+            isConnected: false,
+          });
+          if (!mountedRef.current) return;
+          if (!created) {
+            updateState('disconnected');
+            return;
+          }
+          latestRef.current.onTerminalAccountChange?.(created);
+        }
+      } catch (err) {
+        if (mountedRef.current) {
+          setError(err?.message || ui('터미널 계정을 확인하지 못했습니다.'));
+          updateState('error');
+        }
+        return;
+      }
+    }
     const term = new Terminal({
       fontSize: 13,
       fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace',
@@ -203,6 +275,7 @@ function VmShellPane({ active, tabId, canExecute, connectTerminal, onStatusChang
               s.ready = true;
               s.retries = 0;
               setError('');
+              if (result.account) latestRef.current.onTerminalAccountChange?.({ exists: true, ...result.account });
               updateState('connected');
               term.options.disableStdin = false;
               send('resize');
@@ -275,8 +348,19 @@ function VmShellPane({ active, tabId, canExecute, connectTerminal, onStatusChang
           <i aria-hidden="true" />
           {ui(state === 'connected' ? '연결됨' : state === 'connecting' ? '연결 중' : state === 'exited' ? '종료됨' : state === 'error' ? '연결 오류' : '연결 해제')}
         </span>
+        {terminalAccount?.exists && (
+          <span className="canvas-mgmt-vm-account" data-admin={terminalAccount.isAdmin ? 'true' : 'false'}>
+            <code>{terminalAccount.username}</code>
+            <span>{ui(terminalAccount.isAdmin ? '관리자' : '일반')}</span>
+          </span>
+        )}
         {error && <span className="canvas-mgmt-vm-error" role="alert">{error}</span>}
         <div className="canvas-mgmt-vm-actions">
+          {getTerminalAccount && openTerminalAccountModal && (
+            <button type="button" disabled={!canExecute || state === 'connecting'} onClick={() => void openAccountSettings()}>
+              {ui('계정 설정')}
+            </button>
+          )}
           {['disconnected', 'error', 'exited'].includes(state)
             ? <button type="button" disabled={!canExecute || !connectTerminal} onClick={() => { void disconnect(false).then(connect); }}>{ui('연결')}</button>
             : <button type="button" onClick={() => void disconnect()}>{ui('연결 종료')}</button>}
@@ -430,6 +514,10 @@ export default function CanvasManagementTerminal({
   bridgeState,
   canExecute,
   connectTerminal,
+  getTerminalAccount,
+  openTerminalAccountModal,
+  terminalAccount,
+  onTerminalAccountChange,
   onVmStatusChange,
 }) {
   useUiLocale();
@@ -757,6 +845,10 @@ export default function CanvasManagementTerminal({
             active={activeTab?.id === tab.id}
             canExecute={canExecute}
             connectTerminal={connectTerminal}
+            getTerminalAccount={getTerminalAccount}
+            openTerminalAccountModal={openTerminalAccountModal}
+            terminalAccount={terminalAccount}
+            onTerminalAccountChange={onTerminalAccountChange}
             onStatusChange={handleVmStatusChange}
             onRegisterSender={handleRegisterSender}
           />

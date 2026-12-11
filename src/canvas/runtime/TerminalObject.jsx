@@ -8,10 +8,10 @@ import './terminal.css';
 import {objectFontSize,MIN_OBJECT_FONT_SIZE,MAX_OBJECT_FONT_SIZE} from '../objectSize.js';
 import {correctTerminalCoordinates} from './terminalCoordinates.js';
 
-export default function TerminalObject({id,item,store,selected,canExecute}) {
- useUiLocale();
- const root=useRef(null),session=useRef(null),latest=useRef({store,selected,canExecute});latest.current={store,selected,canExecute};
- const [state,setState]=useState('disconnected'),[error,setError]=useState('');
+ export default function TerminalObject({id,item,store,selected,canExecute}) {
+  useUiLocale();
+  const root=useRef(null),session=useRef(null),latest=useRef({store,selected,canExecute});latest.current={store,selected,canExecute};
+  const [state,setState]=useState('disconnected'),[error,setError]=useState(''),[account,setAccount]=useState(null);
  const fontSize=Math.max(MIN_OBJECT_FONT_SIZE,Math.min(MAX_OBJECT_FONT_SIZE,objectFontSize(item)));
  useEffect(()=>{const s=session.current;if(s&&s.term.options.fontSize!==fontSize){s.term.options.fontSize=fontSize;s.fit.fit();}},[fontSize]);
  const mounted=useRef(true);
@@ -23,9 +23,36 @@ export default function TerminalObject({id,item,store,selected,canExecute}) {
  };
  useEffect(()=>()=>{void disconnect(false);},[id,store]);
  useEffect(()=>{const s=session.current;if(s){s.term.options.disableStdin=!selected||!canExecute;if(selected&&canExecute&&s.ready)s.term.focus();if(!canExecute)void disconnect();}},[selected,canExecute]);
+ const openAccountSettings=async()=>{
+  const current=latest.current.store;
+  if(!canExecute||!current.getTerminalAccount||!current.openTerminalAccountModal)return;
+  setError('');
+  try{
+   const info=await current.getTerminalAccount();
+   if(!mounted.current)return;
+   if(info?.exists){setAccount(info);current.setTerminalAccount?.(info);}
+   const saved=await current.openTerminalAccountModal({mode:info?.exists?'edit':'create',accountInfo:info,isConnected:state==='connected'});
+   if(saved&&mounted.current){setAccount(saved);current.setTerminalAccount?.(saved);}
+  }catch(failure){if(mounted.current)setError(failure.message);}
+ };
  const connect=async()=>{
   if(session.current||!canExecute)return;
   setState('connecting');setError('');
+  const current=latest.current.store;
+  if(current.getTerminalAccount&&current.openTerminalAccountModal){
+   try{
+    const info=await current.getTerminalAccount();
+    if(!mounted.current)return;
+    if(info?.exists){
+     setAccount(info);current.setTerminalAccount?.(info);
+    }else{
+     const created=await current.openTerminalAccountModal({mode:'create',accountInfo:info,isConnected:false});
+     if(!mounted.current)return;
+     if(!created){setState('disconnected');return;}
+     setAccount(created);current.setTerminalAccount?.(created);
+    }
+   }catch(failure){if(mounted.current){setState('error');setError(failure.message);}return;}
+  }
   const term=new Terminal({fontSize,fontFamily:'ui-monospace, SFMono-Regular, Consolas, monospace',scrollback:3000,convertEol:false,disableStdin:!selected,theme:{background:'#11141e',foreground:'#e3e7f1',cursor:'#ae9aff'},allowProposedApi:false});
   const fit=new FitAddon();term.loadAddon(fit);term.open(root.current);fit.fit();
   const s={fit,restoreCoordinates:correctTerminalCoordinates(term),term,offset:0,closed:false,inputQueue:'',ready:false,retries:0,retryable:true};session.current=s;
@@ -61,7 +88,7 @@ export default function TerminalObject({id,item,store,selected,canExecute}) {
       if(s.closed)return;
       if(result.type==='error'){s.retryable=result.retryable!==false;setError(result.message);s.socket?.close();return;}
       render(result);
-      if(result.type==='ready'){s.ready=true;s.retries=0;setError('');setState('connected');term.options.disableStdin=!latest.current.selected;send('resize');if(latest.current.selected)term.focus();}
+      if(result.type==='ready'){s.ready=true;s.retries=0;setError('');if(result.account){const next={exists:true,...result.account};setAccount(next);latest.current.store.setTerminalAccount?.(next);}setState('connected');term.options.disableStdin=!latest.current.selected;send('resize');if(latest.current.selected)term.focus();}
       if(result.exited){s.retryable=false;s.socket?.close();}
      },onClose:event=>{
       if(s.closed)return;s.ready=false;term.options.disableStdin=true;
@@ -74,8 +101,9 @@ export default function TerminalObject({id,item,store,selected,canExecute}) {
   void attach();
 
  };
- return <div className="canvas-terminal" data-terminal-state={state} data-terminal-role="learning">
-  <header><strong>›_ {ui('학습용 VM 터미널')}</strong><span role="status">{ui(state==='connected'?'연결됨':state==='connecting'?'연결 중':state==='exited'?'종료됨':state==='error'?'연결 오류':'연결 해제')}</span>
+  return <div className="canvas-terminal" data-terminal-state={state} data-terminal-role="learning">
+  <header><strong>›_ {ui('학습용 VM 터미널')}</strong>{account?.exists&&<span className="canvas-terminal-account" data-admin={account.isAdmin?'true':'false'}><code>{account.username}</code></span>}<span role="status">{ui(state==='connected'?'연결됨':state==='connecting'?'연결 중':state==='exited'?'종료됨':state==='error'?'연결 오류':'연결 해제')}</span>
+   {store.getTerminalAccount&&store.openTerminalAccountModal&&<button data-object-action="terminal-account" disabled={!canExecute||state==='connecting'} onPointerDown={e=>e.stopPropagation()} onClick={()=>void openAccountSettings()}>{ui('계정')}</button>}
    {['disconnected','error','exited'].includes(state)?<button data-object-action="terminal" disabled={!canExecute} onPointerDown={e=>e.stopPropagation()} onClick={async()=>{await disconnect(false);void connect();}}>{ui('연결')}</button>:<button data-object-action="terminal" onPointerDown={e=>e.stopPropagation()} onClick={()=>void disconnect()}>{ui('연결 종료')}</button>}
   </header>
   <div className="canvas-terminal-body" ref={root} onPointerDown={e=>{if(selected&&session.current)e.stopPropagation();}} onDoubleClick={e=>e.stopPropagation()} onWheel={e=>{if(selected&&session.current)e.stopPropagation();}} onKeyDown={e=>e.stopPropagation()}/>
