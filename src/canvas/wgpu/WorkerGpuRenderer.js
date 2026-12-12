@@ -7,6 +7,10 @@ ZOOM_OUT_MARGIN=.35,
 // Whole textures (atlas pages, large rasters) are limited to 8 a frame; an atlas
 // slot is far smaller, so a burst of those may carry 64.
 MAX_UPLOAD_COST=64,TEXTURE_COST=8,MAX_UPLOAD_PIXELS_PER_FRAME=4_000_000,MAX_MESH_POINTS_PER_FRAME=6000,MESH_WASTE_LIMIT=.6;
+// Per move group: offset x, y, scale, opacity (lib.rs MOVE_GROUPS).
+const MOVE_GROUPS=64;
+const restingGroups=()=>{const groups=new Float32Array(MOVE_GROUPS*4);for(let i=0;i<MOVE_GROUPS;i++){groups[i*4+2]=1;groups[i*4+3]=1;}return groups;};
+const RESTING_GROUPS=restingGroups();
 /** Bounded GPU command worker. Main-thread presentation reprojects cached pixels
  * immediately, keeping editable DOM and the asynchronous GPU frame aligned. */
 export default class WorkerGpuRenderer {
@@ -24,7 +28,7 @@ export default class WorkerGpuRenderer {
   constructor(canvas,width,height){
     Object.assign(this,{canvas,layer:++GpuWorkerHost.nextLayer,pixelWidth:Math.max(1,Math.round(width)),pixelHeight:Math.max(1,Math.round(height)),threaded:true,hasFrame:false,version:0,seq:0,inFlight:false,preparing:false,needsFrame:false,disposed:false});
     this.telemetry={submitted:0,completed:0,presented:0,discarded:0,maxPending:0,samples:[]};
-    this.uploads=new Map();this.removed=new Set();this.meshes=new Map();this.removedMeshes=new Set();this.dragOffset={dx:0,dy:0};
+    this.uploads=new Map();this.removed=new Set();this.meshes=new Map();this.removedMeshes=new Set();this.offsets=restingGroups();
     canvas.className='vector-gpu-worker-surface';
     Object.assign(canvas.style,{inset:'auto',left:'0',top:'0',transformOrigin:'0 0'});
   }
@@ -42,10 +46,16 @@ export default class WorkerGpuRenderer {
   /** Tessellate and upload an ink stroke in the worker before the next scene that draws it. */
   upload_stroke(id,stroke,width,height){if(this.disposed)return false;this.removedMeshes.delete(id);this.meshes.set(id,{id,stroke,width,height});return true;}
   remove_mesh(id){this.meshes.delete(id);this.removedMeshes.add(id);}
-  set_drag_offset(dx,dy){
-    const nx=Number.isFinite(dx)?dx:0,ny=Number.isFinite(dy)?dy:0;
-    if(this.dragOffset.dx===nx&&this.dragOffset.dy===ny)return;
-    this.dragOffset={dx:nx,dy:ny};
+  set_drag_offset(dx,dy){this.set_group_offset(1,dx,dy);}
+  /** Move group `group` (1..15) by (dx, dy) world px: see WgpuSceneBatcher. */
+  set_group_offset(group,dx,dy){this.setGroup(group,0,Number.isFinite(dx)?dx:0,Number.isFinite(dy)?dy:0);}
+  set_group_style(group,scale,alpha){this.setGroup(group,2,Number.isFinite(scale)?Math.max(0,scale):1,Number.isFinite(alpha)?Math.min(1,Math.max(0,alpha)):1);}
+  setGroup(group,at,a,b){
+    if(!(group>0&&group<MOVE_GROUPS))return;
+    const i=group*4+at;if(this.offsets[i]===a&&this.offsets[i+1]===b)return;
+    // Frames in flight or on screen keep the values they were drawn with.
+    if(this.offsets===this.sentOffsets||this.offsets===this.presented?.offsets)this.offsets=this.offsets.slice();
+    this.offsets[i]=a;this.offsets[i+1]=b;
   }
   update_scene(words,ids,starts,counts){
     this.scene={words:words.slice(),ids:ids.slice(),starts:starts.slice(),counts:counts.slice()};this.version++;
@@ -75,7 +85,7 @@ export default class WorkerGpuRenderer {
     // that still covers the viewport no new worker frame is rendered: each one is a
     // full-surface GPU render and bitmap transfer competing with the compositor.
     // Frames resume (paced) once zooming out exposes an edge, and on settle.
-    const dragChanged=Boolean(this.presented&&((this.presented.dragOffset?.dx||0)!==this.dragOffset.dx||(this.presented.dragOffset?.dy||0)!==this.dragOffset.dy));
+    const presentedGroups=this.presented?.offsets||RESTING_GROUPS,dragChanged=Boolean(this.presented&&presentedGroups!==this.offsets&&presentedGroups.some((value,i)=>value!==this.offsets[i]));
     if(this.interactive&&this.hasFrame&&!dragChanged){
       const changed=Boolean(this.scene||this.uploads.size||this.removed.size||this.meshes.size||this.removedMeshes.size);
       const covered=this.reprojectionCovers(EDGE_LOOKAHEAD);
@@ -128,11 +138,11 @@ export default class WorkerGpuRenderer {
       this.wide=this.interactive?this.wide||zoomingOut:false;this.lastScale=target.camera.scale;
       const margin=this.wide?Math.max(MARGIN,Math.round(Math.max(target.viewportWidth,target.viewportHeight)*ZOOM_OUT_MARGIN)):MARGIN;
       const ratio=this.pixelWidth/Math.max(1,target.viewportWidth)*(target.viewportWidth+MARGIN*2)/(target.viewportWidth+margin*2);
-      const dragOffset={dx:this.dragOffset.dx,dy:this.dragOffset.dy};
-      const packet={type:deferScene?'upload':'frame',layer:this.layer,seq:++this.seq,version,scene,textures,removed,meshes,removedMeshes,dragOffset,...target,margin,pixelWidth:Math.round((target.viewportWidth+margin*2)*ratio),pixelHeight:Math.round((target.viewportHeight+margin*2)*ratio)};
+      const offsets=this.offsets;
+      const packet={type:deferScene?'upload':'frame',layer:this.layer,seq:++this.seq,version,scene,textures,removed,meshes,removedMeshes,offsets,...target,margin,pixelWidth:Math.round((target.viewportWidth+margin*2)*ratio),pixelHeight:Math.round((target.viewportHeight+margin*2)*ratio)};
       const transfer=textures.map(image=>image.bitmap);
       if(scene)transfer.push(scene.words.buffer,scene.ids.buffer,scene.starts.buffer,scene.counts.buffer);
-      this.captureMs=performance.now()-captureStart;this.sentAt=performance.now();
+      this.captureMs=performance.now()-captureStart;this.sentAt=performance.now();this.sentOffsets=offsets;
       this.telemetry.submitted++;this.telemetry.maxPending=Math.max(this.telemetry.maxPending,1);
       this.preparing=false;this.inFlight=true;
       (this.host||=GpuWorkerHost.attach(this)).post(packet,transfer);
@@ -157,7 +167,7 @@ export default class WorkerGpuRenderer {
         if(this.canvas.height!==frame.bitmap.height)this.canvas.height=frame.bitmap.height;
         this.context.transferFromImageBitmap(frame.bitmap);
         this.telemetry.presented++;this.presentedSceneVersion=this.sentSceneVersion??-1;
-        this.presented=frame;this.hasFrame=true;
+        this.presented=frame;this.hasFrame=true;frame.offsets=this.sentOffsets||frame.offsets||RESTING_GROUPS;
         const width=`${frame.viewportWidth+frame.margin*2}px`,height=`${frame.viewportHeight+frame.margin*2}px`;
         if(this.canvas.style.width!==width)this.canvas.style.width=width;
         if(this.canvas.style.height!==height)this.canvas.style.height=height;

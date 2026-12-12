@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { canUseGpuObject } from './gpuObjectStore.js';
+import { changedItemIds } from '../itemSnapshots.js';
 
 // Objects are captured for the GPU from their DOM, and only objects in view had DOM.
 // Everything that came into view later (zooming out, panning) appeared as DOM first:
@@ -25,10 +26,10 @@ const QUIET_MS = 1200, POLL_MS = 900, BATCH_TIMEOUT_MS = 12_000, SKIP_MS = 30_00
 const ONLY_QUIET_MS = 300, ONLY_POLL_MS = 250;
 const INPUTS = ['wheel', 'pointerdown', 'pointermove', 'keydown', 'touchmove'];
 
-/** Ids to capture next, nearest to `center` first. */
+/** Ids to capture next, nearest to `center` first. `items`: an item map, or a Map of candidates. */
 export function pickWarmBatch(items, { isCaptured, isSkipped, inScene, center, limit = WARM_BATCH }) {
   const candidates = [];
-  for (const [id, item] of Object.entries(items || {})) {
+  for (const [id, item] of items instanceof Map ? items : Object.entries(items || {})) {
     if (!item || inScene(id) || !canUseGpuObject(item) || isCaptured(id, item) || isSkipped(id, item)) continue;
     const x = (Number(item.x) || 0) + (Number(item.width) || 0) / 2 - center.x;
     const y = (Number(item.y) || 0) + (Number(item.height) || 0) / 2 - center.y;
@@ -42,11 +43,33 @@ export function pickWarmBatch(items, { isCaptured, isSkipped, inScene, center, l
  * @returns {string[]} ids to mount in the capture host now
  */
 /** `keepDom`: ids the page keeps as DOM on purpose (styled, live, hovered...): never captured. */
+/**
+ * Objects that may still need a capture: capturable ones not captured yet. Kept with
+ * the items (only changed ids are looked at again) instead of scanning every object on
+ * every poll; with many objects that scan took most of the main thread.
+ */
+export class WarmCandidates {
+  constructor() { this.items = null; this.pending = new Map(); this.epoch = 0; }
+  /** `epoch`: the store's (it was cleared: every object is a candidate again). */
+  update(items, captured, epoch = 0) {
+    if (epoch !== this.epoch) { this.epoch = epoch; this.items = null; }
+    const changed = this.items ? changedItemIds(this.items, items) : null;
+    const consider = (id, item) => { if (item && canUseGpuObject(item) && !captured(id, item)) this.pending.set(id, item); else this.pending.delete(id); };
+    if (changed) for (const id of changed) consider(id, items[id]);
+    else if (items !== this.items) { this.pending.clear(); for (const [id, item] of Object.entries(items || {})) consider(id, item); }
+    this.items = items;
+    // Those captured since: a capture never changes the items.
+    for (const [id, item] of this.pending) if (captured(id, item)) this.pending.delete(id);
+    return this.pending;
+  }
+}
+
 export function useWarmCapture({ store, items, active, sceneIds, keepDom, omit, boardRef, center, gpuOnly = false }) {
   const [batch, setBatch] = useState([]);
   const latest = useRef(null);
   latest.current = { store, items, active, sceneIds, keepDom, omit, center, gpuOnly };
   const skipped = useRef(new Map());
+  const candidates = useRef(null); if (!candidates.current) candidates.current = new WarmCandidates();
   useEffect(() => {
     let disposed = false, timer = null, lastInput = 0, startedAt = 0, current = [], waitingSince = null;
     const input = event => { if (event.type !== 'pointermove' || event.buttons) lastInput = performance.now(); };
@@ -72,7 +95,7 @@ export function useWarmCapture({ store, items, active, sceneIds, keepDom, omit, 
         const waiting = !latest.current.gpuOnly && viewPending();
         waitingSince = waiting ? waitingSince ?? now : null;
         if (!waiting || now - waitingSince > VIEW_FIRST_MS) {
-          next = pickWarmBatch(all, { isCaptured: captured, isSkipped, inScene: id => inView.has(id) || Boolean(dom?.has(id)) || Boolean(hidden?.(all[id])), center: middle() });
+          next = pickWarmBatch(candidates.current.update(all, captured, gpu.epoch), { isCaptured: captured, isSkipped, inScene: id => inView.has(id) || Boolean(dom?.has(id)) || Boolean(hidden?.(all[id])), center: middle() });
         }
       }
       if (next.length || current.length) { current = next; startedAt = now; setBatch(next); }

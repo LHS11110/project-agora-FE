@@ -7,7 +7,7 @@ import { createInkStrokeRenderer } from '../src/canvas/inkStrokeRenderer.js';
 
 const tick = () => new Promise(setImmediate);
 
-test('WgpuSceneBatcher encodes gpuOffset drag flag in bit 31 while preserving base coordinates and RGB tint', () => {
+test('WgpuSceneBatcher tags dragged instances with move group 1 (tint bits 24..27) while preserving base coordinates and RGB tint', () => {
   const batcher = new WgpuSceneBatcher();
   let captured = null;
   const renderer = { update_scene(...args) { captured = args.map((arr) => arr.slice()); } };
@@ -30,11 +30,11 @@ test('WgpuSceneBatcher encodes gpuOffset drag flag in bit 31 while preserving ba
   // Both kept: 'a' is in cull bounds, 'b' is dragged so culling is bypassed.
   assert.equal(count, 2);
   const floats = new Float32Array(captured[0].buffer);
-  // 'a' is not dragged: bit 31 is 0, RGB preserved
+  // 'a' is not dragged: group 0, RGB preserved
   assert.equal(captured[0][11], 0x123456);
-  // 'b' is dragged with gpuOffset: base x kept (5000 + 10 = 5010), bit 31 set, RGB 0xffffff preserved
+  // 'b' is dragged with gpuOffset: base x kept (5000 + 10 = 5010), group 1, RGB 0xffffff preserved
   assert.equal(floats[12], 5010);
-  assert.equal(captured[0][23], 0x80ffffff >>> 0);
+  assert.equal(captured[0][23], 0x01ffffff);
 });
 
 test('WorkerGpuRenderer splits large upload bursts across frames and renders dragOffset changes during interactive mode', async () => {
@@ -85,7 +85,7 @@ test('WorkerGpuRenderer splits large upload bursts across frames and renders dra
     app.set_drag_offset(42, -18);
     app.render_frame(0, 0, 1, 200, 100);
     assert.equal(frames.length, 3);
-    assert.deepEqual(frames[2].dragOffset, { dx: 42, dy: -18 });
+    assert.deepEqual([...frames[2].offsets.slice(4, 8)], [42, -18, 1, 1]);
   } finally {
     app.destroy();
     WorkerGpuRenderer.resetSharedWorker();

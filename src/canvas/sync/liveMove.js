@@ -18,6 +18,15 @@ import { CANVAS_SPACE } from '../canvasSpace.js';
 // viewer draws the first id at a + d and moves the rest with it, measured from where
 // its own server copy has that id. Once the release commits there, the preview is
 // empty, whichever of the relay and the commit (separate sockets) arrives first.
+//
+// A drag of more than LIVE_MOVE_MAX_IDS objects is sent as a vector instead: the
+// selection's bounds where the drag started and the count, with the same offsets.
+//
+//   { s: 8, b: [100, 80, 1500, 920], n: 1000000, d: [12, -3] }
+//
+// Viewers draw that box moving and an arrow from where it started (MoveVectorOverlay);
+// the objects arrive with the commit. `b` and `n` go with every id round (smaller drags
+// carry them too) so a viewer can always draw where the drag is.
 
 export const LIVE_MOVE_ID_REPEAT_MS = 2000;
 export const LIVE_MOVE_ID_CHUNK = 1000;
@@ -44,12 +53,16 @@ export class LiveMoveSender {
     Object.assign(this, { world, now });
     this.seq = 0; this.active = null; this.onChange = null; this.canSee = null;
   }
-  /** `anchor`: where ids[0] starts (normalized, as moveAnchor() gives it). */
-  begin(ids, anchor) {
-    const unique = [...new Set(ids.map(String))].filter(validId).slice(0, LIVE_MOVE_MAX_IDS);
-    if (!unique.length || !anchor || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) { this.active = null; return; }
+  /** `anchor`: where ids[0] starts (normalized, as moveAnchor() gives it). `bounds`:
+   * the moving objects' normalized box, for a drag too large to send by id. */
+  begin(ids, anchor, bounds = null) {
+    const vector = ids.length > LIVE_MOVE_MAX_IDS;
+    const unique = vector ? [] : [...new Set(ids.map(String))].filter(validId);
+    const box = bounds && [bounds.minX, bounds.minY, bounds.maxX, bounds.maxY].every(Number.isFinite)
+      ? [tenth(bounds.minX * this.world.width), tenth(bounds.minY * this.world.height), tenth(bounds.maxX * this.world.width), tenth(bounds.maxY * this.world.height)] : null;
+    if ((!unique.length && !(vector && box)) || !anchor || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) { this.active = null; return; }
     this.seq = (this.seq % 65535) + 1;
-    this.active = { s: this.seq, ids: unique, anchor: [tenth(anchor.x * this.world.width), tenth(anchor.y * this.world.height)],
+    this.active = { s: this.seq, ids: unique, all: ids, count: ids.length, box, anchor: [tenth(anchor.x * this.world.width), tenth(anchor.y * this.world.height)],
       dx: 0, dy: 0, chunk: 0, idsAt: -Infinity, dirty: false, ended: false, cancelled: false };
   }
   update(dx, dy) {
@@ -68,7 +81,8 @@ export class LiveMoveSender {
     Object.assign(move, cancelled ? { dx: 0, dy: 0 } : { dx: Number(dx) || 0, dy: Number(dy) || 0 }, { ended: true, cancelled, dirty: true });
     this.onChange?.(true);
   }
-  get ids() { return this.active?.ids || []; }
+  /** Every moving id, also those of a drag sent as a vector. */
+  get ids() { return this.active?.all || []; }
   get sequence() { return this.active?.s ?? 0; }
   /** The `m` field for the message being sent now, or null. Nothing changes until commit(). */
   peek(at = this.now()) {
@@ -76,8 +90,8 @@ export class LiveMoveSender {
     if (!move || !move.dirty) return null;
     const m = { s: move.s, d: [tenth(move.dx * this.world.width), tenth(move.dy * this.world.height)] };
     if (!move.ended && (move.chunk > 0 || at - move.idsAt >= LIVE_MOVE_ID_REPEAT_MS)) {
-      m.i = move.ids.slice(move.chunk * LIVE_MOVE_ID_CHUNK, (move.chunk + 1) * LIVE_MOVE_ID_CHUNK);
-      if (move.chunk === 0) m.a = move.anchor;
+      if (move.ids.length) m.i = move.ids.slice(move.chunk * LIVE_MOVE_ID_CHUNK, (move.chunk + 1) * LIVE_MOVE_ID_CHUNK);
+      if (move.chunk === 0) { m.a = move.anchor; if (move.box) { m.b = move.box; m.n = move.count; } }
     }
     if (move.ended) { m.e = 1; if (move.cancelled) m.c = 1; }
     return m;
@@ -90,7 +104,7 @@ export class LiveMoveSender {
     if (m.i) {
       move.chunk += 1;
       if (move.chunk * LIVE_MOVE_ID_CHUNK >= move.ids.length) { move.chunk = 0; move.idsAt = at; }
-    }
+    } else if (m.a) move.idsAt = at;
     // Ids still to send go out with the next message, even if the pointer rests.
     move.dirty = move.chunk > 0;
     if (move.dirty) this.onChange?.(false);
@@ -114,17 +128,26 @@ export class LiveMoveReceiver {
     let move = this.peers.get(peerId);
     if (!move || move.s !== m.s) {
       // A new drag. Its first reports may be missed (this viewer joined late): wait for ids.
-      move = { s: m.s, anchorId: null, start: null, ids: new Set(), list: null, target: null, shown: null, ended: false, at: 0 };
+      move = { s: m.s, anchorId: null, start: null, ids: new Set(), list: null, target: null, shown: null, ended: false, at: 0, box: null, count: 0 };
       this.peers.set(peerId, move);
     }
     move.at = this.now();
     if (m.c) { this.peers.delete(peerId); return true; }
+    if (Array.isArray(m.b) && m.b.length === 4 && validPair(m.b.slice(0, 2)) && validPair(m.b.slice(2)) && validPair(m.a)) {
+      move.box = { minX: m.b[0] / this.world.width, minY: m.b[1] / this.world.height, maxX: m.b[2] / this.world.width, maxY: m.b[3] / this.world.height };
+      move.count = Number.isSafeInteger(m.n) && m.n > 0 ? m.n : 0;
+      if (!move.start) move.start = { x: m.a[0] / this.world.width, y: m.a[1] / this.world.height };
+    }
     if (Array.isArray(m.i)) {
       if (validPair(m.a) && validId(m.i[0])) { move.anchorId = m.i[0]; move.start = { x: m.a[0] / this.world.width, y: m.a[1] / this.world.height }; }
+      // A new set (not the same one grown) when ids arrive: a renderer that tagged the
+      // old one sees that it changed.
+      let added = null;
       for (const id of m.i) {
-        if (move.ids.size >= LIVE_MOVE_MAX_IDS) break;
-        if (validId(id) && !move.ids.has(id)) { move.ids.add(id); move.list = null; }
+        if (move.ids.size + (added?.length || 0) >= LIVE_MOVE_MAX_IDS) break;
+        if (validId(id) && !move.ids.has(id)) (added ||= []).push(id);
       }
+      if (added) { move.ids = new Set([...move.ids, ...added]); move.list = null; }
     }
     if (m.e) move.ended = true;
     if (!move.start) return false;
@@ -162,8 +185,25 @@ export class LiveMoveReceiver {
     }
     return { changed, animating };
   }
-  /** Translate operations for what is shown now: display only, never submitted. */
+  /** Moves shown by id: `{ key, ids, anchorId, target }` for the GPU (moveGroups.js). */
+  groups() {
+    const out = [];
+    for (const [peerId, move] of this.peers) if (move.shown && move.ids.size && move.anchorId) out.push({ key: `live:${peerId}`, ids: move.ids, anchorId: move.anchorId, target: move.shown });
+    return out;
+  }
+  /** Where each drag is, for drawing it as a vector: its starting box moved by the shown offset. */
+  vectors() {
+    const out = [];
+    for (const [peerId, move] of this.peers) {
+      if (!move.shown || !move.start || !move.box) continue;
+      out.push({ peerId, box: move.box, count: move.count, byId: move.ids.size > 0, dx: move.shown.x - move.start.x, dy: move.shown.y - move.start.y, ended: move.ended });
+    }
+    return out;
+  }
+  /** Translate operations for what is shown now: display only, never submitted.
+   * Only where the GPU does not show drags (`gpu`): there, groups() does. */
   operations() {
+    if (this.gpu) return [];
     const out = [];
     for (const move of this.peers.values()) {
       if (!move.shown || !move.ids.size) continue;

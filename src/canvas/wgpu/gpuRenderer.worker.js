@@ -33,16 +33,16 @@ self.onmessage=async({data})=>{
       for(const mesh of data.meshes||[]){let ok=false;try{ok=uploadStrokeMesh(renderer,mesh.id,mesh.stroke,mesh.width,mesh.height);}catch{ok=false;}if(ok)meshes.add(mesh.id);else failedMeshes.push(mesh.id);}
       if(data.type==='upload'){uploadedBitmaps.push(...data.textures.map(image=>image.bitmap));self.postMessage({type:'uploaded',layer:data.layer,failedMeshes});return;}
       if(data.scene)renderer.update_scene(data.scene.words,data.scene.ids,data.scene.starts,data.scene.counts);
-      const {camera,viewportWidth,viewportHeight,pixelWidth,pixelHeight,margin,dragOffset}=data;
+      const {camera,viewportWidth,viewportHeight,pixelWidth,pixelHeight,margin,offsets}=data;
       renderer.resize(pixelWidth,pixelHeight);
-      renderer.set_drag_offset?.(dragOffset?.dx||0,dragOffset?.dy||0);
+      if(offsets)renderer.set_groups(offsets);
       const prepared=performance.now();
       if(!renderer.render_frame(camera.x+margin,camera.y+margin,camera.scale,viewportWidth+margin*2,viewportHeight+margin*2))throw Error(renderer.last_error()||'GPU surface unavailable');
       const submitted=performance.now();
       for(const image of data.textures)image.bitmap.close();
       for(const image of uploadedBitmaps.splice(0))image.close();
       const bitmap=canvas.transferToImageBitmap();
-      self.postMessage({type:'frame',layer:data.layer,seq:data.seq,version:data.version,camera,viewportWidth,viewportHeight,margin,dragOffset:dragOffset||null,failedMeshes,meshWaste:renderer.mesh_waste(),bitmap,timings:{sceneMs:prepared-start,submitMs:submitted-prepared,exportMs:performance.now()-submitted,workerMs:performance.now()-start}},[bitmap]);
+      self.postMessage({type:'frame',layer:data.layer,seq:data.seq,version:data.version,camera,viewportWidth,viewportHeight,margin,offsets:offsets||null,failedMeshes,meshWaste:renderer.mesh_waste(),bitmap,timings:{sceneMs:prepared-start,submitMs:submitted-prepared,exportMs:performance.now()-submitted,workerMs:performance.now()-start}},[bitmap]);
     }else if(data.type==='release'){
       for(const id of layerTextures.get(data.layer)||[])renderer?.remove_texture(id);
       for(const id of layerMeshes.get(data.layer)||[])renderer?.remove_mesh(id);

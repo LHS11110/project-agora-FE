@@ -22,6 +22,7 @@ import { createWgpuRenderer, WgpuSceneBatcher } from './wgpu/wgpuEngine.js';
 import { styleRasterKey } from './styling/styledShapeRaster.js';
 import { subscribeStyleImages } from './styling/styleImages.js';
 import { GPU_LOST_EVENT } from './gpuObjects/gpuLostEvent.js';
+import { MOVE_GROUP_SLOTS, groupOffset, moveAnchor, overlaps as holdsAny } from './wgpu/moveGroups.js';
 import InkMeshScene from './wgpu/InkMeshScene.js';
 import { createInkStrokeRenderer, hasStrokeItems } from './inkStrokeRenderer.js';
 import { CONNECTOR_METRICS_EVENT } from './connectors/objectMetrics.js';
@@ -33,6 +34,21 @@ import { mergeDamage, overlaps, paintBounds } from './renderDamage.js';
 import '../components/vector-layer.css';
 
 const EMPTY_PREVIEWS = [];
+const NO_GROUPS = [];
+// Identity of a move group's id set, for telling whether the GPU scene tags it.
+const idSetKeys = new WeakMap(); let nextIdSetKey = 0;
+const idSetKey = ids => { let key = idSetKeys.get(ids); if (!key) idSetKeys.set(ids, key = ++nextIdSetKey); return key; };
+const TRANSLATED_KINDS = new Set(['shape', 'text', 'code']);
+/** World-pixel shift of an item that only moved (same fields but x and y), or null. */
+function translationOnly(before, after, world) {
+  if (!before || !after || before === after || before.kind !== after.kind || !TRANSLATED_KINDS.has(after.kind)) return null;
+  let keys = 0;
+  for (const key in after) { keys++; if (key !== 'x' && key !== 'y' && after[key] !== before[key]) return null; }
+  for (const key in before) keys--;
+  if (keys) return null;
+  const dx = ((Number(after.x) || 0) - (Number(before.x) || 0)) * world.width, dy = ((Number(after.y) || 0) - (Number(before.y) || 0)) * world.height;
+  return Number.isFinite(dx) && Number.isFinite(dy) ? { dx, dy } : null;
+}
 const EMPTY_ITEMS={};
 const GPU_CULL_THRESHOLD = 4096;
 // Rasters uploaded per displayed frame.
@@ -55,7 +71,9 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
     let scrollBuffer = null, scrollBufferContext = null, scenePixelLimit = null;
     const margin=128;
     buffer.className='vector-composite-surface';element.insertBefore(buffer,canvas);
-    let compositor=null,bufferVersion=0,surfaceChanged=false,worldPaintBounds=null,bufferCamera=null,previousPaintCamera=null,previousPaintRatio=0,sceneInputs=null,lastCamera=null,cameraIdleTimer=null,budgetIdleTimer=null,refreshCamera=false,cameraActive=false,cameraIdlePending=false,viewportMetrics=null,textAppearanceCache=null,inkHasContent=false,inkVisibleCount=0,settledDesiredRatio=null,dragPreview=null,previousDragPreview=null,gpuDragIds=null,lastGpuCullKey='';
+    let compositor=null,bufferVersion=0,surfaceChanged=false,worldPaintBounds=null,bufferCamera=null,previousPaintCamera=null,previousPaintRatio=0,sceneInputs=null,lastCamera=null,cameraIdleTimer=null,budgetIdleTimer=null,refreshCamera=false,cameraActive=false,cameraIdlePending=false,viewportMetrics=null,textAppearanceCache=null,inkHasContent=false,inkVisibleCount=0,settledDesiredRatio=null,dragPreview=null,previousDragPreview=null,gpuDragIds=null,lastGpuCullKey='',syncedMotionKey='',appliedMotion=new Map();
+    // Where each move group's anchor was when the GPU scene was last sent (moveGroups.js).
+    const motionAnchors=new Map();
     const activeDragPainted=new Map();
     // Rasters made while the camera moves are capped so one large shadowed or
     // image object cannot block a frame (a 2M px raster took ~40ms); they are
@@ -264,7 +282,7 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         if (!app.threaded || !app.hasFrame || hasPendingGpuSync || gpuSceneDirty || app.scene || app.uploads?.size || app.removed?.size || app.inFlight || app.preparing || app.needsFrame) return false;
         const prev = app.presented;
         if (!prev || prev.version !== app.version) return false;
-        if ((prev.dragOffset?.dx || 0) !== (app.dragOffset?.dx || 0) || (prev.dragOffset?.dy || 0) !== (app.dragOffset?.dy || 0)) return false;
+        if (prev.offsets !== app.offsets && app.offsets?.some((value, i) => value !== (prev.offsets ? prev.offsets[i] : (i % 4 > 1 ? 1 : 0)))) return false;
         if (width !== prev.viewportWidth || height !== prev.viewportHeight) return false;
         const expectedW = Math.round((width + prev.margin * 2) * ratio);
         const expectedH = Math.round((height + prev.margin * 2) * ratio);
@@ -300,10 +318,11 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         if (!app.threaded) reportPresented();
       };
       // Saved ink is tessellated and drawn by the GPU. `inkItems` is what the 2D ink
-      // renderer still owns: live, selected and dragged strokes, strokes whose mesh
-      // is not on screen yet, or everything while no GPU renderer is available.
-      const routedInk = (draft?.id || previewStrokes.length || dragPreview?.ids?.size)
-        ? new Set([...previewStrokes.map(stroke => String(stroke.id)), ...(draft?.id ? [String(draft.id)] : []), ...(dragPreview?.ids || [])].map(String)) : undefined;
+      // renderer still owns: live and selected strokes, strokes whose mesh is not on
+      // screen yet, or everything while no GPU renderer is available. Dragged strokes
+      // keep their meshes: the GPU moves them with their group.
+      const routedInk = (draft?.id || previewStrokes.length)
+        ? new Set([...previewStrokes.map(stroke => String(stroke.id)), ...(draft?.id ? [String(draft.id)] : [])].map(String)) : undefined;
       if (inkMeshes.update({ app: app && !gpuFailed ? app : null, items: sceneInk, world, routed: routedInk, budgetMs: cameraActive ? 1 : 3 })) gpuSceneDirty = true;
       const inkItems = inkMeshes.items2d;
       stats.inkMeshes = inkMeshes.count;
@@ -378,10 +397,18 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         else{for(const id of changed){const before=types.kinds.get(id),item=items[id],after=isRasterText(item)?'rasterText':item?.kind;if(before==='rasterText')types.texts--;if(before==='connector')types.connectors--;if(item)types.kinds.set(id,after);else types.kinds.delete(id);if(after==='rasterText')types.texts++;if(after==='connector')types.connectors++;}types.items=items;}
       }
       const hasAnyInk=Boolean(draft || previewStrokes?.length || hasStrokeItems(inkItems));
+      // A released drag is shown where it was let go until the items are there. With a
+      // GPU that is decided when the scene is sent (syncGpuBatch); otherwise here.
+      if (dragPreview?.settle && !gpu) {
+        const at = moveAnchor(referenceItems?.[dragPreview.settle.anchorId]);
+        const dx = at ? dragPreview.settle.x - at.x : 0, dy = at ? dragPreview.settle.y - at.y : 0;
+        if (Math.abs(dx * world.width) < .05 && Math.abs(dy * world.height) < .05) dragPreview = null;
+        else if (dx !== dragPreview.dx || dy !== dragPreview.dy) dragPreview = { ...dragPreview, dx, dy };
+      }
       const activeDrag = dragPreview?.ids?.size ? dragPreview : null;
-      const dragPx = activeDrag ? { ids: activeDrag.ids, dx: (activeDrag.dx || 0) * world.width, dy: (activeDrag.dy || 0) * world.height } : null;
-      const dragMatchesInk = Boolean(activeDrag && hasAnyInk && [...activeDrag.ids].some(id => inkItems?.[id]));
-      const prevMatchesInk = Boolean(previousDragPreview?.ids && inkHasContent && [...previousDragPreview.ids].some(id => inkItems?.[id]));
+      const dragPx = activeDrag ? { ids: activeDrag.ids, hidden: activeDrag.hidden, dx: (activeDrag.dx || 0) * world.width, dy: (activeDrag.dy || 0) * world.height } : null;
+      const dragMatchesInk = Boolean(activeDrag && hasAnyInk && holdsAny(activeDrag.ids, inkItems, Object.keys(inkItems || EMPTY_ITEMS).length));
+      const prevMatchesInk = Boolean(previousDragPreview?.ids && inkHasContent && holdsAny(previousDragPreview.ids, inkItems, Object.keys(inkItems || EMPTY_ITEMS).length));
       const dragInkChanged = dragPreview !== previousDragPreview && (dragMatchesInk || prevMatchesInk);
       if(hasAnyInk || inkHasContent){
         const nextInkKey=`${quality}:${ratio}:${width}:${height}:${world.width}:${world.height}:${camera.x}:${camera.y}:${camera.scale}:${cameraActive?1:0}`;
@@ -400,9 +427,23 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         inkVisibleCount=0;
         stats.inkObjects=0;
       }
-      const dragMatchesVector = Boolean(activeDrag && [...activeDrag.ids].some(id => records.has(id)));
-      const prevMatchesVector = Boolean(previousDragPreview?.ids && [...previousDragPreview.ids].some(id => records.has(id)));
-      const dragVectorChanged = dragPreview !== previousDragPreview && (dragMatchesVector || prevMatchesVector);
+      const holdsIds = ids => holdsAny(ids, records) || holdsAny(ids, inkMeshes.records);
+      const dragMatchesVector = Boolean(activeDrag && holdsIds(activeDrag.ids));
+      const prevMatchesVector = Boolean(previousDragPreview?.ids && holdsIds(previousDragPreview.ids));
+      // Other move groups this layer draws (someone else's drag, a commit easing in).
+      const motionGroups = gpu && latest.current.moveGroups ? latest.current.moveGroups.list.filter(group => holdsIds(group.ids)) : NO_GROUPS;
+      const motionKey = motionGroups.map(group => `${group.slot}:${idSetKey(group.ids)}`).join(',');
+      const groupsMoved = motionGroups.some(group => appliedMotion.get(group.slot) !== group.target) || appliedMotion.size !== motionGroups.length;
+      const dragVectorChanged = (dragPreview !== previousDragPreview && (dragMatchesVector || prevMatchesVector)) || (gpu && (groupsMoved || motionKey !== syncedMotionKey));
+      const applyMotion = () => {
+        for (let slot = 2; slot < MOVE_GROUP_SLOTS; slot++) if (appliedMotion.has(slot) && !motionGroups.some(group => group.slot === slot)) { app.set_group_offset?.(slot, 0, 0); app.set_group_style?.(slot, 1, 1); appliedMotion.delete(slot); }
+        for (const group of motionGroups) {
+          const { dx, dy } = groupOffset(group, motionAnchors.get(group.slot), world);
+          app.set_group_offset?.(group.slot, dx, dy); app.set_group_style?.(group.slot, group.pose?.scale ?? 1, group.pose?.alpha ?? 1); appliedMotion.set(group.slot, group.target);
+        }
+        // Diagnostics: the shared moves the GPU is drawing, as [slot, count, dx, dy] px.
+        stats.moveGroups = motionGroups.map(group => { const { dx, dy } = groupOffset(group, motionAnchors.get(group.slot), world); return [group.slot, group.ids.size ?? group.ids.length, Math.round(dx), Math.round(dy)]; });
+      };
       const hiddenKey = (!previewStrokes.length && !draft?.id) ? '' : [...previewStrokes.map(stroke=>String(stroke.id)),...(draft?.id?[String(draft.id)]:[])].filter(id=>items[id]).sort().join('|');
       const inputs=[items,types.connectors?routingRevision:0,world.width,world.height,types.connectors?routingRevision:0,types.connectors?metricsRevision:0,hiddenKey,null,ratio,width,height,types.texts?textAppearance.font:'',types.texts?textAppearance.color:'',null,quality,types.texts?fontRevision:0];
       const unchanged=sceneInputs && inputs.every((value,i)=>value===sceneInputs[i]);
@@ -444,16 +485,27 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
       if (cullChanged) gpuSceneDirty = true;
       const syncGpuBatch = (slots) => {
         const useGpuDrag = Boolean(app?.set_drag_offset);
-        const batchDrag = dragPx ? (useGpuDrag ? { ids: dragPx.ids, dx: 0, dy: 0, gpuOffset: true } : dragPx) : null;
+        const batchDrag = dragPx ? (useGpuDrag ? { ids: dragPx.ids, hidden: dragPx.hidden, dx: 0, dy: 0, gpuOffset: true } : dragPx) : null;
         const drawables = stackScene(slots, inkMeshes.drawables());
-        const count = gpuBatcher.sync(app, drawables, batchDrag, preparation.count + inkMeshes.count > GPU_CULL_THRESHOLD ? gpuCullBounds : null);
+        const count = gpuBatcher.sync(app, drawables, batchDrag, preparation.count + inkMeshes.count > GPU_CULL_THRESHOLD ? gpuCullBounds : null, motionGroups.length ? { groups: motionGroups } : null);
+        motionAnchors.clear();
+        for (const group of motionGroups) motionAnchors.set(group.slot, moveAnchor(referenceItems?.[group.anchorId]));
+        syncedMotionKey = motionKey; applyMotion();
         inkMeshes.synced(app.version ?? 0);
         for (const id of confirmedSnapshots.keys()) if (records.get(id)?.item.__snapshot !== confirmedSnapshots.get(id)) confirmedSnapshots.delete(id);
         for (const record of capturedRecords) {
           if (confirmedSnapshots.get(record.id) !== record.item.__snapshot && !unconfirmedSnapshots.has(record.id)) unconfirmedSnapshots.set(record.id, { key: record.item.__snapshot, version: app.version ?? 0 });
         }
         gpuDragIds = useGpuDrag ? (dragPx?.ids || null) : null;
-        app.set_drag_offset?.(dragPx ? dragPx.dx : 0, dragPx ? dragPx.dy : 0);
+        let localDx = dragPx ? dragPx.dx : 0, localDy = dragPx ? dragPx.dy : 0;
+        // Released: offset from where this scene has the anchor. Once the items are where
+        // the drag let go, this scene needs none and the drag is over.
+        if (dragPreview?.settle) {
+          const at = moveAnchor(referenceItems?.[dragPreview.settle.anchorId]);
+          if (at) { localDx = (dragPreview.settle.x - at.x) * world.width; localDy = (dragPreview.settle.y - at.y) * world.height; }
+          if (!at || (Math.abs(localDx) < .05 && Math.abs(localDy) < .05)) { localDx = localDy = 0; dragPreview = null; }
+        }
+        app.set_drag_offset?.(localDx, localDy);
         lastGpuCullKey = gpuCullKey;
         return count;
       };
@@ -504,10 +556,11 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         if (gpu) {
           try {
             const nextDragIds = dragPx?.ids || null;
-            const uniformOnly = Boolean(app?.set_drag_offset && !gpuSceneDirty && gpuDragIds === nextDragIds);
+            const uniformOnly = Boolean(app?.set_drag_offset && !gpuSceneDirty && gpuDragIds === nextDragIds && motionKey === syncedMotionKey);
             let didSync = false;
             if (uniformOnly) {
-              app.set_drag_offset(dragPx ? dragPx.dx : 0, dragPx ? dragPx.dy : 0);
+              if (dragPreview !== previousDragPreview) app.set_drag_offset(dragPx ? dragPx.dx : 0, dragPx ? dragPx.dy : 0);
+              applyMotion();
             } else {
               gpuSceneDirty = true;
               if (!app.threaded || (!app.inFlight && !app.preparing)) {
@@ -544,7 +597,21 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         const compatible=sceneInputs && !qualityRefresh && inputs.every((value,i)=>i===0 || value===sceneInputs[i]);
         preparationQueue.setItems(items);
         partial=compatible && preparation && (unchanged || preparationQueue.changedIds!==null);
-        if(partial){const nextBudget=computeScenePixelBudget();if(nextBudget<preparation.pixelBudget*.8){clearTimeout(budgetIdleTimer);budgetIdleTimer=setTimeout(()=>{sceneInputs=null;schedule();},240);}preparation.pixelBudget=nextBudget;preparationQueue.invalidate([...new Set([...(unchanged ? [] : preparationQueue.changedIds), ...[...readyImageIds].filter(id=>preparationQueue.positions.has(id))])]);sceneInputs=inputs;sceneInputs.quality=preparation.lowestQuality;}
+        if(partial){const nextBudget=computeScenePixelBudget();if(nextBudget<preparation.pixelBudget*.8){clearTimeout(budgetIdleTimer);budgetIdleTimer=setTimeout(()=>{sceneInputs=null;schedule();},240);}preparation.pixelBudget=nextBudget;
+          // Objects that only moved keep their pixels: shift them here, all in this frame,
+          // instead of revisiting each within the preparation budget. A large move would
+          // otherwise land over many frames, each object jumping on its own.
+          const revisit=[];
+          for(const id of unchanged ? [] : preparationQueue.changedIds){
+            const record=records.get(id),shift=record&&!record.hidden&&record.descriptor?translationOnly(record.item,items[id],world):null;
+            if(!shift){revisit.push(id);continue;}
+            if(!gpu&&record.paintedBounds)damage.push(record.paintedBounds);
+            record.item=items[id];record.descriptor={...record.descriptor,x:record.descriptor.x+shift.dx,y:record.descriptor.y+shift.dy};
+            if(record.paintedBounds)record.paintedBounds={minX:record.paintedBounds.minX+shift.dx,minY:record.paintedBounds.minY+shift.dy,maxX:record.paintedBounds.maxX+shift.dx,maxY:record.paintedBounds.maxY+shift.dy};
+            if(gpu)paintIndexValid=false;else{damage.push(record.paintedBounds);expandBounds(record.paintedBounds);if(paintIndexValid)paintIndex.update(record,record.slotIndex);}
+            structuralGpuChange=true;
+          }
+          preparationQueue.invalidate([...new Set([...revisit, ...[...readyImageIds].filter(id=>preparationQueue.positions.has(id))])]);sceneInputs=inputs;sceneInputs.quality=preparation.lowestQuality;}
         else {
         preparationQueue.restart();
         stats.sceneEnumerations=preparationQueue.enumerations;
@@ -734,6 +801,10 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
             presentGpu(true);
           } else {
             drawn = app.threaded ? 0 : preparation.count;
+            // Moves go on while the scene waits to be sent: the scene on the GPU has the
+            // same members, so only their offsets change.
+            if (dragPreview !== previousDragPreview && gpuDragIds === (dragPx?.ids || null) && !dragPreview?.settle) app.set_drag_offset?.(dragPx ? dragPx.dx : 0, dragPx ? dragPx.dy : 0);
+            if (motionKey === syncedMotionKey) applyMotion();
             presentGpu(false);
           }
         } catch (error) { stats.gpuError = String(error); fallBackToCanvas(); return; }
@@ -993,6 +1064,8 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
       cancelScheduledRender();
       render();
     });
+    // Other move groups: their offsets are drawn with the next frame.
+    const stopMoveGroups = latest.current.moveGroups?.subscribe(() => { if (!disposed) schedule(); });
     const observer = new ResizeObserver(([entry])=>{viewportMetrics={width:entry.contentRect.width,height:entry.contentRect.height};schedule();}); observer.observe(element);
     const themeObserver=new MutationObserver(appearanceChanged);const themeRoot=element.closest('[data-theme]');if(themeRoot)themeObserver.observe(themeRoot,{attributes:true,attributeFilter:['data-theme']});
     const stage=element.closest('.canvas-stage');
@@ -1006,7 +1079,7 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
     const stopStyleImages = subscribeStyleImages(() => { sceneInputs = null; schedule(); });
     element.dataset.renderer = 'canvas2d';schedule();
     return () => {
-      stopStyleImages();
+      stopStyleImages(); stopMoveGroups?.();
       disposed = true;delete element.__agoraGpuRenderer;cameraIdleTimer?.cancel();clearTimeout(budgetIdleTimer);clearTimeout(gpuReleaseTimer); cancelScheduledRender(); scheduleChannel?.port1?.close?.(); scheduleChannel?.port2?.close?.();
       observer.disconnect();themeObserver.disconnect();stage?.removeEventListener('agora-camera',cameraChanged); window.removeEventListener(CONNECTOR_METRICS_EVENT,metricsChanged);
       document.fonts?.removeEventListener('loadingdone',fontsLoaded);

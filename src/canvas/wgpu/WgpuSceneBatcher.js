@@ -2,6 +2,8 @@ const WORDS_PER_INSTANCE = 12;
 // Batches with this texture id draw an ink mesh: their start is the mesh id.
 const MESH_BATCH = 0x80000000;
 const DEG_TO_RAD = Math.PI / 180;
+/** This user's drag. Other move groups (moveGroups.js) take 2..15. */
+export const LOCAL_MOVE_GROUP = 1;
 
 export class WgpuSceneBatcher {
   constructor() {
@@ -41,7 +43,13 @@ export class WgpuSceneBatcher {
     this.batchCounts = counts;
   }
 
-  sync(renderer, ordered, dragPreview = null, cullBounds = null) {
+  /**
+   * `dragPreview`: this user's drag (group 1). `motion.groups`: other objects moving
+   * together, `{ slot, ids }` (moveGroups.js). Members of a group are tagged once here;
+   * moving them afterwards is a uniform write (set_group_offset), whatever their number.
+   * `motion.hidden`: ids not drawn for now.
+   */
+  sync(renderer, ordered, dragPreview = null, cullBounds = null, motion = null) {
     const length = ordered.length;
     this.ensureCapacity(length);
     const f32 = this.f32;
@@ -53,6 +61,12 @@ export class WgpuSceneBatcher {
     const gpuOffset = Boolean(dragPreview?.gpuOffset && dragIds?.size);
     const dragDx = !gpuOffset && dragIds?.size ? (dragPreview.dx || 0) : 0;
     const dragDy = !gpuOffset && dragIds?.size ? (dragPreview.dy || 0) : 0;
+    const groups = motion?.groups?.length ? motion.groups : null, hiddenIds = motion?.hidden?.size ? motion.hidden : dragPreview?.hidden?.size ? dragPreview.hidden : null;
+    const groupOf = id => {
+      if (dragIds && dragIds.has(id)) return gpuOffset ? LOCAL_MOVE_GROUP : 0;
+      if (groups) for (let g = 0; g < groups.length; g++) if (groups[g].ids.has(id)) return groups[g].slot;
+      return 0;
+    };
     const useCull = Boolean(
       cullBounds &&
       Number.isFinite(cullBounds.minX) &&
@@ -71,10 +85,10 @@ export class WgpuSceneBatcher {
 
     for (let i = 0; i < length; i++) {
       const record = ordered[i];
-      if (!record || record.hidden) continue;
+      if (!record || record.hidden || (hiddenIds && hiddenIds.has(record.id))) continue;
       if (record.mesh) {
-        const pb = record.paintedBounds;
-        if (useCull && pb && (pb.maxX < cMinX || pb.minX > cMaxX || pb.maxY < cMinY || pb.minY > cMaxY)) continue;
+        const pb = record.paintedBounds, meshGroup = groupOf(record.id);
+        if (useCull && !meshGroup && pb && (pb.maxX < cMinX || pb.minX > cMaxX || pb.maxY < cMinY || pb.minY > cMaxY)) continue;
         if (batchCount === this.batchCapacity) {
           this.ensureBatchCapacity(batchCount + 1);
           batchTexIds = this.batchTexIds;
@@ -84,7 +98,8 @@ export class WgpuSceneBatcher {
         currentTexId = MESH_BATCH;
         batchTexIds[batchCount] = MESH_BATCH;
         batchStarts[batchCount] = record.mesh;
-        batchCounts[batchCount] = 1;
+        // A mesh batch's count names its group: 1 + group.
+        batchCounts[batchCount] = 1 + meshGroup;
         batchCount++;
         continue;
       }
@@ -93,8 +108,9 @@ export class WgpuSceneBatcher {
       const raster = record.raster;
       if (!handle || !descriptor || !raster) continue;
 
-      const shifted = Boolean(dragIds && dragIds.has(record.id));
-      if (useCull && !shifted && record.paintedBounds) {
+      const group = groupOf(record.id);
+      const shifted = Boolean(dragIds && !gpuOffset && dragIds.has(record.id));
+      if (useCull && !group && !shifted && record.paintedBounds) {
         const pb = record.paintedBounds;
         if (pb.maxX < cMinX || pb.minX > cMaxX || pb.maxY < cMinY || pb.minY > cMaxY) {
           continue;
@@ -117,7 +133,7 @@ export class WgpuSceneBatcher {
       f32[base + 10] = (descriptor.rotation || 0) * DEG_TO_RAD;
       const tint = record.tint;
       const rgb = tint === null || tint === undefined ? 0xffffff : (tint & 0xffffff);
-      u32[base + 11] = (shifted && gpuOffset ? (rgb | 0x80000000) : rgb) >>> 0;
+      u32[base + 11] = (rgb | (group << 24)) >>> 0;
 
       const texId = handle.texId >>> 0;
       if (batchCount > 0 && currentTexId === texId) {

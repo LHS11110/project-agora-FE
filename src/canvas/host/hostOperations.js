@@ -13,10 +13,19 @@ export const HOST_VERSION_FIELD = '__host_version';
 const reservedId = id => typeof id !== 'string' || !id || id.length > 128 || ['__proto__', 'constructor', 'prototype'].includes(id);
 
 export const operationIds = operation => operation?.action === 'translate' ? operation.ids : [operation?.id];
-export function validateTranslation(operation) {
-  if (!Array.isArray(operation.ids) || !operation.ids.length || operation.ids.length > 10000
+// One translate the server accepts carries at most this many ids; a larger move is
+// sent as several (splitTranslation).
+export const TRANSLATE_MAX_IDS = 10000;
+export function validateTranslation(operation, maxIds = TRANSLATE_MAX_IDS) {
+  if (!Array.isArray(operation.ids) || !operation.ids.length || operation.ids.length > maxIds
     || operation.ids.some(reservedId) || new Set(operation.ids).size !== operation.ids.length
     || !Number.isFinite(operation.dx) || !Number.isFinite(operation.dy)) throw new Error('올바른 이동 벡터와 객체 ID가 필요합니다.');
+}
+export function splitTranslation(operation) {
+  if (operation.ids.length <= TRANSLATE_MAX_IDS) return [operation];
+  const parts = [];
+  for (let i = 0; i < operation.ids.length; i += TRANSLATE_MAX_IDS) parts.push({ ...operation, ids: operation.ids.slice(i, i + TRANSLATE_MAX_IDS) });
+  return parts;
 }
 export function translateItem(item, dx, dy) {
   return item.kind === 'stroke'

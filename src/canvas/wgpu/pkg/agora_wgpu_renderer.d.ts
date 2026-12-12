@@ -22,6 +22,7 @@ export class WgpuCanvasRenderer {
      * Share of mesh storage still occupied by removed strokes (0 to 1).
      */
     mesh_waste(): number;
+    move_groups(): number;
     remove_mesh(mesh_id: number): void;
     /**
      * Drop a layer's scene; the active scene is emptied instead.
@@ -35,7 +36,20 @@ export class WgpuCanvasRenderer {
      * WebGL context and surface) then serves every depth layer of a canvas.
      */
     select_scene(scene_id: number): void;
+    /**
+     * This user's drag: group 1.
+     */
     set_drag_offset(dx: number, dy: number): void;
+    set_group_offset(group: number, dx: number, dy: number): void;
+    /**
+     * Scale (about each object's centre; ink keeps its size) and opacity of a group.
+     */
+    set_group_style(group: number, scale: number, alpha: number): void;
+    /**
+     * Every group at once, four values each (as set_group_offset, set_group_style):
+     * `values[4 * g..4 * g + 4]` for group g. Group 0 is left alone.
+     */
+    set_groups(values: Float32Array | number[]): void;
     /**
      * Tessellate one ink stroke. `coords` are x,y pairs relative to (origin_x, origin_y)
      * split into closed contours by `contour_lengths` (points each); `fills` is a
@@ -71,6 +85,7 @@ export interface InitOutput {
     readonly wgpucanvasrenderer_lose_device: (a: number) => void;
     readonly wgpucanvasrenderer_mesh_count: (a: number) => number;
     readonly wgpucanvasrenderer_mesh_waste: (a: number) => number;
+    readonly wgpucanvasrenderer_move_groups: (a: number) => number;
     readonly wgpucanvasrenderer_remove_mesh: (a: number, b: number) => void;
     readonly wgpucanvasrenderer_remove_scene: (a: number, b: number) => void;
     readonly wgpucanvasrenderer_remove_texture: (a: number, b: number) => void;
@@ -78,6 +93,9 @@ export interface InitOutput {
     readonly wgpucanvasrenderer_resize: (a: number, b: number, c: number) => void;
     readonly wgpucanvasrenderer_select_scene: (a: number, b: number) => void;
     readonly wgpucanvasrenderer_set_drag_offset: (a: number, b: number, c: number) => void;
+    readonly wgpucanvasrenderer_set_group_offset: (a: number, b: number, c: number, d: number) => void;
+    readonly wgpucanvasrenderer_set_group_style: (a: number, b: number, c: number, d: number) => void;
+    readonly wgpucanvasrenderer_set_groups: (a: number, b: number, c: number) => void;
     readonly wgpucanvasrenderer_set_mesh: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
     readonly wgpucanvasrenderer_update_scene: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
     readonly wgpucanvasrenderer_upload_canvas_subtexture: (a: number, b: number, c: any, d: number, e: number, f: number, g: number) => number;
@@ -86,10 +104,10 @@ export interface InitOutput {
     readonly wasm_bindgen__convert__closures_____invoke__h20c71f1a90c3e0fb: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen__convert__closures_____invoke__h21e7be30f19a858b: (a: number, b: number, c: any, d: any) => void;
     readonly wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_28: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_29: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_32: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_33: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen__convert__closures_____invoke__h2bb8a541ec1b0ebd: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__h2bb8a541ec1b0ebd_27: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen__convert__closures_____invoke__h2bb8a541ec1b0ebd_31: (a: number, b: number, c: any) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;

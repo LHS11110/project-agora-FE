@@ -11,7 +11,7 @@ function selectionBounds(selection) {
     maxX: Math.max(start.x, end.x), maxY: Math.max(start.y, end.y) };
 }
 
-function cursorColor(nickname, tagNumber) {
+export function cursorColor(nickname, tagNumber) {
   const identity = `${nickname || ''}#${tagNumber ?? ''}`;
   let hash = 2166136261;
   for (let index = 0; index < identity.length; index += 1) {

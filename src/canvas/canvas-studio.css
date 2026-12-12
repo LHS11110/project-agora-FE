@@ -672,3 +672,9 @@ body .app-shell.is-canvas-shell .app-sidebar>.brand-lockup>.frelog-wordmark{disp
 .alignment-guides-layer .alignment-guide-line{stroke:#e5486f}
 .alignment-guides-layer .alignment-gap line{stroke:#e5486f}
 .alignment-guides-layer .alignment-gap text{fill:#e5486f;stroke:none;font-family:var(--fl-font,system-ui,sans-serif);font-weight:600;paint-order:stroke}
+.move-vector-layer{position:absolute;inset:0;overflow:visible;pointer-events:none;z-index:5}
+.move-vector-layer .move-vector{fill:none;stroke:currentColor}
+.move-vector-layer .move-vector-origin{stroke-dasharray:var(--move-dash);opacity:.45}
+.move-vector-layer .move-vector-box{fill:currentColor;fill-opacity:.06}
+.move-vector-layer .move-vector-arrow{stroke-linecap:round;stroke-linejoin:round}
+.move-vector-layer .move-vector-label{fill:currentColor;stroke:none;font-weight:600;font-variant-numeric:tabular-nums}

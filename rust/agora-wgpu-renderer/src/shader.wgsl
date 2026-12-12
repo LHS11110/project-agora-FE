@@ -5,8 +5,10 @@ struct CameraUniform {
     _pad0: f32,
     viewport_width: f32,
     viewport_height: f32,
-    drag_dx: f32,
-    drag_dy: f32,
+    _pad1: f32,
+    _pad2: f32,
+    // Per move group (lib.rs MOVE_GROUPS): world-pixel offset, scale, opacity.
+    groups: array<vec4<f32>, 64>,
 };
 
 @group(0) @binding(0)
@@ -43,16 +45,15 @@ fn vs_main(
         2.0 / max(1.0, camera.viewport_width),
         2.0 / max(1.0, camera.viewport_height),
     );
-    let is_dragged = (instance.tint & 0x80000000u) != 0u;
-    let drag_shift = select(vec2<f32>(0.0, 0.0), vec2<f32>(camera.drag_dx, camera.drag_dy), is_dragged);
-    let world_center = instance.center + drag_shift;
+    let group = camera.groups[(instance.tint >> 24u) & 0x3fu];
+    let world_center = instance.center + group.xy;
     let screen_center = world_center * camera.camera_scale + vec2<f32>(camera.camera_x, camera.camera_y);
     let ndc_center = vec2<f32>(
         screen_center.x * ndc_scale.x - 1.0,
         1.0 - screen_center.y * ndc_scale.y,
     );
     let box_center = instance.offset + instance.size * 0.5;
-    let half_diag = (length(box_center) + length(instance.size) * 0.5) * camera.camera_scale;
+    let half_diag = (length(box_center) + length(instance.size) * 0.5) * camera.camera_scale * max(group.z, 1.0);
     let cull_margin = vec2<f32>(half_diag * ndc_scale.x, half_diag * ndc_scale.y);
 
     var out: VertexOutput;
@@ -75,7 +76,7 @@ fn vs_main(
         default: { corner = vec2<f32>(1.0, 1.0); }
     }
 
-    let local = instance.offset + corner * instance.size;
+    let local = (instance.offset + corner * instance.size) * group.z;
     var rotated = local;
     if (instance.rotation != 0.0) {
         let c = cos(instance.rotation);
@@ -97,7 +98,7 @@ fn vs_main(
 
     out.clip_position = vec4<f32>(ndc, 0.0, 1.0);
     out.uv = mix(instance.uv_min, instance.uv_max, corner);
-    out.tint = vec4<f32>(r, g, b, 1.0);
+    out.tint = vec4<f32>(r, g, b, group.w);
     out.uv_bounds = vec4<f32>(min(instance.uv_min, instance.uv_max), max(instance.uv_min, instance.uv_max));
     return out;
 }
@@ -126,7 +127,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         }
         tex = sum / f32(n * n);
     }
-    return vec4<f32>(tex.rgb * in.tint.rgb, tex.a * in.tint.a);
+    // Premultiplied: opacity scales every channel.
+    return vec4<f32>(tex.rgb * in.tint.rgb, tex.a) * in.tint.a;
 }
 
 struct MeshOutput {
@@ -136,8 +138,9 @@ struct MeshOutput {
 
 // Ink strokes: world-space triangles with a premultiplied vertex color.
 @vertex
-fn vs_mesh(@location(0) position: vec2<f32>, @location(1) color: vec4<f32>) -> MeshOutput {
-    let screen = position * camera.camera_scale + vec2<f32>(camera.camera_x, camera.camera_y);
+fn vs_mesh(@location(0) position: vec2<f32>, @location(1) color: vec4<f32>, @location(2) group_id: u32) -> MeshOutput {
+    let group = camera.groups[group_id];
+    let screen = (position + group.xy) * camera.camera_scale + vec2<f32>(camera.camera_x, camera.camera_y);
     var out: MeshOutput;
     out.clip_position = vec4<f32>(
         screen.x * 2.0 / max(1.0, camera.viewport_width) - 1.0,
@@ -145,7 +148,7 @@ fn vs_mesh(@location(0) position: vec2<f32>, @location(1) color: vec4<f32>) -> M
         0.0,
         1.0,
     );
-    out.color = color;
+    out.color = color * group.w;
     return out;
 }
 

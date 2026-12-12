@@ -196,6 +196,10 @@ import { normalizeTableCount, resizeTableData, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS
 import { initialVideoFields } from '../canvas/media/mediaModel.js';
 import { createGuideStore } from '../canvas/alignmentGuides.js';
 import AlignmentGuidesOverlay from '../canvas/AlignmentGuidesOverlay.jsx';
+import MoveVectorOverlay, { createMoveVectorStore } from '../canvas/MoveVectorOverlay.jsx';
+import { MoveGroups, OUTLINE_SELECTION_LIMIT, moveAnchor, selectionBox } from '../canvas/wgpu/moveGroups.js';
+import { GpuAnimations, UNSEEN_POSE, gpuPlayable } from '../canvas/portfolio/gpuAnimation.js';
+import { cursorColor } from '../components/canvas/RemoteCursorLayer.jsx';
 import { installSoundUnlock, playSoundCue } from '../canvas/audio/soundEffects.js';
 import { useAuth } from '../state/AuthContext.jsx';
 
@@ -510,8 +514,13 @@ function CanvasWorkspace() {
     setToast('');
     return trackUpload(name);
   };
+  // Objects moving together are moved by the GPU as one group (canvas/wgpu/moveGroups.js),
+  // and moves too large to show by object are drawn as vectors (MoveVectorOverlay).
+  const moveGroups = useMemo(() => new MoveGroups(), []);
+  const moveVectors = useMemo(createMoveVectorStore, []);
+  const motionRef = useRef(null);
   const { receiveLiveMove, dropLiveMove, beginObjectMove, previewObjectMove, finishObjectMove, undo, undoCount, items, setItems, patchItems, moveItems, flushMoves, committedItemsRef, status: hostStatus, sessionRef: hostSessionRef, receiveServerItems, receiveServerEvent } = useServerCanvas({
-    accessRef, itemsRef, peerMeshRef, wsRef, rtcWsRef, collaborativeDocsRef, collaborativeBaseDocsRef, setToast, setDirtyItems, reconnectRequestRef, onItemsPublished: (draft, ids) => { webAssetStore.update(draft, ids); projectStore.update(draft, ids); frameStore.update(draft, ids); animationStore.update(draft, ids); },
+    accessRef, itemsRef, peerMeshRef, wsRef, rtcWsRef, collaborativeDocsRef, collaborativeBaseDocsRef, setToast, setDirtyItems, reconnectRequestRef, motionRef, onItemsPublished: (draft, ids) => { webAssetStore.update(draft, ids); projectStore.update(draft, ids); frameStore.update(draft, ids); animationStore.update(draft, ids); },
   });
   remoteLiveMoveRef.current = { receive: receiveLiveMove, drop: dropLiveMove };
   projectStore.actions = {
@@ -1588,18 +1597,42 @@ function CanvasWorkspace() {
     && items[id]?.animationPlayback?.action !== 'play')) : null, [portfolioViewing, presentationPage, cursor, items]);
   const usesOverview = useMemo(() => portfolioEntries.some(({ item }) => Boolean(item.runtimeRole) || !['shape', 'stroke', 'connector'].includes(item.kind)), [portfolioEntries, items[selectedItemId]?.renderMode]);
   const representationScale = usesOverview ? overviewScale(zoomingActive ? (camera.detailScale ?? camera.scale) : Math.min(camera.scale, camera.detailScale ?? camera.scale)) : 1;
-  const selectedObjectIdsKey = selectedItemIds.filter(id => Boolean(items[id])).join('|');
-  const selectedObjectIds = useMemo(() => selectedItemIds.filter(id => Boolean(items[id])), [selectedObjectIdsKey]);
+  // Recomputed when the selection or the items change, not on every render (a large
+  // selection made this a join of every selected id per frame).
+  const selectedObjectIdsRef = useRef([]);
+  const selectedObjectIds = useMemo(() => {
+    const next = selectedItemIds.filter(id => Boolean(items[id])), previous = selectedObjectIdsRef.current;
+    if (previous.length === next.length && next.every((id, i) => id === previous[i])) return previous;
+    return (selectedObjectIdsRef.current = next);
+  }, [selectedItemIds, items]);
   const selectedObjectIdSet = useMemo(() => (selectedObjectIds.length ? new Set(selectedObjectIds) : EMPTY_ID_SET), [selectedObjectIds]);
   const domSelection = useMemo(() => (selectedObjectIdSet.size > 0 && selectedObjectIdSet.size <= 64 ? selectedObjectIdSet : EMPTY_ID_SET), [selectedObjectIdSet]);
+  // Large selections are drawn as one box, not as an outline per object.
+  const outlinedSelection = selectedObjectIdSet.size > OUTLINE_SELECTION_LIMIT ? EMPTY_ID_SET : selectedObjectIdSet;
   // Objects whose DOM has been captured are drawn by the GPU until they are used.
   const gpuStore = useMemo(() => createGpuObjectStore(), []);
   const gpuObjects = useSyncExternalStore(gpuStore.subscribe, gpuStore.getSnapshot, gpuStore.getSnapshot);
   // With a GPU, it draws every object (SceneViewModel `only`). DOM shows only what the
   // GPU cannot: an object being edited, live content, a playing animation, and a
   // capture that failed or has not reached the screen after an edit.
-  const gpuOnly = !portfolioViewing && gpuStore.enabled;
+  // Presentations too: animations are played by the GPU (gpuAnimation.js).
+  const gpuOnly = gpuStore.enabled;
   gpuStore.keepStale = gpuOnly;
+  const peerListRef = useRef(peerList); peerListRef.current = peerList;
+  motionRef.current = gpuOnly ? {
+    groups: moveGroups,
+    onVectors: vectors => moveVectors.setRemote(vectors.filter(vector => !vector.byId).map(vector => {
+      const peer = peerListRef.current.find(candidate => candidate.peer_id === vector.peerId);
+      return { ...vector, name: peer?.nickname, color: peer ? cursorColor(peer.nickname, peer.tag_number) : undefined };
+    })),
+  } : null;
+  useEffect(() => { if (!gpuOnly) { for (const group of moveGroups.list) moveGroups.delete(group.key); moveVectors.setRemote([]); } }, [gpuOnly, moveGroups, moveVectors]);
+  // A move that ended lets go once these items have its objects where it put them.
+  useEffect(() => { moveGroups.settle(items, boardSize); }, [items, moveGroups, boardSize]);
+  // GPU-only: animations of objects the GPU draws are played by it (gpuAnimation.js).
+  const gpuAnimations = useMemo(() => new GpuAnimations(moveGroups), [moveGroups]);
+  useEffect(() => { if (gpuOnly) gpuAnimations.update(items); else gpuAnimations.stop(); }, [gpuAnimations, items, gpuOnly]);
+  useEffect(() => () => gpuAnimations.stop(), [gpuAnimations]);
   const styleImagesReady = useSyncExternalStore(subscribeStyleImages, styleImagesVersion, styleImagesVersion);
   const styledDomIds = useMemo(() => {
     if (gpuOnly) return EMPTY_ID_SET;
@@ -1630,8 +1663,23 @@ function CanvasWorkspace() {
   }, [hiddenCandidates, previewHiddenEffective, revealNow]);
   const sceneModelRef = useRef(null); if (!sceneModelRef.current) sceneModelRef.current = new SceneViewModel();
   // GPU-only: objects whose DOM is what shows.
-  const paintIds = useMemo(() => new Set([...liveContentIds, ...visibilityDomIds, ...(pendingEntrance || []), editingId, connectionStartId].filter(id => id != null).map(String)),
-    [liveContentIds, visibilityDomIds, pendingEntrance, editingId, connectionStartId]);
+  // GPU-only: an entrance the GPU can play waits as an undrawn GPU object (its group's
+  // opacity is 0) and plays from there (gpuAnimation.js); the others wait in the DOM.
+  const gpuEntranceRef = useRef(null);
+  const { domEntrance, gpuEntrance } = useMemo(() => {
+    if (!gpuOnly || !pendingEntrance?.size) return { domEntrance: pendingEntrance, gpuEntrance: null };
+    const dom = new Set(), gpu = new Set();
+    for (const id of pendingEntrance) (items[id] && gpuPlayable(items[id], items[id].animation?.effect) ? gpu : dom).add(String(id));
+    const previous = gpuEntranceRef.current;
+    // The same members keep the same set: a new set re-tags the objects on the GPU.
+    const stable = previous && previous.size === gpu.size && [...gpu].every(id => previous.has(id)) ? previous : gpu;
+    gpuEntranceRef.current = stable;
+    return { domEntrance: dom.size ? dom : null, gpuEntrance: stable.size ? stable : null };
+  }, [gpuOnly, pendingEntrance, items]);
+  useEffect(() => { if (gpuEntrance) moveGroups.pose('present:unseen', gpuEntrance, UNSEEN_POSE); else moveGroups.delete('present:unseen'); }, [gpuEntrance, moveGroups]);
+  useEffect(() => () => moveGroups.delete('present:unseen'), [moveGroups]);
+  const paintIds = useMemo(() => new Set([...liveContentIds, ...visibilityDomIds, ...(domEntrance || []), editingId, connectionStartId].filter(id => id != null).map(String)),
+    [liveContentIds, visibilityDomIds, domEntrance, editingId, connectionStartId]);
   // GPU-only: an object just edited keeps its DOM until its new capture is on screen.
   const [editedIds, setEditedIds] = useState(EMPTY_ID_SET);
   const editedAtRef = useRef(new Map()), lastEditingRef = useRef(null);
@@ -1649,9 +1697,9 @@ function CanvasWorkspace() {
     const timer = setTimeout(() => setEditedIds(current => new Set(current)), 1000);
     return () => clearTimeout(timer);
   }, [editedIds, gpuObjects, items, gpuStore]);
-  const inUseIds = useMemo(() => gpuOnly ? paintIds : new Set([...liveContentIds, ...selectedObjectIdSet, ...visibilityDomIds, ...(pendingEntrance || []), editingId, connectionStartId].filter(Boolean).map(String)),
-    [gpuOnly, paintIds, liveContentIds, selectedObjectIdSet, visibilityDomIds, pendingEntrance, editingId, connectionStartId]);
-  const gpuActive = !portfolioViewing;
+  const inUseIds = useMemo(() => gpuOnly ? paintIds : new Set([...liveContentIds, ...selectedObjectIdSet, ...visibilityDomIds, ...(domEntrance || []), editingId, connectionStartId].filter(Boolean).map(String)),
+    [gpuOnly, paintIds, liveContentIds, selectedObjectIdSet, visibilityDomIds, domEntrance, editingId, connectionStartId]);
+  const gpuActive = true;
   const pointerPositionRef = useRef(null), locatePointer = useCallback(event => pointerPositionRef.current(event), []);
   const hoveredDomId = useGpuObjects({ store: gpuStore, sceneRef, boardRef, active: gpuActive && (gpuOnly || activeTool === 'select'), gpuOnly, items, domIds: inUseIds, world: boardSize, camera, spatialIndex, hitOrder: sceneModelRef.current?.hitOrder, pointerPosition: locatePointer, runtimeStore, editorsByItem,
     resetKey: `${canvasId}:${theme}:${getLocale()}:${boardSize.width}x${boardSize.height}:${canWriteCanvas}` });
@@ -1668,11 +1716,11 @@ function CanvasWorkspace() {
       if (!paintIds.size && !handoverIds.size && !domSelection.size && hoveredDomId == null) return EMPTY_ID_SET;
       return new Set([...paintIds, ...handoverIds, ...domSelection, hoveredDomId].filter(id => id != null).map(String));
     }
-    if (hoveredDomId == null && !liveContentIds.length && !domSelection.size && !styledDomIds.size && !visibilityDomIds.size && !pendingEntrance?.size && editingId == null && connectionStartId == null) {
+    if (hoveredDomId == null && !liveContentIds.length && !domSelection.size && !styledDomIds.size && !visibilityDomIds.size && !domEntrance?.size && editingId == null && connectionStartId == null) {
       return EMPTY_ID_SET;
     }
-    return new Set([...liveContentIds, ...domSelection, ...styledDomIds, ...visibilityDomIds, ...(pendingEntrance || []), editingId, connectionStartId, hoveredDomId].filter(Boolean));
-  }, [gpuOnly, paintIds, handoverIds, hoveredDomId, domSelection, styledDomIds, visibilityDomIds, pendingEntrance, editingId, connectionStartId, liveContentIds]);
+    return new Set([...liveContentIds, ...domSelection, ...styledDomIds, ...visibilityDomIds, ...(domEntrance || []), editingId, connectionStartId, hoveredDomId].filter(Boolean));
+  }, [gpuOnly, paintIds, handoverIds, hoveredDomId, domSelection, styledDomIds, visibilityDomIds, domEntrance, editingId, connectionStartId, liveContentIds]);
   const sceneIds = useMemo(() => (gpuOnly ? new Set([...paintIds, ...handoverIds])
     : new Set([...visibleEntries.map(entry => String(entry.id)), ...selectedObjectIdSet, ...(editingId == null ? [] : [String(editingId)])])), [gpuOnly, paintIds, handoverIds, visibleEntries, selectedObjectIdSet, editingId]);
   const warmIds = useWarmCapture({ store: gpuStore, items, active: gpuActive && (gpuOnly || activeTool === 'select'), sceneIds, keepDom: gpuOnly ? sceneIds : sceneDomIds, boardRef, gpuOnly,
@@ -1680,7 +1728,27 @@ function CanvasWorkspace() {
     center: () => ({ x: (viewportSize.width / 2 - camera.x) / (camera.scale * boardSize.width), y: (viewportSize.height / 2 - camera.y) / (camera.scale * boardSize.height) }) });
   const warmTuples = useMemo(() => warmIds.map(id => [id, items[id], objectBounds(items[id], items, boardSize.width, boardSize.height), null]), [warmIds, items, boardSize]);
   const gpuOnlySets = useMemo(() => (gpuOnly ? { paint: paintIds, handover: handoverIds } : null), [gpuOnly, paintIds, handoverIds]);
-  const sceneModel = sceneModelRef.current.update(portfolioEntries, items, boardSize, representationScale, sceneDomIds, selectedObjectIdSet, spatialIndex.stats.boundsCalculated, spatialIndex, 'high', gpuActive ? gpuStore : null, gpuOnlySets);
+  const sceneModel = sceneModelRef.current.update(portfolioEntries, items, boardSize, representationScale, sceneDomIds, outlinedSelection, spatialIndex.stats.boundsCalculated, spatialIndex, 'high', gpuActive ? gpuStore : null, gpuOnlySets);
+  useEffect(() => {
+    if (outlinedSelection === selectedObjectIdSet) { moveVectors.setSelection(null); return; }
+    const box = selectionBox(selectedObjectIdSet, spatialIndex);
+    moveVectors.setSelection(box ? { box, count: selectedObjectIdSet.size } : null);
+  }, [outlinedSelection, selectedObjectIdSet, spatialIndex, spatialIndex.stats.boundsCalculated, moveVectors]);
+  // Objects someone else moves that have DOM here (a selection shell, an object being
+  // used) move with the GPU picture of their group.
+  useEffect(() => moveGroups.subscribe(() => {
+    const scene = sceneRef.current; if (!scene) return;
+    const shifted = scene.__moveShifted ||= new Set();
+    if (!moveGroups.groups.size && !shifted.size) return;
+    const next = new Set();
+    for (const group of moveGroups.list) {
+      const from = moveAnchor(itemsRef.current[group.anchorId]); if (!from) continue;
+      const translate = `${(group.target.x - from.x) * boardSize.width}px ${(group.target.y - from.y) * boardSize.height}px`;
+      for (const element of scene.querySelectorAll('.canvas-depth-layer [data-item-id]')) if (group.ids.has(element.dataset.itemId)) { element.style.translate = translate; next.add(element); }
+    }
+    for (const element of shifted) if (!next.has(element)) element.style.translate = '';
+    scene.__moveShifted = next;
+  }), [moveGroups, boardSize.width, boardSize.height]);
   // GPU-only: DOM in the scene that is only a shell over the GPU picture (handles, controls).
   const shellIds = useMemo(() => {
     if (!gpuOnly || !sceneDomIds.size) return EMPTY_ID_SET;
@@ -1690,30 +1758,30 @@ function CanvasWorkspace() {
   if (sceneRef.current) { sceneRef.current.__agoraSceneStats = sceneModel.stats; sceneRef.current.__agoraContentCacheStats = objectContentCacheStats; sceneRef.current.__agoraSpatialStats = spatialIndex.stats; }
   const depthLayers = useMemo(() => {
     const raw = sceneModel.depthLayers;
-    if (!styledDomIds.size && !visibilityDomIds.size && !pendingEntrance?.size) return raw;
-    const domOverrideIds = new Set([...styledDomIds, ...visibilityDomIds, ...(pendingEntrance || [])]);
+    if (!styledDomIds.size && !visibilityDomIds.size && !domEntrance?.size) return raw;
+    const domOverrideIds = new Set([...styledDomIds, ...visibilityDomIds, ...(domEntrance || [])]);
     return raw.map((layer) => {
       const removedVec = [];
       const removedInk = [];
       for (const id of domOverrideIds) {
         if (layer.vectors?.[id]) removedVec.push(id);
-        if ((visibilityDomIds.has(id) || pendingEntrance?.has(id)) && layer.inkItems?.[id]) removedInk.push(id);
+        if ((visibilityDomIds.has(id) || domEntrance?.has(id)) && layer.inkItems?.[id]) removedInk.push(id);
       }
       if (!removedVec.length && !removedInk.length) return layer;
       const nextVectors = removedVec.length ? changeItems(layer.vectors, null, removedVec) : layer.vectors;
       const nextInkItems = removedInk.length ? changeItems(layer.inkItems, null, removedInk) : layer.inkItems;
       return { ...layer, vectors: nextVectors, inkItems: nextInkItems };
     });
-  }, [sceneModel.depthLayers, styledDomIds, visibilityDomIds, pendingEntrance]);
+  }, [sceneModel.depthLayers, styledDomIds, visibilityDomIds, domEntrance]);
   // Consecutive depths without ink or persistent DOM share one vector renderer
   // (see depthRenderGroups.js); selection-only DOM never splits a group.
   const renderGroupCacheRef = useRef(null); if (!renderGroupCacheRef.current) renderGroupCacheRef.current = new Map();
   const renderGroups = useMemo(() => {
-    const persistent = new Set([...liveContentIds, ...styledDomIds, ...visibilityDomIds, ...(pendingEntrance || [])].map(String));
+    const persistent = new Set([...liveContentIds, ...styledDomIds, ...visibilityDomIds, ...(domEntrance || [])].map(String));
     const shows = gpuOnly ? (id, item) => sceneModelRef.current.showsDom(id, item)
       : (id, item) => persistent.has(id) || needsVectorDom(id, item, EMPTY_ID_SET, null, null, boardSize, representationScale, 'high');
     return buildDepthRenderGroups(depthLayers, (id, item) => item.kind !== 'frame' && shows(id, item), renderGroupCacheRef.current);
-  }, [depthLayers, liveContentIds, styledDomIds, visibilityDomIds, pendingEntrance, boardSize, representationScale, gpuOnly, gpuOnlySets]);
+  }, [depthLayers, liveContentIds, styledDomIds, visibilityDomIds, domEntrance, boardSize, representationScale, gpuOnly, gpuOnlySets]);
   const blurBudgetRef = useRef(null);
   const blurBudgetIds = useMemo(() => {
     if (!styledDomIds.size) { blurBudgetRef.current = null; return null; }
@@ -2063,7 +2131,7 @@ function CanvasWorkspace() {
     } = useCanvasObjectInteractions({
       frameMemberIds: id => frameStore.getSnapshot().find(frame => frame.id === id)?.objectIds || [], canWriteItem, snapToGrid, gridSpacing,
       alignmentGuides, guideStore, getCameraScale: () => cameraScaleRef.current,
-      moveItems, flushMoves, beginObjectMove, previewObjectMove, finishObjectMove, liveMove: liveMoveRef.current,
+      moveItems, flushMoves, beginObjectMove, previewObjectMove, finishObjectMove, liveMove: liveMoveRef.current, moveVectors,
       activeTool,
       spatialIndexRef,
       addItem,
@@ -2258,7 +2326,7 @@ function CanvasWorkspace() {
       window.addEventListener('keyup', onKeyUp);
       window.addEventListener('blur', clearSpacePanning);
       return () => { document.removeEventListener('keydown', onDeleteKeyDown, true); window.removeEventListener('keydown', onKeyDown); window.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', clearSpacePanning); };
-    }, [connectionStartId, deleteItems, editingId, finishEditing, previewHiddenEffective, saveCollaborativeItem, selectItems, selectedObjectIdsKey, selectedItemId]);
+    }, [connectionStartId, deleteItems, editingId, finishEditing, previewHiddenEffective, saveCollaborativeItem, selectItems, selectedObjectIds, selectedItemId]);
     useEffect(() => {
       const onBeforeUnload = (event) => {
         const session = hostSessionRef.current;
@@ -2882,12 +2950,13 @@ function CanvasWorkspace() {
               <div className="coordinate-plane" style={coordinatePlaneStyle} aria-hidden="true">{(showXAxis || showYAxis) && <CanvasAxisTicks boardRef={boardRef} camera={camera} showXAxis={showXAxis} showYAxis={showYAxis} isLabelCovered={isAxisLabelCovered} />}{showXAxis && <span className="coordinate-x" />}{showYAxis && <span className="coordinate-y" />}{(showXAxis || showYAxis) && <i className="coordinate-origin">0</i>}</div>
               <BlurBudgetContext.Provider value={blurBudgetIds}><div className="canvas-scene" ref={sceneRef} style={sceneStyle}>
                 {renderGroups.map((layer, index) => <div className="canvas-depth-layer" key={layer.key} data-depth={layer.depths.at(-1)} style={{ position: 'absolute', inset: 0, zIndex: index + 1, pointerEvents: 'none' }}>
-                  {(index === 0 || layer.vectorCount > 0) && <Suspense fallback={null}><VectorLayer token={token} style={vectorLayerStyle} worldSize={boardSize} items={layer.vectors} referenceItems={items} routingRevision={spatialIndex.stats.boundsCalculated} inkItems={layer.inkItems} previewStrokes={layer.hasDepthZero ? remoteDrawingStrokes : undefined} camera={camera} onReady={layer.hasDepthZero ? uiActions.onVectorDraftReady : undefined} onDragReady={getVectorDragCallback(layer.key)} onGpuObjectPresented={gpuStore.confirm} /></Suspense>}
+                  {(index === 0 || layer.vectorCount > 0) && <Suspense fallback={null}><VectorLayer token={token} style={vectorLayerStyle} worldSize={boardSize} items={layer.vectors} referenceItems={items} routingRevision={spatialIndex.stats.boundsCalculated} inkItems={layer.inkItems} previewStrokes={layer.hasDepthZero ? remoteDrawingStrokes : undefined} camera={camera} onReady={layer.hasDepthZero ? uiActions.onVectorDraftReady : undefined} onDragReady={getVectorDragCallback(layer.key)} onGpuObjectPresented={gpuStore.confirm} moveGroups={gpuOnly ? moveGroups : null} /></Suspense>}
                   <div className="canvas-world-layer" style={worldLayerStyle}><GpuShellContext.Provider value={shellIds}><PresentationContext.Provider value={portfolioViewing}><VisibilityContext.Provider value={visibilityContextValue}><Suspense fallback={null}><CanvasLayerObjects pendingEntrance={pendingEntrance} objects={layer.domObjects} allItems={items} domSelection={domSelection} editingId={editingId} connectionStartId={connectionStartId} world={boardSize} scale={representationScale} token={token} runtimeStore={runtimeStore} selected={selectedObjectIdSet} singleSelection={hasSingleSelection} activeTool={activeTool} dirtyItems={dirtyItems} editorsByItem={editorsByItem} actions={objectActions} access={capabilities} canWriteItem={uiActions.canWriteItem} canExecuteItem={canExecuteItem} /></Suspense></VisibilityContext.Provider></PresentationContext.Provider></GpuShellContext.Provider></div>
                 </div>)}
-                {warmTuples.length > 0 && <div className="canvas-capture-host" inert="" aria-hidden="true" style={captureHostStyle}><PresentationContext.Provider value={portfolioViewing}><VisibilityContext.Provider value={visibilityContextValue}><Suspense fallback={null}><CanvasLayerObjects objects={warmTuples} allItems={items} domSelection={EMPTY_ID_SET} editingId={null} connectionStartId={null} world={boardSize} scale={representationScale} token={token} runtimeStore={runtimeStore} selected={EMPTY_ID_SET} singleSelection={false} activeTool={activeTool} dirtyItems={dirtyItems} editorsByItem={editorsByItem} actions={objectActions} access={capabilities} canWriteItem={uiActions.canWriteItem} canExecuteItem={canExecuteItem} /></Suspense></VisibilityContext.Provider></PresentationContext.Provider></div>}
+                {warmTuples.length > 0 && <div className="canvas-capture-host" inert="" aria-hidden="true" style={captureHostStyle}><AnimationContext.Provider value={null}><PresentationContext.Provider value={portfolioViewing}><VisibilityContext.Provider value={visibilityContextValue}><Suspense fallback={null}><CanvasLayerObjects objects={warmTuples} allItems={items} domSelection={EMPTY_ID_SET} editingId={null} connectionStartId={null} world={boardSize} scale={representationScale} token={token} runtimeStore={runtimeStore} selected={EMPTY_ID_SET} singleSelection={false} activeTool={activeTool} dirtyItems={dirtyItems} editorsByItem={editorsByItem} actions={objectActions} access={capabilities} canWriteItem={uiActions.canWriteItem} canExecuteItem={canExecuteItem} /></Suspense></VisibilityContext.Provider></PresentationContext.Provider></AnimationContext.Provider></div>}
                 <div className="canvas-world-layer" style={worldLayerOverlayStyle}>
                   <AlignmentGuidesOverlay store={guideStore} width={boardSize.width} height={boardSize.height} />
+                  <MoveVectorOverlay store={moveVectors} width={boardSize.width} height={boardSize.height} scale={camera.scale} />
                   {activeTool === 'connect' && connectionStartId != null && items[connectionStartId] && <ConnectorCreationPreview boardRef={boardRef} itemsRef={itemsRef} startId={connectionStartId} boardSize={boardSize} pointerPosition={pointerPosition} spatialIndex={spatialIndex} vectorHitOrder={vectorHitOrder} cameraScale={camera.scale} representationScale={representationScale} gpuObject={gpuStore.get} />}
                   {selectedItem && (!isObjectInvisibleAtTime(selectedItem, revealNow) || previewHiddenEffective) && canWriteItem(selectedItem) && !isObjectLocked(selectedItem) && !['connector', 'frame'].includes(selectedItem.kind) && activeTool === 'select' && !editingId && <RotationHandles sceneRef={sceneRef} id={String(primarySelectedItemId)} item={selectedItem} viewSize={boardSize} onPointerDown={startObjectRotation} onPointerMove={moveObject} onPointerUp={stopObjectDrag} />}
                   {selectionIsSingleGroup && selectedObjectIds.every(id => canWriteItem(items[id]) && !isObjectLocked(items[id]) && (!isObjectInvisibleAtTime(items[id], revealNow) || previewHiddenEffective)) && selectedObjectIds.length > 1 && activeTool === 'select' && !editingId && <GroupRotationHandles sceneRef={sceneRef} ids={selectedObjectIds} items={items} viewSize={boardSize} onPointerDown={startGroupRotation} onPointerMove={moveObject} onPointerUp={stopObjectDrag} />}

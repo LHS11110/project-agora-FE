@@ -16,6 +16,12 @@ import { rotateGroup } from './groupGeometry.js';
 import { inheritConnectorObjectSize } from './connectors/objectMetrics.js';
 import { boxFromBounds, GUIDE_SNAP_PX, nearestCandidates, resolveAlignment, unionBoxes } from './alignmentGuides.js';
 import { moveAnchor } from './sync/liveMove.js';
+import { OUTLINE_SELECTION_LIMIT, selectionBox } from './wgpu/moveGroups.js';
+// A drag of more objects than this is never redrawn item by item while it moves: a
+// connector with only one end moving is hidden until the drop instead.
+const LARGE_MOVE = 2000;
+// A drop is shown where it was let go until the moved items are drawn there.
+const SETTLE_TIMEOUT_MS = 2500;
 
 // A press on an object that was not selected selects it and, once the pointer has
 // travelled this far, moves it: no second press is needed.
@@ -39,7 +45,7 @@ export function useCanvasObjectInteractions(options) {
     itemsRef,
     spatialIndexRef,
     markItemDirty,
-    moveItems, flushMoves, beginObjectMove, previewObjectMove, finishObjectMove, liveMove = null,
+    moveItems, flushMoves, beginObjectMove, previewObjectMove, finishObjectMove, liveMove = null, moveVectors = null,
     permission,
     pointerPosition,
     refreshSpatialIndex,
@@ -136,23 +142,30 @@ export function useCanvasObjectInteractions(options) {
     const movableIds = [...moveTargets].filter(targetId => movable(itemsRef.current[targetId]));
     if (movableIds.length < moveTargets.size && [...moveTargets].some(targetId => itemsRef.current[targetId] && itemsRef.current[targetId].kind !== 'connector' && !movable(itemsRef.current[targetId]))) setToast(OBJECT_LOCK_MESSAGE);
     if (!movableIds.length || !beginObjectMove(movableIds)) return;
-    liveMove?.begin(movableIds, moveAnchor(itemsRef.current[movableIds[0]]));
+    const large = movableIds.length > OUTLINE_SELECTION_LIMIT;
+    const box = large || movableIds.length > 10000 ? selectionBox(movableIds, spatialIndexRef?.current) : null;
+    liveMove?.begin(movableIds, moveAnchor(itemsRef.current[movableIds[0]]), box);
     const movingSet = new Set(movableIds);
     const domElements = [...(sceneRef.current?.querySelectorAll('[data-item-id]') || [])].filter((node) => movingSet.has(node.dataset.itemId));
     const connIndex = spatialIndexRef?.current?.connectionIndex;
-    const hasAttachedConnectors = connIndex
-      ? connIndex.related(movableIds).size > 0
-      : Object.values(itemsRef.current).some((candidate) => candidate?.kind === 'connector' && (movingSet.has(String(candidate.from)) || movingSet.has(String(candidate.to))));
-    const fastPreview = !hasAttachedConnectors;
+    // A connector between two moving objects moves with them. One with a single moving
+    // end has to be routed again each frame (the slow preview, which changes items),
+    // except in a large drag, where it is hidden until the drop.
+    const carried = [], loose = [];
+    if (connIndex) for (const connectorId of connIndex.related(movableIds)) { const ends = connIndex.ends.get(connectorId) || []; (ends.length && ends.every(end => movingSet.has(end)) ? carried : loose).push(connectorId); }
+    else if (Object.values(itemsRef.current).some((candidate) => candidate?.kind === 'connector' && (movingSet.has(String(candidate.from)) || movingSet.has(String(candidate.to))))) loose.push(null);
+    const fastPreview = !loose.length || movableIds.length > LARGE_MOVE;
+    const previewSet = carried.length && fastPreview ? new Set([...movingSet, ...carried]) : movingSet;
+    const hiddenConnectors = loose.length && fastPreview ? new Set(loose.filter(Boolean)) : null;
     if (movableIds.length > 1) {
       const initialItems = Object.fromEntries(movableIds.map((targetId) => [targetId, itemsRef.current[targetId]]));
       domElements.forEach((element) => element.classList.add('object-dragging', 'multi-object-dragging'));
-      dragRef.current = { mode: 'multi-move', ids: movableIds, movingSet, domElements, fastPreview, initialItems, startPoint: start, lastMove: { dx: 0, dy: 0 }, touchStart, elements: domElements };
+      dragRef.current = { mode: 'multi-move', ids: movableIds, movingSet, previewSet, hiddenConnectors, box, large, domElements, fastPreview, initialItems, startPoint: start, lastMove: { dx: 0, dy: 0 }, touchStart, elements: domElements };
     } else {
       // A GPU-drawn object is picked on the stage: only a canvas object is ever moved by style.
       const element = objectElement?.classList?.contains('canvas-object') ? objectElement : domElements[0] || null;
       element?.classList.add('object-dragging');
-      dragRef.current = { mode: 'move', id, movingSet, domElements: domElements.length ? domElements : element ? [element] : [], fastPreview, initial: item, offsetX: start.x - (item.x || 0), offsetY: start.y - (item.y || 0), startX: start.x, startY: start.y, lastMove: { dx: 0, dy: 0 }, touchStart, element };
+      dragRef.current = { mode: 'move', id, movingSet, previewSet, hiddenConnectors, domElements: domElements.length ? domElements : element ? [element] : [], fastPreview, initial: item, offsetX: start.x - (item.x || 0), offsetY: start.y - (item.y || 0), startX: start.x, startY: start.y, lastMove: { dx: 0, dy: 0 }, touchStart, element };
     }
     captureObjectPointer(boardRef.current, dragRef.current, event);
   };
@@ -227,7 +240,9 @@ export function useCanvasObjectInteractions(options) {
   };
   const moveStateRef = useRef({ scheduled: false, rafId: 0, token: 0, disposed: false });
   const pendingMoveRef = useRef(null);
-  const clearFastDragPreview = (drag) => {
+  const settleRef = useRef(null);
+  /** `settle`: dropped at `drag.lastMove`; the GPU keeps it there until the items are. */
+  const clearFastDragPreview = (drag, settle = false) => {
     if (!drag) return;
     for (const element of drag.domElements || []) {
       if (element?.style) element.style.translate = '';
@@ -235,7 +250,14 @@ export function useCanvasObjectInteractions(options) {
     for (const frame of drag.rotationFrames || []) {
       if (frame?.style) frame.style.translate = '';
     }
-    vectorDragRef?.current?.(null);
+    moveVectors?.setLocal(null);
+    const { dx = 0, dy = 0 } = drag.lastMove || {};
+    const anchorId = drag.ids?.[0] ?? drag.id, from = moveAnchor(drag.initialItems?.[anchorId] || drag.initial);
+    clearTimeout(settleRef.current?.timer);
+    if (!settle || (!dx && !dy) || !from) { settleRef.current = null; vectorDragRef?.current?.(null); return; }
+    const preview = { ids: drag.previewSet || drag.movingSet, dx, dy, hidden: drag.hiddenConnectors, settle: { anchorId: String(anchorId), x: from.x + dx, y: from.y + dy } };
+    settleRef.current = { preview, timer: setTimeout(() => { if (settleRef.current?.preview === preview) { settleRef.current = null; vectorDragRef?.current?.(null); } }, SETTLE_TIMEOUT_MS) };
+    vectorDragRef?.current?.(preview);
   };
   const cancelScheduledMove = () => {
     if (moveStateRef.current.rafId && typeof cancelAnimationFrame === 'function') {
@@ -279,7 +301,8 @@ export function useCanvasObjectInteractions(options) {
       for (const frame of frames) {
         if (frame?.style && frame.style.translate !== translate) frame.style.translate = translate;
       }
-      vectorDragRef?.current?.(dx || dy ? { ids: drag.movingSet, dx, dy } : null);
+      vectorDragRef?.current?.(dx || dy ? { ids: drag.previewSet || drag.movingSet, dx, dy, hidden: drag.hiddenConnectors } : null);
+      if (drag.large && drag.box) moveVectors?.setLocal(dx || dy ? { box: drag.box, count: drag.ids.length, dx, dy } : null);
       liveMove?.update(dx, dy);
       return;
     }
@@ -363,7 +386,11 @@ export function useCanvasObjectInteractions(options) {
   const moveObject = (event) => {
     if (!dragRef.current || dragRef.current.pointerId !== event.pointerId) return;
     const movingIds = dragRef.current.ids || [dragRef.current.id];
-    if (movingIds.some(id => isObjectLocked(itemsRef.current[id]) || !canWriteItem(itemsRef.current[id]))) return;
+    // Checked again only when the items changed (someone locked one meanwhile), not per move.
+    if (dragRef.current.checkedItems !== itemsRef.current) {
+      if (movingIds.some(id => isObjectLocked(itemsRef.current[id]) || !canWriteItem(itemsRef.current[id]))) return;
+      dragRef.current.checkedItems = itemsRef.current;
+    }
     if (!activateObjectPointer(dragRef.current, event)) return;
     const pendingTouchStart = dragRef.current.touchStart;
     if (pendingTouchStart) {
@@ -440,14 +467,16 @@ export function useCanvasObjectInteractions(options) {
     guideStore?.clear();
     releaseObjectPointer(drag);
     if(['move','multi-move'].includes(drag.mode)){
-      clearFastDragPreview(drag);
-      if (event?.type === 'pointerup' && drag.fastPreview && drag.lastMove) {
+      const dropped = event?.type === 'pointerup' && drag.fastPreview && drag.lastMove;
+      clearFastDragPreview(drag, Boolean(dropped));
+      if (dropped) {
         previewObjectMove(drag.lastMove.dx, drag.lastMove.dy, false);
       }
       for(const element of drag.elements||[drag.element])element?.classList.remove('object-dragging','multi-object-dragging');
       const movedIds = drag.ids?.length ? drag.ids : drag.id != null ? [String(drag.id)] : [];
       const cancelled = event?.type === 'pointercancel';
       const accepted = finishObjectMove(cancelled);
+      if (accepted === false || cancelled) { clearTimeout(settleRef.current?.timer); settleRef.current = null; vectorDragRef?.current?.(null); }
       // What was committed: a fast preview is applied only on pointerup.
       const kept = event?.type === 'pointerup' || !drag.fastPreview ? drag.lastMove : null;
       liveMove?.end(kept?.dx || 0, kept?.dy || 0, cancelled || accepted === false || !(kept?.dx || kept?.dy));

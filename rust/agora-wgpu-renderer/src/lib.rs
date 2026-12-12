@@ -14,9 +14,18 @@ struct CameraUniform {
     _pad0: f32,
     viewport_width: f32,
     viewport_height: f32,
-    drag_dx: f32,
-    drag_dy: f32,
+    _pad1: f32,
+    _pad2: f32,
+    /// Per group: world-pixel offset x, y, scale about each object's centre, opacity.
+    /// Group 0 never moves.
+    groups: [[f32; 4]; MOVE_GROUPS],
 }
+
+/// Objects moving together (one drag, someone else's drag, a commit easing in, one
+/// animation) share one offset: an instance names its group in bits 24..29 of its
+/// tint, an ink mesh in its batch count (1 + group). Moving any number of them costs
+/// one uniform write.
+const MOVE_GROUPS: usize = 64;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Pod, Zeroable)]
@@ -138,8 +147,8 @@ pub struct WgpuCanvasRenderer {
     adapter_description: String,
     width: u32,
     height: u32,
-    drag_dx: f32,
-    drag_dy: f32,
+    groups: [[f32; 4]; MOVE_GROUPS],
+    group_index: wgpu::Buffer,
     device_failed: Arc<AtomicBool>,
     error_message: Arc<Mutex<Option<String>>>,
 }
@@ -417,20 +426,33 @@ impl WgpuCanvasRenderer {
                 wgpu::VertexAttribute { offset: 8, shader_location: 1, format: wgpu::VertexFormat::Unorm8x4 },
             ],
         };
+        // One u32 per group, 0..MOVE_GROUPS: a mesh draw binds the one for its group.
+        let mesh_group_layout = wgpu::VertexBufferLayout {
+            array_stride: 4,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &[wgpu::VertexAttribute { offset: 0, shader_location: 2, format: wgpu::VertexFormat::Uint32 }],
+        };
+        let group_index = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("agora-move-groups"),
+            size: (MOVE_GROUPS * 4) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&group_index, 0, bytemuck::cast_slice(&std::array::from_fn::<u32, MOVE_GROUPS, _>(|i| i as u32)));
         // Sprites have their own antialiased edges; tessellated ink does not. A layer
         // holding ink is rendered multisampled when the surface format allows it.
         let msaa_supported = adapter
             .get_texture_format_features(format)
             .flags
             .contains(wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4 | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE);
-        let build_pipeline = |label, layout, vs, fs, buffer: &wgpu::VertexBufferLayout<'static>, samples: u32| {
+        let build_pipeline = |label, layout, vs, fs, buffers: &[Option<wgpu::VertexBufferLayout<'static>>], samples: u32| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some(vs),
-                    buffers: &[Some(buffer.clone())],
+                    buffers,
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -451,8 +473,8 @@ impl WgpuCanvasRenderer {
             })
         };
         let build_set = |samples: u32| PipelineSet {
-            sprite: build_pipeline("agora-sprite-pipeline", &pipeline_layout, "vs_main", "fs_main", &instance_layout, samples),
-            mesh: build_pipeline("agora-mesh-pipeline", &mesh_layout, "vs_mesh", "fs_mesh", &mesh_vertex_layout, samples),
+            sprite: build_pipeline("agora-sprite-pipeline", &pipeline_layout, "vs_main", "fs_main", &[Some(instance_layout.clone())], samples),
+            mesh: build_pipeline("agora-mesh-pipeline", &mesh_layout, "vs_mesh", "fs_mesh", &[Some(mesh_vertex_layout.clone()), Some(mesh_group_layout.clone())], samples),
         };
         let pipelines = build_set(1);
         let msaa_pipelines = if msaa_supported { Some(build_set(MSAA_SAMPLES)) } else { None };
@@ -506,8 +528,8 @@ impl WgpuCanvasRenderer {
             adapter_description,
             width: clamped_w,
             height: clamped_h,
-            drag_dx: 0.0,
-            drag_dy: 0.0,
+            groups: [[0.0, 0.0, 1.0, 1.0]; MOVE_GROUPS],
+            group_index,
             device_failed,
             error_message,
         })
@@ -657,10 +679,35 @@ impl WgpuCanvasRenderer {
         }
     }
 
-    pub fn set_drag_offset(&mut self, dx: f32, dy: f32) {
-        self.drag_dx = if dx.is_finite() { dx } else { 0.0 };
-        self.drag_dy = if dy.is_finite() { dy } else { 0.0 };
+    /// This user's drag: group 1.
+    pub fn set_drag_offset(&mut self, dx: f32, dy: f32) { self.set_group_offset(1, dx, dy); }
+
+    pub fn set_group_offset(&mut self, group: u32, dx: f32, dy: f32) {
+        let g = group as usize;
+        if g == 0 || g >= MOVE_GROUPS { return; }
+        self.groups[g][0] = if dx.is_finite() { dx } else { 0.0 };
+        self.groups[g][1] = if dy.is_finite() { dy } else { 0.0 };
     }
+
+    /// Scale (about each object's centre; ink keeps its size) and opacity of a group.
+    pub fn set_group_style(&mut self, group: u32, scale: f32, alpha: f32) {
+        let g = group as usize;
+        if g == 0 || g >= MOVE_GROUPS { return; }
+        self.groups[g][2] = if scale.is_finite() { scale.max(0.0) } else { 1.0 };
+        self.groups[g][3] = if alpha.is_finite() { alpha.clamp(0.0, 1.0) } else { 1.0 };
+    }
+
+    /// Every group at once, four values each (as set_group_offset, set_group_style):
+    /// `values[4 * g..4 * g + 4]` for group g. Group 0 is left alone.
+    pub fn set_groups(&mut self, values: &[f32]) {
+        for g in 1..MOVE_GROUPS.min(values.len() / 4) {
+            let at = g * 4;
+            self.set_group_offset(g as u32, values[at], values[at + 1]);
+            self.set_group_style(g as u32, values[at + 2], values[at + 3]);
+        }
+    }
+
+    pub fn move_groups(&self) -> u32 { MOVE_GROUPS as u32 }
 
     fn create_texture_entry(&mut self, tex_id: u32, w: u32, h: u32) {
             if self.textures.contains_key(&tex_id) {
@@ -945,8 +992,9 @@ impl WgpuCanvasRenderer {
             _pad0: 0.0,
             viewport_width: viewport_width.max(1.0),
             viewport_height: viewport_height.max(1.0),
-            drag_dx: self.drag_dx,
-            drag_dy: self.drag_dy,
+            _pad1: 0.0,
+            _pad2: 0.0,
+            groups: self.groups,
         };
         self.queue
             .write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&cam));
@@ -1008,8 +1056,9 @@ impl WgpuCanvasRenderer {
                 }
                 let Some(first) = self.meshes.get(&batch.start) else { continue };
                 let (start, mut end) = (first.index_start, first.index_start + first.index_count);
-                // Strokes usually arrive in paint order: merge neighbouring ranges.
-                while let Some(next) = self.cached_batches.get(index).filter(|b| b.tex_id & MESH_BATCH != 0) {
+                let group = (batch.count.max(1) - 1).min(MOVE_GROUPS as u32 - 1);
+                // Strokes usually arrive in paint order: merge neighbouring ranges of one group.
+                while let Some(next) = self.cached_batches.get(index).filter(|b| b.tex_id & MESH_BATCH != 0 && b.count == batch.count) {
                     match self.meshes.get(&next.start) {
                         Some(mesh) if mesh.index_start == end => { end += mesh.index_count; index += 1; }
                         None => index += 1,
@@ -1024,6 +1073,7 @@ impl WgpuCanvasRenderer {
                     bundle.set_index_buffer(self.mesh_indices.buffer.slice(..), wgpu::IndexFormat::Uint32);
                     mode = 2;
                 }
+                bundle.set_vertex_buffer(1, self.group_index.slice(group as u64 * 4..group as u64 * 4 + 4));
                 bundle.draw_indexed(start..end, 0, 0..1);
             }
             self.cached_bundle = Some(bundle.finish(&wgpu::RenderBundleDescriptor {

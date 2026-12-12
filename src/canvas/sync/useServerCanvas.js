@@ -10,11 +10,17 @@ import { HostCanvasView } from '../host/HostCanvasView.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Automerge from '@automerge/automerge/slim';
 import { ServerCanvasSession } from './ServerCanvasSession.js';
-import { itemOperations, operationIds, validateTranslation, loadItemDoc, translateItem } from '../host/hostOperations.js';
+import { itemOperations, operationIds, validateTranslation, splitTranslation, loadItemDoc, translateItem } from '../host/hostOperations.js';
 import { loadEncodedDocument } from '../host/documentCache.js';
 import { collaborativeField, encodeBase64 } from '../collaborativeSync.js';
 
-export function useServerCanvas({ accessRef, itemsRef, wsRef, collaborativeDocsRef, collaborativeBaseDocsRef, setToast, setDirtyItems, onItemsPublished, onCommittedItems }) {
+/**
+ * `motionRef.current`: `{ groups, onVectors }` while a GPU draws the canvas. Other people's
+ * drags and moves they commit are then shown by moving GPU groups (moveGroups.js)
+ * instead of by changing items each frame; drags too large to send by id are reported
+ * to `onVectors` for drawing as a box and an arrow.
+ */
+export function useServerCanvas({ accessRef, itemsRef, wsRef, collaborativeDocsRef, collaborativeBaseDocsRef, setToast, setDirtyItems, onItemsPublished, onCommittedItems, motionRef = null }) {
   const history=useRef(new CanvasUndoHistory()), undoing=useRef(false);
   const [undoCount,setUndoCount]=useState(0);
   const [items, publishItems] = useState({});
@@ -25,7 +31,12 @@ export function useServerCanvas({ accessRef, itemsRef, wsRef, collaborativeDocsR
   const view = useRef(null); if (!view.current) view.current = new HostCanvasView({lazyPlainDocuments:true});
   const working = useRef(view.current.items), committedItemsRef = useRef({}), sessionRef = useRef(null);
   const callbacks = useRef({ setToast, setDirtyItems }); callbacks.current = { setToast, setDirtyItems, onItemsPublished, onCommittedItems };
-  const live = useRef(null); if (!live.current) live.current = new LiveMoveReceiver({ position: id => moveAnchor(sessionRef.current?.items?.[id]) });
+  const live = useRef(null);
+  if (!live.current) {
+    live.current = new LiveMoveReceiver({ position: id => moveAnchor(sessionRef.current?.items?.[id]) });
+    // With a GPU, drags are shown as groups, not as item changes (operations()).
+    Object.defineProperty(live.current, 'gpu', { get: () => Boolean(motionRef?.current?.groups) });
+  }
   if (!sessionRef.current) sessionRef.current = new ServerCanvasSession({
     live: live.current,
     available: () => wsRef.current?.readyState === 1,
@@ -50,7 +61,15 @@ export function useServerCanvas({ accessRef, itemsRef, wsRef, collaborativeDocsR
       const pendingIds = new Set(sessionRef.current.pendingOperations.flatMap(operationIds));
       callbacks.current.setDirtyItems?.(current => current.size === pendingIds.size && [...pendingIds].every(id => current.has(id)) ? current : pendingIds);
       callbacks.current.onItemsPublished?.(draft,[...new Set([...(touched||[]),...pendingIds])]);
-      motion.current.show(draft,animation?.before,animation&&!sessionRef.current.pendingOperations.length?animation.ids:[]);
+      let animated=animation&&!sessionRef.current.pendingOperations.length?animation.ids:[];
+      const groups=motionRef?.current?.groups;
+      if(groups&&animated.length&&animation.translations?.length){
+        // Committed moves ease in on the GPU; only what is left is animated item by item.
+        const eased=new Set();
+        for(const move of animation.translations)if(groups.ease(new Set(move.ids),move.dx,move.dy,draft))for(const id of move.ids)eased.add(id);
+        if(eased.size)animated=animated.filter(id=>!eased.has(id));
+      }
+      motion.current.show(draft,animation?.before,animated);
     },
   });
   const setItems = useCallback((update, knownIds = null, options = {}) => {
@@ -78,18 +97,18 @@ export function useServerCanvas({ accessRef, itemsRef, wsRef, collaborativeDocsR
   const moveItems = useCallback((ids, dx, dy) => {
     if (!dx && !dy) return true;
     const operation = { action: 'translate', ids, dx, dy }, session = sessionRef.current;
-    try { assertAccessOperations(working.current, [operation],accessRef?.current); assertObjectOperations(working.current, [operation]); validateTranslation(operation); const before=working.current; if (!session.submit([operation])) return false; session.redraw(); history.current.record(before,working.current,ids);setUndoCount(history.current.entries.length);return true; }
+    try { assertAccessOperations(working.current, [operation],accessRef?.current); assertObjectOperations(working.current, [operation]); validateTranslation(operation, Infinity); const before=working.current; if (!session.submit(splitTranslation(operation))) return false; session.redraw(); history.current.record(before,working.current,ids);setUndoCount(history.current.entries.length);return true; }
     catch (error) { callbacks.current.setToast(error.message); return false; }
   }, []);
   const moveBefore=useRef(null);
   const beginObjectMove=useCallback(ids=>{
-    try {const operation={action:'translate',ids,dx:0,dy:0};assertAccessOperations(working.current,[operation],accessRef?.current);assertObjectOperations(working.current,[operation]);validateTranslation(operation);moveBefore.current=working.current;const first=working.current[ids[0]],anchor=first?.kind==='stroke'?first.points[0]:first;sessionRef.current.beginMove(ids,{x:Number(anchor?.x)||0,y:Number(anchor?.y)||0});return true;}
+    try {const operation={action:'translate',ids,dx:0,dy:0};assertAccessOperations(working.current,[operation],accessRef?.current);assertObjectOperations(working.current,[operation]);validateTranslation(operation, Infinity);moveBefore.current=working.current;const first=working.current[ids[0]],anchor=first?.kind==='stroke'?first.points[0]:first;sessionRef.current.beginMove(ids,{x:Number(anchor?.x)||0,y:Number(anchor?.y)||0});return true;}
     catch(error){callbacks.current.setToast(error.message);return false;}
   },[]);
   const previewObjectMove=useCallback((dx,dy,publish=true)=>{
-    const session=sessionRef.current,operation={...session.movePreview,dx,dy};
-    try{validateTranslation(operation);return session.previewMove(dx,dy,publish);}
-    catch{return false;}
+    // The ids were checked when the move began; a step only brings a new offset.
+    if(!Number.isFinite(dx)||!Number.isFinite(dy))return false;
+    return sessionRef.current.previewMove(dx,dy,publish);
   },[]);
   const finishObjectMove=useCallback((cancel=false)=>{
     const session=sessionRef.current,move=session.movePreview,before=moveBefore.current;
@@ -145,7 +164,18 @@ export function useServerCanvas({ accessRef, itemsRef, wsRef, collaborativeDocsR
   },[]);
   // Other people's drags: eased each animation frame, expired from the session tick.
   const liveFrame = useRef(0);
-  const showLive = useCallback(() => { const session = sessionRef.current; if (session.seeded) session.publish(session.items, [], null); }, []);
+  const showLive = useCallback(() => {
+    const motionOut = motionRef?.current, receiver = live.current;
+    if (receiver.gpu) {
+      // Each drag is one GPU group; one that ended stays until its commit is drawn.
+      const groups = motionOut.groups, current = new Set();
+      for (const group of receiver.groups()) { current.add(group.key); groups.set(group.key, group.ids, group.anchorId, group.target); }
+      for (const group of groups.list) if (group.key.startsWith('live:') && !current.has(group.key)) groups.land(group.key);
+      motionOut.onVectors?.(receiver.vectors());
+      return;
+    }
+    const session = sessionRef.current; if (session.seeded) session.publish(session.items, [], null);
+  }, []);
   const stepLive = useCallback(() => {
     liveFrame.current = 0;
     const { changed, animating } = live.current.step();

@@ -1,10 +1,13 @@
 import { applyItemDelta, operationForWire } from './itemDelta.js';
 import { OBJECT_LOCK_MESSAGE } from '../locks/objectLock.js';
 import { itemSnapshot, changeItems } from '../itemSnapshots.js';
-import { operationIds, translateItem } from '../host/hostOperations.js';
+import { operationIds, translateItem, splitTranslation, TRANSLATE_MAX_IDS } from '../host/hostOperations.js';
 import { createId } from '../canvasIds.js';
 
 const textEncoder = new TextEncoder();
+// A move is committed as translate operations of at most this many ids, so that each
+// stays far below the server's 8 MiB operation limit (an id is ~40 bytes on the wire).
+export const TRANSLATE_CHUNK_IDS = TRANSLATE_MAX_IDS;
 // The point base is an immutable snapshot of committed points; cloning it for
 // every in-flight request would copy the whole stroke again.
 const cloneForFlight = operation => {
@@ -40,7 +43,11 @@ export class ServerCanvasSession {
   }
   beginMove(ids,start={x:0,y:0}) { this.movePreview={action:'translate',ids:[...ids],dx:0,dy:0,start:{...start},end:{...start}}; }
   previewMove(dx,dy,publish=true) { if(!this.movePreview)return false;this.movePreview={...this.movePreview,dx,dy,end:{x:this.movePreview.start.x+dx,y:this.movePreview.start.y+dy}};if(publish)this.publish(this.items,[],null);return true; }
-  finishMove(cancel=false) { const operation=this.movePreview;this.movePreview=null;if(!operation)return true;const accepted=cancel||(!operation.dx&&!operation.dy)||this.submit([operation]);this.redraw();if(!cancel&&accepted)this.flushMoves();return accepted; }
+  finishMove(cancel=false) {
+    const operation=this.movePreview;this.movePreview=null;if(!operation)return true;
+    const parts=splitTranslation(operation);
+    const accepted=cancel||(!operation.dx&&!operation.dy)||this.submit(parts);this.redraw();if(!cancel&&accepted)this.flushMoves();return accepted;
+  }
   get editable() { return this.seeded && !this.blocked; }
   get pendingOperations() { return [...(this.flight?.operations || []), ...this.queue]; }
   notify() {
@@ -159,7 +166,10 @@ export class ServerCanvasSession {
       }
       // Objects someone's live drag already shows moving land without a second animation from where they started.
       const shown=this.live?.movingIds();
-      this.redraw([...changes.keys()],data.client_id===this.clientId?null:{before,ids:shown?.size?[...changes.keys()].filter(id=>!shown.has(id)):[...changes.keys()]}); return true;
+      const fresh=id=>!shown?.has(id)&&changes.has(id);
+      this.redraw([...changes.keys()],data.client_id===this.clientId?null:{before,ids:shown?.size?[...changes.keys()].filter(id=>!shown.has(id)):[...changes.keys()],
+        // Pure moves, which a GPU can ease in as a group (moveGroups.js).
+        translations:(data.translations||[]).map(move=>({ids:shown?.size?move.ids.filter(fresh):move.ids,dx:move.dx,dy:move.dy})).filter(move=>move.ids.length&&!data.patches?.[move.ids[0]]&&!data.items?.[move.ids[0]])}); return true;
     }
     if (data.type === 'canvas_result' || (data.type === 'error' && this.flight && typeof data.request_id === 'string' && data.request_id === this.flight.request_id)) {
       if (!this.flight || data.request_id !== this.flight.request_id) return true;

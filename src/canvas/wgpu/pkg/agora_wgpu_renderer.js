@@ -112,6 +112,13 @@ export class WgpuCanvasRenderer {
         return ret;
     }
     /**
+     * @returns {number}
+     */
+    move_groups() {
+        const ret = wasm.wgpucanvasrenderer_move_groups(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
      * @param {number} mesh_id
      */
     remove_mesh(mesh_id) {
@@ -158,11 +165,39 @@ export class WgpuCanvasRenderer {
         wasm.wgpucanvasrenderer_select_scene(this.__wbg_ptr, scene_id);
     }
     /**
+     * This user's drag: group 1.
      * @param {number} dx
      * @param {number} dy
      */
     set_drag_offset(dx, dy) {
         wasm.wgpucanvasrenderer_set_drag_offset(this.__wbg_ptr, dx, dy);
+    }
+    /**
+     * @param {number} group
+     * @param {number} dx
+     * @param {number} dy
+     */
+    set_group_offset(group, dx, dy) {
+        wasm.wgpucanvasrenderer_set_group_offset(this.__wbg_ptr, group, dx, dy);
+    }
+    /**
+     * Scale (about each object's centre; ink keeps its size) and opacity of a group.
+     * @param {number} group
+     * @param {number} scale
+     * @param {number} alpha
+     */
+    set_group_style(group, scale, alpha) {
+        wasm.wgpucanvasrenderer_set_group_style(this.__wbg_ptr, group, scale, alpha);
+    }
+    /**
+     * Every group at once, four values each (as set_group_offset, set_group_style):
+     * `values[4 * g..4 * g + 4]` for group g. Group 0 is left alone.
+     * @param {Float32Array | number[]} values
+     */
+    set_groups(values) {
+        const ptr0 = passArrayF32ToWasm0(values, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.wgpucanvasrenderer_set_groups(this.__wbg_ptr, ptr0, len0);
     }
     /**
      * Tessellate one ink stroke. `coords` are x,y pairs relative to (origin_x, origin_y)
@@ -2400,17 +2435,17 @@ function __wbg_get_imports() {
         },
         __wbindgen_generic_0000000000000004: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUUncapturedErrorEvent")], shim_idx: 62, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__h2bb8a541ec1b0ebd_27);
+            const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__h2bb8a541ec1b0ebd_31);
             return ret;
         },
         __wbindgen_generic_0000000000000005: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("any")], shim_idx: 61, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_28);
+            const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_32);
             return ret;
         },
         __wbindgen_generic_0000000000000006: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("undefined")], shim_idx: 61, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_29);
+            const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_33);
             return ret;
         },
         __wbindgen_generic_0000000000000007: function(arg0) {
@@ -2477,8 +2512,8 @@ function wasm_bindgen__convert__closures_____invoke__h2bb8a541ec1b0ebd(arg0, arg
     wasm.wasm_bindgen__convert__closures_____invoke__h2bb8a541ec1b0ebd(arg0, arg1, arg2);
 }
 
-function wasm_bindgen__convert__closures_____invoke__h2bb8a541ec1b0ebd_27(arg0, arg1, arg2) {
-    wasm.wasm_bindgen__convert__closures_____invoke__h2bb8a541ec1b0ebd_27(arg0, arg1, arg2);
+function wasm_bindgen__convert__closures_____invoke__h2bb8a541ec1b0ebd_31(arg0, arg1, arg2) {
+    wasm.wasm_bindgen__convert__closures_____invoke__h2bb8a541ec1b0ebd_31(arg0, arg1, arg2);
 }
 
 function wasm_bindgen__convert__closures_____invoke__h20c71f1a90c3e0fb(arg0, arg1, arg2) {
@@ -2495,15 +2530,15 @@ function wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20(arg0, arg
     }
 }
 
-function wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_28(arg0, arg1, arg2) {
-    const ret = wasm.wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_28(arg0, arg1, arg2);
+function wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_32(arg0, arg1, arg2) {
+    const ret = wasm.wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_32(arg0, arg1, arg2);
     if (ret[1]) {
         throw takeFromExternrefTable0(ret[0]);
     }
 }
 
-function wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_29(arg0, arg1, arg2) {
-    const ret = wasm.wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_29(arg0, arg1, arg2);
+function wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_33(arg0, arg1, arg2) {
+    const ret = wasm.wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_33(arg0, arg1, arg2);
     if (ret[1]) {
         throw takeFromExternrefTable0(ret[0]);
     }

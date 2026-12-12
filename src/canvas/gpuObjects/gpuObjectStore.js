@@ -132,7 +132,9 @@ export function createGpuObjectStore() {
       if (api.keepStale && !disabled) { if (!entry.stale) write(next => next.set(id, { ...entry, stale: true, phase: entry.phase === 'dom' ? 'dom' : 'gpu' })); return; }
       write(next => forget(next, id));
     },
-    clear() { api.refused.clear(); api.failed.clear(); if (entries.size) write(next => { for (const id of [...next.keys()]) forget(next, id); }); },
+    // `epoch` counts clears: everything has to be captured again.
+    epoch: 0,
+    clear() { api.epoch++; api.refused.clear(); api.failed.clear(); if (entries.size) write(next => { for (const id of [...next.keys()]) forget(next, id); }); },
     /** The GPU is gone: every object returns to the DOM for good. */
     disable() { disabled = true; api.clear(); },
   };

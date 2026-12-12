@@ -1,5 +1,6 @@
 import { getLocale } from '../i18n/locale.js';
 import {hasRenderedAnimation,hasSettledAnimation} from './portfolio/portfolioModel.js';
+import { gpuAnimatable } from './portfolio/gpuAnimation.js';
 import { isDrawableCanvasItem } from './drawableItems.js';
 import { itemSnapshot,changeItems,changedItemIds } from './itemSnapshots.js';
 import { itemDepth } from './itemDepth.js';
@@ -128,7 +129,8 @@ export default class SceneViewModel {
   }
   entry(entry,items,world,index=null){const item=items[entry.id]||entry.item;return [entry.id,item,entry.bounds,item.kind==='connector'?connectorGeometry(item,items,world.width,world.height,index):null];}
   // Without `gpu` this is a presentation, which keeps finished animations apart.
-  animates(item){return hasRenderedAnimation(item)&&!(this.gpu&&hasSettledAnimation(item));}
+  // GPU-only: an animation the GPU plays (gpuAnimation.js) draws the object at rest.
+  animates(item){return hasRenderedAnimation(item)&&!(this.gpu&&hasSettledAnimation(item))&&!(this.only&&gpuAnimatable(item));}
   /** Whether the GPU cannot draw `item` at all, so its DOM is what shows. */
   domOnly(item){
     return this.animates(item)||(item.kind==='connector'&&Boolean(item.label))||!(isVectorItem(item)||isRasterImage(item)||isRasterText(item)||item.kind==='stroke'||canUseGpuObject(item));
