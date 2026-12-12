@@ -1,13 +1,25 @@
 import {api,apiUrl} from '../../api/client.js';
 import {canvasPasswordGrantKey,readCanvasPasswordGrant} from '../canvasAccess.js';
 
+// The account lookup is the first terminal request, so it may boot or upgrade
+// the VM; the guest agent can be briefly unreachable while that happens.
+const VM_BOOT_RETRY_DELAYS=[1500,3000];
+const isVmStarting=error=>['VM_002','RUNTIME_VM_UNAVAILABLE'].includes(error?.code);
+
 export async function getTerminalAccount({canvasId,token,user}){
  const grant=readCanvasPasswordGrant(canvasPasswordGrantKey(canvasId,user));
- return api(`/api/canvases/${encodeURIComponent(canvasId)}/runtime/terminal/account`,{
-  method:'GET',
-  token,
-  headers:grant?{'X-Canvas-Password-Grant':grant}:undefined,
- });
+ for(let attempt=0;;attempt++){
+  try{
+   return await api(`/api/canvases/${encodeURIComponent(canvasId)}/runtime/terminal/account`,{
+    method:'GET',
+    token,
+    headers:grant?{'X-Canvas-Password-Grant':grant}:undefined,
+   });
+  }catch(error){
+   if(!isVmStarting(error)||attempt>=VM_BOOT_RETRY_DELAYS.length)throw error;
+   await new Promise(resolve=>setTimeout(resolve,VM_BOOT_RETRY_DELAYS[attempt]));
+  }
+ }
 }
 
 export async function saveTerminalAccount({canvasId,token,user,account}){

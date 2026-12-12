@@ -68,3 +68,39 @@ test('validateTerminalAccountForm enforces password on creation and allows optio
   assert.equal('password' in validEditNoPassword.payload, false);
   assert.equal(validEditNoPassword.payload.shell, '/bin/sh');
 });
+
+test('getTerminalAccount retries while the canvas VM is starting', async t => {
+  const { getTerminalAccount } = await import('../src/canvas/runtime/terminalApi.js');
+  globalThis.window ??= { location: { href: 'https://example.test/', origin: 'https://example.test' } };
+  const responses = [
+    { status: 503, body: { code: 'VM_002', message: 'VM unavailable' } },
+    { status: 200, body: { exists: true, username: 'alice' } },
+  ];
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (!String(url).includes('/runtime/terminal/account')) return new Response('{}', { status: 401, headers: { 'Content-Type': 'application/json' } });
+    const next = responses[calls++];
+    return new Response(JSON.stringify(next.body), { status: next.status, headers: { 'Content-Type': 'application/json' } });
+  });
+  t.mock.method(globalThis, 'setTimeout', callback => { callback(); return 0; });
+  const account = await getTerminalAccount({ canvasId: 2132, token: 'token', user: { id: 1 } });
+  assert.equal(calls, 2);
+  assert.equal(account.username, 'alice');
+});
+
+test('getTerminalAccount gives up after repeated VM failures and does not retry other errors', async t => {
+  const { getTerminalAccount } = await import('../src/canvas/runtime/terminalApi.js');
+  globalThis.window ??= { location: { href: 'https://example.test/', origin: 'https://example.test' } };
+  let status = 503, code = 'VM_002', calls = 0;
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (!String(url).includes('/runtime/terminal/account')) return new Response('{}', { status: 401, headers: { 'Content-Type': 'application/json' } });
+    calls++;
+    return new Response(JSON.stringify({ code, message: 'failed' }), { status, headers: { 'Content-Type': 'application/json' } });
+  });
+  t.mock.method(globalThis, 'setTimeout', callback => { callback(); return 0; });
+  await assert.rejects(getTerminalAccount({ canvasId: 2132, token: 'token', user: { id: 1 } }), { code: 'VM_002' });
+  assert.equal(calls, 3);
+  calls = 0; status = 403; code = 'ACCESS_DENIED';
+  await assert.rejects(getTerminalAccount({ canvasId: 2132, token: 'token', user: { id: 1 } }), { code: 'ACCESS_DENIED' });
+  assert.equal(calls, 1);
+});
