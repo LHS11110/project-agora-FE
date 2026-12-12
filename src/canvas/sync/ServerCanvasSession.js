@@ -33,7 +33,11 @@ export class ServerCanvasSession {
     this.seeded = false; this.syncAt = 0; this.sentAt = 0; this.nextAt = 0;
     this.queuedBytes = 0;
   }
-  get viewOperations() { return this.movePreview ? [...this.pendingOperations,this.movePreview] : this.pendingOperations; }
+  // Shown, never submitted: queued edits, this user's drag, and other people's live drags.
+  get viewOperations() {
+    const live = this.live?.operations() || [];
+    return this.movePreview || live.length ? [...this.pendingOperations, ...(this.movePreview ? [this.movePreview] : []), ...live] : this.pendingOperations;
+  }
   beginMove(ids,start={x:0,y:0}) { this.movePreview={action:'translate',ids:[...ids],dx:0,dy:0,start:{...start},end:{...start}}; }
   previewMove(dx,dy,publish=true) { if(!this.movePreview)return false;this.movePreview={...this.movePreview,dx,dy,end:{x:this.movePreview.start.x+dx,y:this.movePreview.start.y+dy}};if(publish)this.publish(this.items,[],null);return true; }
   finishMove(cancel=false) { const operation=this.movePreview;this.movePreview=null;if(!operation)return true;const accepted=cancel||(!operation.dx&&!operation.dy)||this.submit([operation]);this.redraw();if(!cancel&&accepted)this.flushMoves();return accepted; }
@@ -153,7 +157,9 @@ export class ServerCanvasSession {
       if (data.client_id === this.clientId && data.author_id === this.userId && this.flight?.request_count === data.request_count) {
         this.count = data.request_count; this.accept();
       }
-      this.redraw([...changes.keys()],data.client_id===this.clientId?null:{before,ids:[...changes.keys()]}); return true;
+      // Objects someone's live drag already shows moving land without a second animation from where they started.
+      const shown=this.live?.movingIds();
+      this.redraw([...changes.keys()],data.client_id===this.clientId?null:{before,ids:shown?.size?[...changes.keys()].filter(id=>!shown.has(id)):[...changes.keys()]}); return true;
     }
     if (data.type === 'canvas_result' || (data.type === 'error' && this.flight && typeof data.request_id === 'string' && data.request_id === this.flight.request_id)) {
       if (!this.flight || data.request_id !== this.flight.request_id) return true;

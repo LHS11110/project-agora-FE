@@ -17,7 +17,7 @@ import { drawSnapshot } from './gpuObjects/snapshotSheet.js';
 import { snapshotImage } from './gpuObjects/gpuObjectStore.js';
 import { textColorRanges } from './content/textColors.js';
 
-const fields = ['__snapshot','__overviewKind','__previewKey','__codeStatus','renderMode','code','filename','language','__imagePreview','imageFrameEnabled','kind','shapeType','volumeStyle','vertexCount','cornerStyle','fillOpacity','sketchFillOpacity','width','height','color','fill','strokeEnabled','visualStyle','strokeWidth','startHead','endHead','headSize','bend','bendPoints','bendPointCount','from','to','fromPort','toPort','brush','opacity','simulatePressure','complete','text','fontSize','contentScale','contentScaleX','contentScaleY'];
+const fields = ['__textAlign','__fontWeight','__fontFamily','__snapshot','__overviewKind','__previewKey','__codeStatus','renderMode','code','filename','language','__imagePreview','imageFrameEnabled','kind','shapeType','volumeStyle','vertexCount','cornerStyle','fillOpacity','sketchFillOpacity','width','height','color','fill','strokeEnabled','visualStyle','strokeWidth','startHead','endHead','headSize','bend','bendPoints','bendPointCount','from','to','fromPort','toPort','brush','opacity','simulatePressure','complete','text','fontSize','contentScale','contentScaleX','contentScaleY'];
 const renderFields = [...fields,'runtimeState','x','y','rotation','points','shadowEnabled','shadowBlur','shadowOpacity','shadowOffsetX','shadowOffsetY','__selectionOutline'];
 const DISABLED_SHADOW = Object.freeze({ enabled: false, blur: 0, opacity: 0, x: 0, y: 0 });
 export const sameRasterInput = (a,b) => {

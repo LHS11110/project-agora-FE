@@ -15,7 +15,8 @@ export function plainTextLayout(context, item, world, fontFamily) {
   const paddingX=12*scale,paddingY=10*scale,lineHeight=fontSize*1.6;
   const width=Math.max(1,Number(item.width)*world.width-paddingX*2-2);
   const maxLines=Math.ceil(Math.max(0,Number(item.height)*world.height-paddingY*2)/lineHeight);
-  context.font=`${fontSize}px ${fontFamily}`;
+  // A GPU stand-in for rich text (sceneRepresentation.loadingProxy) states its typography.
+  context.font=`${item.__fontWeight||''} ${fontSize}px ${item.__fontFamily||fontFamily}`.trim();
   const lines=[];
   // Preserve whitespace/newlines. Wrap whole words where possible and break
   // oversized words as CSS overflow-wrap:anywhere does, including CJK text.
@@ -46,7 +47,8 @@ export function drawPlainText(context,item,world,fontFamily,color){
   let sourceOffset = 0;
   layout.lines.forEach((line,i)=>{
     const text = String(item.text || ''), found = text.indexOf(line, sourceOffset), start = found < 0 ? sourceOffset : found;
-    const y = layout.paddingY+1+i*layout.lineHeight+layout.fontSize*.12, x = layout.paddingX+1;
+    const y = layout.paddingY+1+i*layout.lineHeight+layout.fontSize*.12, room = item.width*world.width-layout.paddingX*2-2;
+    const x = layout.paddingX+1+(item.__textAlign==='right'?Math.max(0,room-context.measureText(line).width):item.__textAlign==='center'?Math.max(0,(room-context.measureText(line).width)/2):0);
     if (!item.__textColorRanges?.length&&!mentions.length) context.fillText(line,x,y);
     else {
       const cuts=new Set([0,line.length]);

@@ -61,6 +61,9 @@ import { isRasterContent as isRasterText } from '../canvas/plainTextRaster.js';
 import { buildDepthLayers, itemDepth } from '../canvas/itemDepth.js';
 import { hitTestFrameBorder, hitTestVector, needsVectorDom } from '../canvas/vectorHitTest.js';
 import { buildDepthRenderGroups } from '../canvas/depthRenderGroups.js';
+import { LiveMoveSender } from '../canvas/sync/liveMove.js';
+import { useWarmCapture } from '../canvas/gpuObjects/useWarmCapture.js';
+import { GpuShellContext } from '../canvas/gpuObjects/GpuShellContext.js';
 import { renderWindow, containsViewport } from '../canvas/renderWindow.js';
 import { handleObjectDoubleClick } from '../canvas/objectDoubleClick.js';
 import StableSpatialQuery from '../canvas/StableSpatialQuery.js';
@@ -307,6 +310,19 @@ function CanvasWorkspace() {
     onLocalGeometryRef: stageOfflineGeometryRef,
   });
   const remoteCursorUpdaterRef = useRef(null);
+  // Live drag previews (canvas/sync/liveMove.js): this user's, sent with the cursor, and other people's.
+  const remoteLiveMoveRef = useRef(null);
+  const liveMoveRef = useRef(null);
+  if (!liveMoveRef.current) {
+    const sender = liveMoveRef.current = new LiveMoveSender();
+    // Only people who may see every moving object are shown the drag; decided once per drag and peer.
+    const seen = new Map();
+    sender.canSee = peer => {
+      const key = `${sender.sequence}:${peer.peer_id}`;
+      if (!seen.has(key)) { if (seen.size > 256) seen.clear(); seen.set(key, sender.ids.every(id => canPeerAccessItem(itemsRef.current[id], peer))); }
+      return seen.get(key);
+    };
+  }
   const syncedPeersRef = useRef(new Set());
   const newCollaborativeItemsRef = useRef(new Set());
   const saveCollaborativeItemRef = useRef(null);
@@ -494,9 +510,10 @@ function CanvasWorkspace() {
     setToast('');
     return trackUpload(name);
   };
-  const { beginObjectMove, previewObjectMove, finishObjectMove, undo, undoCount, items, setItems, patchItems, moveItems, flushMoves, committedItemsRef, status: hostStatus, sessionRef: hostSessionRef, receiveServerItems, receiveServerEvent } = useServerCanvas({
+  const { receiveLiveMove, dropLiveMove, beginObjectMove, previewObjectMove, finishObjectMove, undo, undoCount, items, setItems, patchItems, moveItems, flushMoves, committedItemsRef, status: hostStatus, sessionRef: hostSessionRef, receiveServerItems, receiveServerEvent } = useServerCanvas({
     accessRef, itemsRef, peerMeshRef, wsRef, rtcWsRef, collaborativeDocsRef, collaborativeBaseDocsRef, setToast, setDirtyItems, reconnectRequestRef, onItemsPublished: (draft, ids) => { webAssetStore.update(draft, ids); projectStore.update(draft, ids); frameStore.update(draft, ids); animationStore.update(draft, ids); },
   });
+  remoteLiveMoveRef.current = { receive: receiveLiveMove, drop: dropLiveMove };
   projectStore.actions = {
     admin: () => accessRef.current?.is_admin === true,
     canWrite: id => { const item = itemsRef.current[id]; return Boolean(hostSessionRef.current?.editable && item && !item.locked && canWriteItem(item)); },
@@ -1365,6 +1382,7 @@ function CanvasWorkspace() {
       reconnectRequestRef,
       rejectedEventPongsRef,
       remoteCursorUpdaterRef,
+      remoteLiveMoveRef,
       remoteDrawingStrokesRef,
       runtimeSocketRequestsRef,
       rtcWsRef,
@@ -1577,8 +1595,14 @@ function CanvasWorkspace() {
   // Objects whose DOM has been captured are drawn by the GPU until they are used.
   const gpuStore = useMemo(() => createGpuObjectStore(), []);
   const gpuObjects = useSyncExternalStore(gpuStore.subscribe, gpuStore.getSnapshot, gpuStore.getSnapshot);
+  // With a GPU, it draws every object (SceneViewModel `only`). DOM shows only what the
+  // GPU cannot: an object being edited, live content, a playing animation, and a
+  // capture that failed or has not reached the screen after an edit.
+  const gpuOnly = !portfolioViewing && gpuStore.enabled;
+  gpuStore.keepStale = gpuOnly;
   const styleImagesReady = useSyncExternalStore(subscribeStyleImages, styleImagesVersion, styleImagesVersion);
   const styledDomIds = useMemo(() => {
+    if (gpuOnly) return EMPTY_ID_SET;
     const candidates = [];
     for (const [id, item] of styledCandidates) {
       if (!item || item.kind === 'stroke' || !hasAdvancedStyle(item) || canRasterStyle(item)) continue;
@@ -1593,7 +1617,7 @@ function CanvasWorkspace() {
       ids.add(candidates[i]);
     }
     return ids;
-  }, [styledCandidates, gpuObjects, portfolioViewing, selectedObjectIdSet, styleImagesReady]);
+  }, [styledCandidates, gpuObjects, portfolioViewing, selectedObjectIdSet, styleImagesReady, gpuOnly]);
   const visibilityDomIds = useMemo(() => {
     let ids = null;
     for (const [id, item] of hiddenCandidates) {
@@ -1605,19 +1629,64 @@ function CanvasWorkspace() {
     return ids || EMPTY_ID_SET;
   }, [hiddenCandidates, previewHiddenEffective, revealNow]);
   const sceneModelRef = useRef(null); if (!sceneModelRef.current) sceneModelRef.current = new SceneViewModel();
-  const inUseIds = useMemo(() => new Set([...liveContentIds, ...selectedObjectIdSet, ...visibilityDomIds, ...(pendingEntrance || []), editingId, connectionStartId].filter(Boolean).map(String)),
-    [liveContentIds, selectedObjectIdSet, visibilityDomIds, pendingEntrance, editingId, connectionStartId]);
+  // GPU-only: objects whose DOM is what shows.
+  const paintIds = useMemo(() => new Set([...liveContentIds, ...visibilityDomIds, ...(pendingEntrance || []), editingId, connectionStartId].filter(id => id != null).map(String)),
+    [liveContentIds, visibilityDomIds, pendingEntrance, editingId, connectionStartId]);
+  // GPU-only: an object just edited keeps its DOM until its new capture is on screen.
+  const [editedIds, setEditedIds] = useState(EMPTY_ID_SET);
+  const editedAtRef = useRef(new Map()), lastEditingRef = useRef(null);
+  useEffect(() => {
+    const previous = lastEditingRef.current;
+    lastEditingRef.current = editingId;
+    if (previous == null || String(previous) === String(editingId ?? '')) return;
+    editedAtRef.current.set(String(previous), performance.now());
+    setEditedIds(current => new Set([...current, String(previous)]));
+  }, [editingId]);
+  useEffect(() => {
+    if (!editedIds.size) return undefined;
+    const now = performance.now(), keep = [...editedIds].filter(id => items[id] && gpuStore.get(id, items[id])?.phase !== 'gpu' && now - (editedAtRef.current.get(id) || 0) < 10_000);
+    if (keep.length !== editedIds.size) { for (const id of editedIds) if (!keep.includes(id)) editedAtRef.current.delete(id); setEditedIds(keep.length ? new Set(keep) : EMPTY_ID_SET); return undefined; }
+    const timer = setTimeout(() => setEditedIds(current => new Set(current)), 1000);
+    return () => clearTimeout(timer);
+  }, [editedIds, gpuObjects, items, gpuStore]);
+  const inUseIds = useMemo(() => gpuOnly ? paintIds : new Set([...liveContentIds, ...selectedObjectIdSet, ...visibilityDomIds, ...(pendingEntrance || []), editingId, connectionStartId].filter(Boolean).map(String)),
+    [gpuOnly, paintIds, liveContentIds, selectedObjectIdSet, visibilityDomIds, pendingEntrance, editingId, connectionStartId]);
   const gpuActive = !portfolioViewing;
   const pointerPositionRef = useRef(null), locatePointer = useCallback(event => pointerPositionRef.current(event), []);
-  const hoveredDomId = useGpuObjects({ store: gpuStore, sceneRef, boardRef, active: gpuActive && activeTool === 'select', items, domIds: inUseIds, world: boardSize, camera, spatialIndex, hitOrder: sceneModelRef.current?.hitOrder, pointerPosition: locatePointer, runtimeStore, editorsByItem,
+  const hoveredDomId = useGpuObjects({ store: gpuStore, sceneRef, boardRef, active: gpuActive && (gpuOnly || activeTool === 'select'), gpuOnly, items, domIds: inUseIds, world: boardSize, camera, spatialIndex, hitOrder: sceneModelRef.current?.hitOrder, pointerPosition: locatePointer, runtimeStore, editorsByItem,
     resetKey: `${canvasId}:${theme}:${getLocale()}:${boardSize.width}x${boardSize.height}:${canWriteCanvas}` });
+  // Objects out of view (GPU-only: every object) are captured out of sight (useWarmCapture.js).
+  // Otherwise selected or edited objects are looked up by DOM: never give them a hidden twin.
+  // A capture that failed or was refused leaves the object to its DOM.
+  const failedIds = useMemo(() => {
+    const ids = [...gpuStore.refused, ...gpuStore.failed].filter(([id, item]) => items[id] === item).map(([id]) => String(id));
+    return ids.length ? new Set(ids) : EMPTY_ID_SET;
+  }, [gpuObjects, items, gpuStore]);
+  const handoverIds = useMemo(() => (editedIds.size || failedIds.size ? new Set([...editedIds, ...failedIds]) : EMPTY_ID_SET), [editedIds, failedIds]);
   const sceneDomIds = useMemo(() => {
+    if (gpuOnly) {
+      if (!paintIds.size && !handoverIds.size && !domSelection.size && hoveredDomId == null) return EMPTY_ID_SET;
+      return new Set([...paintIds, ...handoverIds, ...domSelection, hoveredDomId].filter(id => id != null).map(String));
+    }
     if (hoveredDomId == null && !liveContentIds.length && !domSelection.size && !styledDomIds.size && !visibilityDomIds.size && !pendingEntrance?.size && editingId == null && connectionStartId == null) {
       return EMPTY_ID_SET;
     }
     return new Set([...liveContentIds, ...domSelection, ...styledDomIds, ...visibilityDomIds, ...(pendingEntrance || []), editingId, connectionStartId, hoveredDomId].filter(Boolean));
-  }, [hoveredDomId, domSelection, styledDomIds, visibilityDomIds, pendingEntrance, editingId, connectionStartId, liveContentIds]);
-  const sceneModel = sceneModelRef.current.update(portfolioEntries, items, boardSize, representationScale, sceneDomIds, selectedObjectIdSet, spatialIndex.stats.boundsCalculated, spatialIndex, 'high', gpuActive ? gpuStore : null);
+  }, [gpuOnly, paintIds, handoverIds, hoveredDomId, domSelection, styledDomIds, visibilityDomIds, pendingEntrance, editingId, connectionStartId, liveContentIds]);
+  const sceneIds = useMemo(() => (gpuOnly ? new Set([...paintIds, ...handoverIds])
+    : new Set([...visibleEntries.map(entry => String(entry.id)), ...selectedObjectIdSet, ...(editingId == null ? [] : [String(editingId)])])), [gpuOnly, paintIds, handoverIds, visibleEntries, selectedObjectIdSet, editingId]);
+  const warmIds = useWarmCapture({ store: gpuStore, items, active: gpuActive && (gpuOnly || activeTool === 'select'), sceneIds, keepDom: gpuOnly ? sceneIds : sceneDomIds, boardRef, gpuOnly,
+    omit: item => shouldOmitFromScene(item, { previewHidden: previewHiddenEffective, now: Date.now() }),
+    center: () => ({ x: (viewportSize.width / 2 - camera.x) / (camera.scale * boardSize.width), y: (viewportSize.height / 2 - camera.y) / (camera.scale * boardSize.height) }) });
+  const warmTuples = useMemo(() => warmIds.map(id => [id, items[id], objectBounds(items[id], items, boardSize.width, boardSize.height), null]), [warmIds, items, boardSize]);
+  const gpuOnlySets = useMemo(() => (gpuOnly ? { paint: paintIds, handover: handoverIds } : null), [gpuOnly, paintIds, handoverIds]);
+  const sceneModel = sceneModelRef.current.update(portfolioEntries, items, boardSize, representationScale, sceneDomIds, selectedObjectIdSet, spatialIndex.stats.boundsCalculated, spatialIndex, 'high', gpuActive ? gpuStore : null, gpuOnlySets);
+  // GPU-only: DOM in the scene that is only a shell over the GPU picture (handles, controls).
+  const shellIds = useMemo(() => {
+    if (!gpuOnly || !sceneDomIds.size) return EMPTY_ID_SET;
+    const ids = [...sceneDomIds].filter(id => items[id] && sceneModel.showsDom(id, items[id]) === false);
+    return ids.length ? new Set(ids) : EMPTY_ID_SET;
+  }, [gpuOnly, sceneDomIds, items, sceneModel, gpuObjects, sceneModel.revision]);
   if (sceneRef.current) { sceneRef.current.__agoraSceneStats = sceneModel.stats; sceneRef.current.__agoraContentCacheStats = objectContentCacheStats; sceneRef.current.__agoraSpatialStats = spatialIndex.stats; }
   const depthLayers = useMemo(() => {
     const raw = sceneModel.depthLayers;
@@ -1641,8 +1710,10 @@ function CanvasWorkspace() {
   const renderGroupCacheRef = useRef(null); if (!renderGroupCacheRef.current) renderGroupCacheRef.current = new Map();
   const renderGroups = useMemo(() => {
     const persistent = new Set([...liveContentIds, ...styledDomIds, ...visibilityDomIds, ...(pendingEntrance || [])].map(String));
-    return buildDepthRenderGroups(depthLayers, (id, item) => item.kind !== 'frame' && (persistent.has(id) || needsVectorDom(id, item, EMPTY_ID_SET, null, null, boardSize, representationScale, 'high')), renderGroupCacheRef.current);
-  }, [depthLayers, liveContentIds, styledDomIds, visibilityDomIds, pendingEntrance, boardSize, representationScale]);
+    const shows = gpuOnly ? (id, item) => sceneModelRef.current.showsDom(id, item)
+      : (id, item) => persistent.has(id) || needsVectorDom(id, item, EMPTY_ID_SET, null, null, boardSize, representationScale, 'high');
+    return buildDepthRenderGroups(depthLayers, (id, item) => item.kind !== 'frame' && shows(id, item), renderGroupCacheRef.current);
+  }, [depthLayers, liveContentIds, styledDomIds, visibilityDomIds, pendingEntrance, boardSize, representationScale, gpuOnly, gpuOnlySets]);
   const blurBudgetRef = useRef(null);
   const blurBudgetIds = useMemo(() => {
     if (!styledDomIds.size) { blurBudgetRef.current = null; return null; }
@@ -1858,7 +1929,7 @@ function CanvasWorkspace() {
       boardRef, camera, setCamera, activeTool, eraserRef, eraserCursorRef, itemsRef, boardSize, eraserWidth, eraserMode,
       addItem, setToast, setItems, patchItems, refreshSpatialIndex, spatialIndexRef,
       sendStrokeFrameChanges, pendingItemChangesRef, strokeSaveFlushRef,
-      lastCursorSentAtRef, peerMeshRef, panRef, zoomHoldRef, zoomPointerPressRef, zoomSensitivity,
+      lastCursorSentAtRef, peerMeshRef, liveMove: liveMoveRef.current, panRef, zoomHoldRef, zoomPointerPressRef, zoomSensitivity,
       stageWheelHandlerRef, laserDrawingRef, laserColor, setLaserStrokes, selectionRef, selectedItemIds,
       setSelectionBox, setCreationBox, selectItems, canvasSnapshotLoadedRef: hostReadyRef, finishEditing, setConnectionStartId,
       spacePressedRef, user, userGroupTemplateRef, tableConfig, permission, setSharePosition, shapeType, shapeArrowStartHead, shapeArrowHeadSize,
@@ -1992,7 +2063,7 @@ function CanvasWorkspace() {
     } = useCanvasObjectInteractions({
       frameMemberIds: id => frameStore.getSnapshot().find(frame => frame.id === id)?.objectIds || [], canWriteItem, snapToGrid, gridSpacing,
       alignmentGuides, guideStore, getCameraScale: () => cameraScaleRef.current,
-      moveItems, flushMoves, beginObjectMove, previewObjectMove, finishObjectMove,
+      moveItems, flushMoves, beginObjectMove, previewObjectMove, finishObjectMove, liveMove: liveMoveRef.current,
       activeTool,
       spatialIndexRef,
       addItem,
@@ -2595,6 +2666,11 @@ function CanvasWorkspace() {
       height: boardSize.height,
       transformOrigin: 'top left',
     }), [boardSize.width, boardSize.height]);
+    // Laid out like the world layers but never seen, hit or moved by the camera.
+    const captureHostStyle = useMemo(() => ({
+      position: 'absolute', left: 0, top: 0, width: boardSize.width, height: boardSize.height,
+      opacity: 0, pointerEvents: 'none', contain: 'layout style', zIndex: -1,
+    }), [boardSize.width, boardSize.height]);
     const worldLayerOverlayStyle = useMemo(() => ({
       position: 'absolute',
       width: boardSize.width,
@@ -2807,8 +2883,9 @@ function CanvasWorkspace() {
               <BlurBudgetContext.Provider value={blurBudgetIds}><div className="canvas-scene" ref={sceneRef} style={sceneStyle}>
                 {renderGroups.map((layer, index) => <div className="canvas-depth-layer" key={layer.key} data-depth={layer.depths.at(-1)} style={{ position: 'absolute', inset: 0, zIndex: index + 1, pointerEvents: 'none' }}>
                   {(index === 0 || layer.vectorCount > 0) && <Suspense fallback={null}><VectorLayer token={token} style={vectorLayerStyle} worldSize={boardSize} items={layer.vectors} referenceItems={items} routingRevision={spatialIndex.stats.boundsCalculated} inkItems={layer.inkItems} previewStrokes={layer.hasDepthZero ? remoteDrawingStrokes : undefined} camera={camera} onReady={layer.hasDepthZero ? uiActions.onVectorDraftReady : undefined} onDragReady={getVectorDragCallback(layer.key)} onGpuObjectPresented={gpuStore.confirm} /></Suspense>}
-                  <div className="canvas-world-layer" style={worldLayerStyle}><PresentationContext.Provider value={portfolioViewing}><VisibilityContext.Provider value={visibilityContextValue}><Suspense fallback={null}><CanvasLayerObjects pendingEntrance={pendingEntrance} objects={layer.domObjects} allItems={items} domSelection={domSelection} editingId={editingId} connectionStartId={connectionStartId} world={boardSize} scale={representationScale} token={token} runtimeStore={runtimeStore} selected={selectedObjectIdSet} singleSelection={hasSingleSelection} activeTool={activeTool} dirtyItems={dirtyItems} editorsByItem={editorsByItem} actions={objectActions} access={capabilities} canWriteItem={uiActions.canWriteItem} canExecuteItem={canExecuteItem} /></Suspense></VisibilityContext.Provider></PresentationContext.Provider></div>
+                  <div className="canvas-world-layer" style={worldLayerStyle}><GpuShellContext.Provider value={shellIds}><PresentationContext.Provider value={portfolioViewing}><VisibilityContext.Provider value={visibilityContextValue}><Suspense fallback={null}><CanvasLayerObjects pendingEntrance={pendingEntrance} objects={layer.domObjects} allItems={items} domSelection={domSelection} editingId={editingId} connectionStartId={connectionStartId} world={boardSize} scale={representationScale} token={token} runtimeStore={runtimeStore} selected={selectedObjectIdSet} singleSelection={hasSingleSelection} activeTool={activeTool} dirtyItems={dirtyItems} editorsByItem={editorsByItem} actions={objectActions} access={capabilities} canWriteItem={uiActions.canWriteItem} canExecuteItem={canExecuteItem} /></Suspense></VisibilityContext.Provider></PresentationContext.Provider></GpuShellContext.Provider></div>
                 </div>)}
+                {warmTuples.length > 0 && <div className="canvas-capture-host" inert="" aria-hidden="true" style={captureHostStyle}><PresentationContext.Provider value={portfolioViewing}><VisibilityContext.Provider value={visibilityContextValue}><Suspense fallback={null}><CanvasLayerObjects objects={warmTuples} allItems={items} domSelection={EMPTY_ID_SET} editingId={null} connectionStartId={null} world={boardSize} scale={representationScale} token={token} runtimeStore={runtimeStore} selected={EMPTY_ID_SET} singleSelection={false} activeTool={activeTool} dirtyItems={dirtyItems} editorsByItem={editorsByItem} actions={objectActions} access={capabilities} canWriteItem={uiActions.canWriteItem} canExecuteItem={canExecuteItem} /></Suspense></VisibilityContext.Provider></PresentationContext.Provider></div>}
                 <div className="canvas-world-layer" style={worldLayerOverlayStyle}>
                   <AlignmentGuidesOverlay store={guideStore} width={boardSize.width} height={boardSize.height} />
                   {activeTool === 'connect' && connectionStartId != null && items[connectionStartId] && <ConnectorCreationPreview boardRef={boardRef} itemsRef={itemsRef} startId={connectionStartId} boardSize={boardSize} pointerPosition={pointerPosition} spatialIndex={spatialIndex} vectorHitOrder={vectorHitOrder} cameraScale={camera.scale} representationScale={representationScale} gpuObject={gpuStore.get} />}

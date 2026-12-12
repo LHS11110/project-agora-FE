@@ -1,0 +1,87 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { canUseGpuObject } from './gpuObjectStore.js';
+
+// Objects are captured for the GPU from their DOM, and only objects in view had DOM.
+// Everything that came into view later (zooming out, panning) appeared as DOM first:
+// hundreds of elements mounted mid-gesture, the DOM split the renderer into extra
+// layers that were created and destroyed as it came and went (each new layer blank
+// until its first frame), and the capture that ended it needed the object to stay in
+// view for a while. Objects at the edge of a zoomed view never were.
+//
+// While nobody is interacting, objects out of view are mounted a few at a time in a
+// hidden host and captured there, nearest first. When they come into view they are
+// drawn by the GPU at once.
+//
+// When the GPU draws everything (`gpuOnly`), this host is where every object is
+// captured, those in view first (nearest the middle of the view), and an object that
+// changed is captured again here while its last picture stays on screen.
+
+// Two capture batches (useGpuObjects.js runs two at a time, up to 32 objects each).
+export const WARM_BATCH = 48;
+// A batch that did not finish (still loading, or capture paused by gestures) gives way
+// to the next; what it left is tried again later. Failures are the store's (`failed`).
+const QUIET_MS = 1200, POLL_MS = 900, BATCH_TIMEOUT_MS = 12_000, SKIP_MS = 30_000, VIEW_FIRST_MS = 20_000;
+// GPU-only: objects in view wait on this host, so it starts sooner and checks more often.
+const ONLY_QUIET_MS = 300, ONLY_POLL_MS = 250;
+const INPUTS = ['wheel', 'pointerdown', 'pointermove', 'keydown', 'touchmove'];
+
+/** Ids to capture next, nearest to `center` first. */
+export function pickWarmBatch(items, { isCaptured, isSkipped, inScene, center, limit = WARM_BATCH }) {
+  const candidates = [];
+  for (const [id, item] of Object.entries(items || {})) {
+    if (!item || inScene(id) || !canUseGpuObject(item) || isCaptured(id, item) || isSkipped(id, item)) continue;
+    const x = (Number(item.x) || 0) + (Number(item.width) || 0) / 2 - center.x;
+    const y = (Number(item.y) || 0) + (Number(item.height) || 0) / 2 - center.y;
+    candidates.push([x * x + y * y, id]);
+  }
+  candidates.sort((a, b) => a[0] - b[0]);
+  return candidates.slice(0, limit).map(([, id]) => id);
+}
+
+/**
+ * @returns {string[]} ids to mount in the capture host now
+ */
+/** `keepDom`: ids the page keeps as DOM on purpose (styled, live, hovered...): never captured. */
+export function useWarmCapture({ store, items, active, sceneIds, keepDom, omit, boardRef, center, gpuOnly = false }) {
+  const [batch, setBatch] = useState([]);
+  const latest = useRef(null);
+  latest.current = { store, items, active, sceneIds, keepDom, omit, center, gpuOnly };
+  const skipped = useRef(new Map());
+  useEffect(() => {
+    let disposed = false, timer = null, lastInput = 0, startedAt = 0, current = [], waitingSince = null;
+    const input = event => { if (event.type !== 'pointermove' || event.buttons) lastInput = performance.now(); };
+    for (const type of INPUTS) window.addEventListener(type, input, { capture: true, passive: true });
+    const quiet = () => performance.now() - lastInput >= (latest.current.gpuOnly ? ONLY_QUIET_MS : QUIET_MS) && !/\bcamera-(?:moving|zooming)\b/.test(boardRef.current?.className || '');
+    const tick = () => {
+      timer = null;
+      if (disposed) return;
+      const { store: gpu, items: all, active: on, sceneIds: inView, keepDom: dom, omit: hidden, center: middle } = latest.current;
+      const now = performance.now();
+      const captured = (id, item) => Boolean(gpu.get(id, item)) || gpu.refused.get(id) === item || gpu.failed?.get(id) === item;
+      // What is in view is captured first (useGpuObjects.js); give it a while.
+      const viewPending = () => [...(boardRef.current?.querySelectorAll('.canvas-depth-layer .canvas-object[data-item-id]') || [])]
+        .some(element => { const id = element.dataset.itemId, item = all[id]; return canUseGpuObject(item) && !dom?.has(id) && !captured(id, item); });
+      const skip = skipped.current;
+      const isSkipped = (id, item) => { const until = skip.get(id); return Boolean(until && until.item === item && until.at > now); };
+      const left = current.filter(id => all[id] && !captured(id, all[id]) && !inView.has(id));
+      if (left.length && now - startedAt < BATCH_TIMEOUT_MS) { schedule(); return; }
+      for (const id of left) skip.set(id, { item: all[id], at: now + SKIP_MS });
+      for (const [id, until] of skip) if (until.at <= now || all[id] !== until.item) skip.delete(id);
+      let next = [];
+      if (on && gpu.enabled && !document.hidden && quiet()) {
+        const waiting = !latest.current.gpuOnly && viewPending();
+        waitingSince = waiting ? waitingSince ?? now : null;
+        if (!waiting || now - waitingSince > VIEW_FIRST_MS) {
+          next = pickWarmBatch(all, { isCaptured: captured, isSkipped, inScene: id => inView.has(id) || Boolean(dom?.has(id)) || Boolean(hidden?.(all[id])), center: middle() });
+        }
+      }
+      if (next.length || current.length) { current = next; startedAt = now; setBatch(next); }
+      schedule();
+    };
+    const schedule = () => { if (!disposed && timer === null) timer = setTimeout(tick, latest.current.gpuOnly ? ONLY_POLL_MS : POLL_MS); };
+    schedule();
+    return () => { disposed = true; clearTimeout(timer); for (const type of INPUTS) window.removeEventListener(type, input, { capture: true }); };
+  }, [boardRef]);
+  // Never mount an object twice: one that came into view is the scene's.
+  return useMemo(() => batch.filter(id => items[id] && !sceneIds.has(id) && !keepDom?.has(id)), [batch, items, sceneIds, keepDom]);
+}

@@ -1,5 +1,6 @@
 import {RemoteMoveAnimator} from './RemoteMoveAnimator.js';
 import {operationForWire} from './itemDelta.js';
+import { LiveMoveReceiver, moveAnchor } from './liveMove.js';
 import { TEXT_COLOR_MARK } from '../content/textColors.js';
 import { CanvasUndoHistory } from './CanvasUndoHistory.js';
 import { assertAccessOperations } from '../permissions/access.js';
@@ -24,7 +25,9 @@ export function useServerCanvas({ accessRef, itemsRef, wsRef, collaborativeDocsR
   const view = useRef(null); if (!view.current) view.current = new HostCanvasView({lazyPlainDocuments:true});
   const working = useRef(view.current.items), committedItemsRef = useRef({}), sessionRef = useRef(null);
   const callbacks = useRef({ setToast, setDirtyItems }); callbacks.current = { setToast, setDirtyItems, onItemsPublished, onCommittedItems };
+  const live = useRef(null); if (!live.current) live.current = new LiveMoveReceiver({ position: id => moveAnchor(sessionRef.current?.items?.[id]) });
   if (!sessionRef.current) sessionRef.current = new ServerCanvasSession({
+    live: live.current,
     available: () => wsRef.current?.readyState === 1,
     send: message => {
       const socket = wsRef.current;
@@ -140,10 +143,22 @@ export function useServerCanvas({ accessRef, itemsRef, wsRef, collaborativeDocsR
     window.addEventListener('pointerdown',begin,true);window.addEventListener('pointerup',end,true);window.addEventListener('pointercancel',end,true);
     return()=>{cancelEnd();window.removeEventListener('keydown',keyStart,true);window.removeEventListener('keyup',keyEnd);window.removeEventListener('pointerdown',begin,true);window.removeEventListener('pointerup',end,true);window.removeEventListener('pointercancel',end,true);};
   },[]);
+  // Other people's drags: eased each animation frame, expired from the session tick.
+  const liveFrame = useRef(0);
+  const showLive = useCallback(() => { const session = sessionRef.current; if (session.seeded) session.publish(session.items, [], null); }, []);
+  const stepLive = useCallback(() => {
+    liveFrame.current = 0;
+    const { changed, animating } = live.current.step();
+    if (changed) showLive();
+    if (animating) liveFrame.current = requestAnimationFrame(stepLive);
+  }, [showLive]);
+  const receiveLiveMove = useCallback((peer, m) => { if (live.current.receive(peer, m) && !liveFrame.current) liveFrame.current = requestAnimationFrame(stepLive); }, [stepLive]);
+  const dropLiveMove = useCallback(peerId => { if (live.current.drop(peerId)) showLive(); }, [showLive]);
+  useEffect(() => () => cancelAnimationFrame(liveFrame.current), []);
   const flushMoves = useCallback(() => sessionRef.current.flushMoves(), []);
   const receiveServerItems = useCallback((serverItems, data) => sessionRef.current.seed(serverItems, data), []);
   const receiveServerEvent = useCallback(data => sessionRef.current.receiveServer(data), []);
   const retryRejected = useCallback(() => sessionRef.current.retryRejected(), []);
-  useEffect(() => { const timer = setInterval(() => sessionRef.current.tick(), 10); return () => clearInterval(timer); }, []);
-  return { beginObjectMove, previewObjectMove, finishObjectMove, undo, undoCount, items, setItems, patchItems, moveItems, flushMoves, committedItemsRef, viewRef: view, status, lastReceipt, retryRejected, sessionRef, receiveServerItems, receiveServerEvent };
+  useEffect(() => { const timer = setInterval(() => { sessionRef.current.tick(); if (live.current.size && !liveFrame.current && live.current.step().changed) showLive(); }, 10); return () => clearInterval(timer); }, [showLive]);
+  return { receiveLiveMove, dropLiveMove, beginObjectMove, previewObjectMove, finishObjectMove, undo, undoCount, items, setItems, patchItems, moveItems, flushMoves, committedItemsRef, viewRef: view, status, lastReceipt, retryRejected, sessionRef, receiveServerItems, receiveServerEvent };
 }

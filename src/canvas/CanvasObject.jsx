@@ -40,6 +40,7 @@ import { useEditingBoundary } from './useEditingBoundary.js';
 import './image-object.css';
 import { scaleObjectElement } from './ScalableObjectContent.jsx';
 import { handleObjectDoubleClick } from './objectDoubleClick.js';
+import { GpuShellContext } from './gpuObjects/GpuShellContext.js';
 import { cloneElement, memo, useContext, useEffect, useId, useMemo, useLayoutEffect, useRef, useState } from 'react';
 import {PresentationContext} from './portfolio/presentationContext.js';
 import { getObjectRevealPhase, useVisibilityPreview } from './portfolio/animationReveal.js';
@@ -78,6 +79,7 @@ function CanvasObjectView({ presentationHidden=false, mediaWritable, readOnly=fa
   useUiLocale();
   const fieldId = useId();
   const presentation=useContext(PresentationContext);
+  const gpuShell=useContext(GpuShellContext)?.has(String(id))===true;
   const contentLatest=useRef(null);contentLatest.current={id,onTableChange,onQuestionChange,onStartEditing,onStopEditing};
   const contentActions=useMemo(()=>({
     change:patch=>{const c=contentLatest.current;return c.onQuestionChange(c.id,patch);},
@@ -222,7 +224,7 @@ function CanvasObjectView({ presentationHidden=false, mediaWritable, readOnly=fa
     hasStyledFilter ? 'has-styled-filter' : '',
     item.kind === 'note' && hasCustomFillOrCorner ? 'has-custom-note-style' : '',
   ].filter(Boolean).join(' ');
-  const classes = `canvas-object${presentationHidden?' presentation-entrance-pending':''}${domVisiblyHidden ? ' canvas-object-hidden' : ''}${showHiddenPreview ? ' canvas-object-hidden-preview' : ''} canvas-object-${item.kind}${movable ? ' movable' : ''}${selected ? ' selected' : ''}${connectionStartId === id ? ' connection-source' : ''}${item.height ? ' has-custom-height' : ''}${styleClasses ? ` ${styleClasses}` : ''}`;
+  const classes = `canvas-object${presentationHidden?' presentation-entrance-pending':''}${domVisiblyHidden ? ' canvas-object-hidden' : ''}${showHiddenPreview ? ' canvas-object-hidden-preview' : ''} canvas-object-${item.kind}${movable ? ' movable' : ''}${selected ? ' selected' : ''}${connectionStartId === id ? ' connection-source' : ''}${item.height ? ' has-custom-height' : ''}${styleClasses ? ` ${styleClasses}` : ''}${gpuShell ? ' gpu-shell' : ''}`;
   const handlers = {
     ...(supportsObjectCorners(item) ? { 'data-corner-style': objectCornerStyle(item) } : {}),
     ...(item?.kind === 'user-group' ? { 'data-shadow': item.shadowEnabled === true ? 'true' : 'false' } : {}),

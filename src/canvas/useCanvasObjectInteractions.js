@@ -15,6 +15,11 @@ import { shapeArrowControlFromPointer } from '../components/shapeArrowGeometry.j
 import { rotateGroup } from './groupGeometry.js';
 import { inheritConnectorObjectSize } from './connectors/objectMetrics.js';
 import { boxFromBounds, GUIDE_SNAP_PX, nearestCandidates, resolveAlignment, unionBoxes } from './alignmentGuides.js';
+import { moveAnchor } from './sync/liveMove.js';
+
+// A press on an object that was not selected selects it and, once the pointer has
+// travelled this far, moves it: no second press is needed.
+export const PRESS_DRAG_THRESHOLD_PX = 3;
 
 export function useCanvasObjectInteractions(options) {
   const {
@@ -34,7 +39,7 @@ export function useCanvasObjectInteractions(options) {
     itemsRef,
     spatialIndexRef,
     markItemDirty,
-    moveItems, flushMoves, beginObjectMove, previewObjectMove, finishObjectMove,
+    moveItems, flushMoves, beginObjectMove, previewObjectMove, finishObjectMove, liveMove = null,
     permission,
     pointerPosition,
     refreshSpatialIndex,
@@ -110,22 +115,28 @@ export function useCanvasObjectInteractions(options) {
       ? [...new Set([...selectedObjectIds, ...groupedIds])]
       : groupedIds.length ? groupedIds : [key];
     selectItems(targetIds, key);
-    if (isObjectLocked(itemsRef.current[key]) || !canWriteItem(itemsRef.current[key])) { event.preventDefault(); event.stopPropagation(); focusCanvas(); return; }
-    if (!alreadySelected) {
-      focusCanvas();
-      event.preventDefault(); event.stopPropagation();
+    const movable = candidate => candidate && !isObjectLocked(candidate) && canWriteItem(candidate) && candidate.kind !== 'connector';
+    // A locked object under the pointer still lets the rest of the selection move.
+    // Controls inside an object that was not selected keep their own press.
+    const control = !alreadySelected && event.target.closest?.('input, textarea, select, [contenteditable="true"]');
+    if (control || (!movable(itemsRef.current[key]) && !(alreadySelected && targetIds.some(targetId => targetId !== key && movable(itemsRef.current[targetId]))))) {
+      focusCanvas(); event.preventDefault(); event.stopPropagation();
       return;
     }
     const isMoveHandle = event.target.closest?.('.object-move-handle');
     if (event.target.closest?.('button') && !isMoveHandle) { event.stopPropagation(); return; }
     focusCanvas();
-    if (item?.kind === 'connector') { event.preventDefault(); event.stopPropagation(); return; }
     event.preventDefault(); event.stopPropagation();
     const start = pointerPosition(event);
-    const touchStart = event.pointerType !== 'mouse' ? { x: event.clientX, y: event.clientY } : null;
-    const moveTargets=new Set(targetIds);for(const targetId of targetIds)if(itemsRef.current[targetId]?.kind==='frame')for(const memberId of frameMemberIds(targetId)){const member=itemsRef.current[memberId];if(member&&(member.locked||!canWriteItem(member))){setToast(OBJECT_LOCK_MESSAGE);return;}moveTargets.add(memberId);}
-    const movableIds = [...moveTargets].filter((targetId) => itemsRef.current[targetId] && !isObjectLocked(itemsRef.current[targetId]) && canWriteItem(itemsRef.current[targetId]) && !['connector'].includes(itemsRef.current[targetId].kind));
+    // Touch waits for a deliberate move; a mouse press on an object that was not
+    // selected waits a few pixels, so a click selects without nudging it.
+    const touchStart = event.pointerType !== 'mouse' || !alreadySelected ? { x: event.clientX, y: event.clientY, threshold: event.pointerType !== 'mouse' ? 7 : PRESS_DRAG_THRESHOLD_PX } : null;
+    // A frame that may move carries its members; members that may not move stay put.
+    const moveTargets=new Set(targetIds);for(const targetId of targetIds)if(itemsRef.current[targetId]?.kind==='frame'&&movable(itemsRef.current[targetId]))for(const memberId of frameMemberIds(targetId))moveTargets.add(memberId);
+    const movableIds = [...moveTargets].filter(targetId => movable(itemsRef.current[targetId]));
+    if (movableIds.length < moveTargets.size && [...moveTargets].some(targetId => itemsRef.current[targetId] && itemsRef.current[targetId].kind !== 'connector' && !movable(itemsRef.current[targetId]))) setToast(OBJECT_LOCK_MESSAGE);
     if (!movableIds.length || !beginObjectMove(movableIds)) return;
+    liveMove?.begin(movableIds, moveAnchor(itemsRef.current[movableIds[0]]));
     const movingSet = new Set(movableIds);
     const domElements = [...(sceneRef.current?.querySelectorAll('[data-item-id]') || [])].filter((node) => movingSet.has(node.dataset.itemId));
     const connIndex = spatialIndexRef?.current?.connectionIndex;
@@ -138,8 +149,10 @@ export function useCanvasObjectInteractions(options) {
       domElements.forEach((element) => element.classList.add('object-dragging', 'multi-object-dragging'));
       dragRef.current = { mode: 'multi-move', ids: movableIds, movingSet, domElements, fastPreview, initialItems, startPoint: start, lastMove: { dx: 0, dy: 0 }, touchStart, elements: domElements };
     } else {
-      objectElement.classList.add('object-dragging');
-      dragRef.current = { mode: 'move', id, movingSet, domElements: domElements.length ? domElements : [objectElement], fastPreview, initial: item, offsetX: start.x - (item.x || 0), offsetY: start.y - (item.y || 0), startX: start.x, startY: start.y, lastMove: { dx: 0, dy: 0 }, touchStart, element: objectElement };
+      // A GPU-drawn object is picked on the stage: only a canvas object is ever moved by style.
+      const element = objectElement?.classList?.contains('canvas-object') ? objectElement : domElements[0] || null;
+      element?.classList.add('object-dragging');
+      dragRef.current = { mode: 'move', id, movingSet, domElements: domElements.length ? domElements : element ? [element] : [], fastPreview, initial: item, offsetX: start.x - (item.x || 0), offsetY: start.y - (item.y || 0), startX: start.x, startY: start.y, lastMove: { dx: 0, dy: 0 }, touchStart, element };
     }
     captureObjectPointer(boardRef.current, dragRef.current, event);
   };
@@ -244,6 +257,16 @@ export function useCanvasObjectInteractions(options) {
     const { drag, dx, dy } = pending;
     if (drag.fastPreview) {
       drag.lastMove = { dx, dy };
+      // Selecting on press mounts the object's DOM a render later; pick it up.
+      if ((drag.domRefresh = (drag.domRefresh ?? 30) - 1) >= 0) {
+        for (const node of sceneRef.current?.querySelectorAll('[data-item-id]') || []) {
+          if (!drag.movingSet.has(node.dataset.itemId) || drag.domElements.includes(node)) continue;
+          drag.domElements.push(node);
+          const tracked = (drag.elements ||= drag.element ? [drag.element] : []);
+          if (tracked !== drag.domElements) tracked.push(node);
+          node.classList.add('object-dragging');
+        }
+      }
       const pxX = dx * boardSize.width;
       const pxY = dy * boardSize.height;
       const translate = dx || dy ? `${pxX}px ${pxY}px` : '';
@@ -257,10 +280,12 @@ export function useCanvasObjectInteractions(options) {
         if (frame?.style && frame.style.translate !== translate) frame.style.translate = translate;
       }
       vectorDragRef?.current?.(dx || dy ? { ids: drag.movingSet, dx, dy } : null);
+      liveMove?.update(dx, dy);
       return;
     }
-    if (previewObjectMove(dx, dy) && drag.mode === 'multi-move') {
+    if (previewObjectMove(dx, dy)) {
       drag.lastMove = { dx, dy };
+      liveMove?.update(dx, dy);
     }
   };
   const flushScheduledMove = () => {
@@ -342,7 +367,7 @@ export function useCanvasObjectInteractions(options) {
     if (!activateObjectPointer(dragRef.current, event)) return;
     const pendingTouchStart = dragRef.current.touchStart;
     if (pendingTouchStart) {
-      if (Math.hypot(event.clientX - pendingTouchStart.x, event.clientY - pendingTouchStart.y) < 7) return;
+      if (Math.hypot(event.clientX - pendingTouchStart.x, event.clientY - pendingTouchStart.y) < (pendingTouchStart.threshold ?? 7)) return;
       dragRef.current.touchStart = null;
     }
     const { mode, id, initial, offsetX, offsetY, startX, startY, resize, viewport } = dragRef.current;
@@ -421,7 +446,11 @@ export function useCanvasObjectInteractions(options) {
       }
       for(const element of drag.elements||[drag.element])element?.classList.remove('object-dragging','multi-object-dragging');
       const movedIds = drag.ids?.length ? drag.ids : drag.id != null ? [String(drag.id)] : [];
-      finishObjectMove(event?.type==='pointercancel');
+      const cancelled = event?.type === 'pointercancel';
+      const accepted = finishObjectMove(cancelled);
+      // What was committed: a fast preview is applied only on pointerup.
+      const kept = event?.type === 'pointerup' || !drag.fastPreview ? drag.lastMove : null;
+      liveMove?.end(kept?.dx || 0, kept?.dy || 0, cancelled || accepted === false || !(kept?.dx || kept?.dy));
       refreshSpatialIndex(movedIds.length ? movedIds : undefined);
       return;
     }

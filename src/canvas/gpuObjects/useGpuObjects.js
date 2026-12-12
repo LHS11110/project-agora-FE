@@ -27,9 +27,15 @@ function paddingFor(item) {
  * Captures idle DOM objects for the GPU and returns the id of the object that the
  * pointer is over, when that object must be DOM to react to a press.
  */
-export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds, world, camera, spatialIndex, hitOrder, pointerPosition, runtimeStore, editorsByItem, resetKey }) {
+/**
+ * `gpuOnly`: the GPU draws every object. DOM in the scene is then either what the
+ * viewer sees (`domIds`: being edited, live) or an invisible shell (`.gpu-shell`)
+ * carrying handles and controls over the GPU picture; a shell is never captured, and
+ * a hovered object keeps its picture.
+ */
+export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds, world, camera, spatialIndex, hitOrder, pointerPosition, runtimeStore, editorsByItem, resetKey, gpuOnly = false }) {
   const latest = useRef(null);
-  latest.current = { active, items, domIds, world, camera, spatialIndex, hitOrder, pointerPosition, runtimeStore, editorsByItem };
+  latest.current = { active, items, domIds, world, camera, spatialIndex, hitOrder, pointerPosition, runtimeStore, editorsByItem, gpuOnly };
   const [hovered, setHovered] = useState(null);
   latest.current.hovered = hovered;
   const wake = useRef(() => {});
@@ -45,26 +51,29 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
     const outside = !changed || changed.some(id => [before?.[id], items?.[id]].some(item => item && hasOutsideContent(item)));
     for (const [id, entry] of store.getSnapshot()) {
       const item = items[id];
-      if (!item || (outside && hasOutsideContent(item)) || ((!changed || changed.includes(id)) && !store.get(id, item))) store.invalidate(id);
+      if (!item) store.remove(id);
+      else if ((outside && hasOutsideContent(item)) || ((!changed || changed.includes(id)) && !store.get(id, item))) store.invalidate(id);
     }
     wake.current();
   }, [items, store]);
   // An object in use is DOM; its capture waits to be reused.
   useEffect(() => {
-    for (const id of [...domIds, hovered].filter(Boolean)) store.setPhase(id, 'dom');
+    for (const id of [...domIds, gpuOnly ? null : hovered].filter(Boolean)) store.setPhase(id, 'dom');
     wake.current();
-  }, [domIds, hovered, store]);
+  }, [domIds, hovered, store, gpuOnly]);
 
   useEffect(() => {
     let disposed = false, timer = null, observer = null;
     // Most of a capture is waiting for its image to settle, so two overlap.
     const capturing = new Set();
     let running = 0;
-    const touched = new WeakMap(), retryAt = new WeakMap();
+    // One object that cannot be captured (a font or image that will not embed) fails its
+    // whole batch: each object of a failed batch is then tried alone.
+    const touched = new WeakMap(), retryAt = new WeakMap(), solo = new WeakSet();
     const schedule = (delay = TICK_MS) => { if (!disposed && timer === null) timer = setTimeout(tick, delay); };
     const blocked = (id, element) => {
-      const { domIds: dom, hovered: over, editorsByItem: editors } = latest.current;
-      return dom.has(id) || over === id || editors?.get?.(id)?.length || element.contains(document.activeElement);
+      const { domIds: dom, hovered: over, editorsByItem: editors, gpuOnly: only } = latest.current;
+      return dom.has(id) || (!only && over === id) || editors?.get?.(id)?.length || element.contains(document.activeElement) || element.classList.contains('gpu-shell');
     };
     // Each step of a capture can hold the main thread for tens of milliseconds, so it
     // runs only once the user has let go, and gives way as soon as they return.
@@ -86,9 +95,14 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
       if (disposed) return;
       batch.forEach(({ id, element, item, html }, index) => {
         const snapshot = snapshots[index];
-        if (!snapshot) { retryAt.set(element, performance.now() + RETRY_MS); return; }
+        if (!snapshot) {
+          if (batch.length > 1 && !solo.has(element)) { solo.add(element); retryAt.set(element, performance.now() + 300); return; }
+          retryAt.set(element, performance.now() + RETRY_MS);
+          if (latest.current.items[id] === item) store.markFailed(id, item);
+          return;
+        }
         const still = latest.current.active && latest.current.items[id] === item && element.isConnected && touched.get(element) <= startedAt && visibleHtml(element) === html && !blocked(id, element);
-        if (still) store.set(id, { item, snapshot, html, unsubscribe: latest.current.runtimeStore?.subscribe?.(id, () => store.invalidate(id)) });
+        if (still) store.set(id, { item, snapshot, html, offscreen: Boolean(element.closest('.canvas-capture-host')), unsubscribe: latest.current.runtimeStore?.subscribe?.(id, () => store.invalidate(id)) });
       });
     };
     const tick = () => {
@@ -104,6 +118,7 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
       for (const element of scene.querySelectorAll('.canvas-object[data-item-id]')) {
         const id = element.dataset.itemId, item = current[id];
         if (!canUseGpuObject(item) || store.refused.get(id) === item || capturing.has(id) || blocked(id, element)) continue;
+        if (element.classList.contains('gpu-shell')) continue;
         const entry = store.get(id, item);
         if (entry && entry.phase !== 'dom') continue;
         if (entry && visibleHtml(element) === entry.html) { store.setPhase(id, 'both'); continue; }
@@ -111,10 +126,18 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
         pending = true;
         const wait = LOADS_LATER.has(item.kind) ? REMOTE_STABLE_MS : STABLE_MS;
         if (now - touched.get(element) < wait || now < (retryAt.get(element) || 0)) continue;
-        if (element.querySelector(BUSY) || snapshotObstacle(element)) { retryAt.set(element, now + 2000); continue; }
+        const obstacle = element.querySelector(BUSY) ? 'busy' : snapshotObstacle(element);
+        if (obstacle) {
+          retryAt.set(element, now + 2000);
+          // Live or oversized content never becomes a picture as it is.
+          if (obstacle === 'live' || obstacle === 'large') store.markFailed(id, item);
+          continue;
+        }
+        if (solo.has(element) && batch.length) continue;
         const size = element.getElementsByTagName('*').length + 1;
         if (batch.length && elements + size > BATCH_ELEMENTS) break;
         batch.push({ id, element, item }); elements += size;
+        if (solo.has(element)) break;
         if (batch.length >= BATCH_OBJECTS) break;
       }
       if (batch.length && running < MAX_CAPTURES) {

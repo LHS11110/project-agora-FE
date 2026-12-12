@@ -20,7 +20,8 @@ export const snapshotImage = key => images.get(key) || null;
  * what never holds still (terminals, HTML frames, media, a counting timer). */
 export function canUseGpuObject(item) {
   // A frame is a huge box holding only an outline and a caption: cheaper as DOM.
-  if (!item || isRasterImage(item) || ['connector', 'stroke', 'frame'].includes(item.kind)) return false;
+  // A frame is captured too: drawing everything on the GPU leaves no DOM to show it.
+  if (!item || isRasterImage(item) || ['connector', 'stroke'].includes(item.kind)) return false;
   // Plain vectors are already drawn by the GPU; heavily styled ones use the DOM.
   if (isVectorItem(item) && (!hasAdvancedStyle(item) || canRasterStyle(item))) return false;
   if (item.runtimeRole && (!STILL_ROLES.has(item.runtimeRole) || item.timerDeadline)) return false;
@@ -72,10 +73,13 @@ export function createGpuObjectStore() {
     subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
     getSnapshot: () => entries,
     get enabled() { return !disabled; },
+    /** Keep a capture that no longer matches its object on screen until a new one
+     * replaces it, instead of dropping it (GPU-only drawing has no DOM to fall back on). */
+    keepStale: false,
     /** The captured entry if it still shows `item` as it is now. */
     get(id, item) {
       const entry = entries.get(String(id));
-      if (!entry || !item) return null;
+      if (!entry || !item || entry.stale) return null;
       if (entry.item !== item) {
         if (!renderValueEqual(objectContentView(entry.item), objectContentView(item)) || !canUseGpuObject(item)) return null;
         // Placement changed: keep the measured size that connectors route around.
@@ -84,18 +88,20 @@ export function createGpuObjectStore() {
       }
       return entry;
     },
-    set(id, { item, snapshot, html, unsubscribe }) {
+    /** `offscreen`: captured out of view (useWarmCapture.js), so no DOM waits for the GPU to take over. */
+    set(id, { item, snapshot, html, unsubscribe, offscreen = false }) {
       if (disabled) { unsubscribe?.(); return; }
       id = String(id);
       write(next => {
         forget(next, id);
+        api.failed.delete(id);
         const key = `gpu${nextKey++}`;
         images.set(key, snapshot);
         bytes += snapshot.bytes;
-        next.set(id, { key, item, html, phase: 'both', bytes: snapshot.bytes, width: snapshot.width, height: snapshot.height, rotation: snapshot.rotation, itemRotation: Number(item.rotation) || 0, unsubscribe });
+        next.set(id, { key, item, html, phase: offscreen ? 'gpu' : 'both', bytes: snapshot.bytes, width: snapshot.width, height: snapshot.height, rotation: snapshot.rotation, itemRotation: Number(item.rotation) || 0, unsubscribe });
         for (const old of next.keys()) { if (next.size <= MAX_ENTRIES && bytes <= MAX_BYTES) break; if (old !== id) forget(next, old); }
       });
-      awaitPresentation(id);
+      if (!offscreen) awaitPresentation(id);
     },
     setPhase(id, phase) {
       id = String(id);
@@ -106,19 +112,41 @@ export function createGpuObjectStore() {
     },
     /** A GPU frame containing the capture `key` of object `id` is on screen. */
     confirm(id, key) { const entry = entries.get(String(id)); if (entry?.key === key && entry.phase === 'both') api.setPhase(id, 'gpu'); },
-    invalidate(id) { id = String(id); if (entries.has(id)) write(next => forget(next, id)); },
-    clear() { api.refused.clear(); if (entries.size) write(next => { for (const id of [...next.keys()]) forget(next, id); }); },
+    /** Objects whose capture failed as they are (id -> item): their DOM is what can show them. */
+    failed: new Map(),
+    markFailed(id, item) {
+      id = String(id);
+      if (api.failed.get(id) === item) return;
+      api.failed.set(id, item);
+      if (api.failed.size > MAX_ENTRIES) api.failed.delete(api.failed.keys().next().value);
+      write(() => {});
+    },
+    /** Drops the capture of `id`, stale or not (the object is gone). */
+    remove(id) { id = String(id); if (entries.has(id)) write(next => forget(next, id)); },
+    /** The last capture of `id`, current or not. */
+    peek(id) { return entries.get(String(id)) || null; },
+    invalidate(id) {
+      id = String(id);
+      const entry = entries.get(id);
+      if (!entry) return;
+      if (api.keepStale && !disabled) { if (!entry.stale) write(next => next.set(id, { ...entry, stale: true, phase: entry.phase === 'dom' ? 'dom' : 'gpu' })); return; }
+      write(next => forget(next, id));
+    },
+    clear() { api.refused.clear(); api.failed.clear(); if (entries.size) write(next => { for (const id of [...next.keys()]) forget(next, id); }); },
     /** The GPU is gone: every object returns to the DOM for good. */
     disable() { disabled = true; api.clear(); },
   };
   return api;
 }
 
-/** The sprite standing in for a captured object, as a scene item. */
+/** The sprite standing in for a captured object, as a scene item. A stale capture
+ * (the object changed since) is stretched to the object's current size. */
 export function gpuObjectProxy(item, entry, world) {
+  const was = entry.item, stretch = (now, before) => (entry.stale && Number(now) > 0 && Number(before) > 0 ? Number(now) / Number(before) : 1);
+  const sx = stretch(item.width, was?.width), sy = stretch(item.height, was?.height);
   return {
     kind: 'shape', shapeType: 'rectangle', __snapshot: entry.key,
-    x: item.x, y: item.y, width: entry.width / world.width, height: entry.height / world.height,
+    x: item.x, y: item.y, width: entry.width * sx / world.width, height: entry.height * sy / world.height,
     rotation: entry.rotation + (Number(item.rotation) || 0) - entry.itemRotation,
     depth: item.depth, strokeEnabled: false, shadowEnabled: false,
   };

@@ -23,7 +23,7 @@ export function useCanvasStageInteractions(options) {
     canCreateProject = false, presentation = false, canWriteItem = () => true, canWriteCanvas = true, isItemSelectable = () => true, boardRef, camera, setCamera, activeTool, eraserRef, eraserCursorRef, itemsRef, boardSize, eraserWidth = ERASER_RADIUS * 2, eraserMode,
     addItem, setToast, setItems, patchItems, refreshSpatialIndex, spatialIndexRef,
     sendStrokeFrameChanges, pendingItemChangesRef, strokeSaveFlushRef,
-    lastCursorSentAtRef, peerMeshRef, panRef, zoomHoldRef, zoomPointerPressRef,
+    lastCursorSentAtRef, peerMeshRef, liveMove = null, panRef, zoomHoldRef, zoomPointerPressRef,
     zoomSensitivity, stageWheelHandlerRef, laserDrawingRef, laserColor = LASER_COLOR, setLaserStrokes,
     selectionRef, selectedItemIds, setSelectionBox, setCreationBox, selectItems,
     canvasSnapshotLoadedRef, finishEditing, setConnectionStartId, spacePressedRef,
@@ -141,6 +141,14 @@ export function useCanvasStageInteractions(options) {
   const pendingCursorRef = useRef(null);
   const cursorDeadlineRef = useRef(0);
   const cursorRetryUntilRef = useRef(0);
+  const lastCursorRef = useRef(null);
+  // A live drag preview (sync/liveMove.js) goes out with the cursor message being sent.
+  const sendCursorNow = (payload, now = performance.now()) => {
+    const m = liveMove?.peek(now);
+    const sent = peerMeshRef.current?.sendCursor(m ? { ...payload, m } : payload, m ? liveMove.canSee : null);
+    if (m && sent !== false) liveMove.commit(m, now);
+    return sent;
+  };
   const flushCursorFrame = now => {
     if (!cursorIsDue(cursorDeadlineRef.current, now)) {
       cursorSendFrameRef.current = requestAnimationFrame(flushCursorFrame);
@@ -149,7 +157,7 @@ export function useCanvasStageInteractions(options) {
     cursorSendFrameRef.current = 0;
     const payload = pendingCursorRef.current;
     if (payload) {
-      if (peerMeshRef.current?.sendCursor(payload) === false && now < cursorRetryUntilRef.current) {
+      if (sendCursorNow(payload, now) === false && now < cursorRetryUntilRef.current) {
         cursorSendFrameRef.current = requestAnimationFrame(flushCursorFrame);
         return;
       }
@@ -159,6 +167,24 @@ export function useCanvasStageInteractions(options) {
     }
   };
   useEffect(() => () => cancelAnimationFrame(cursorSendFrameRef.current), []);
+  // A drag that changes without a pointer move (released, or ids left to send) asks
+  // for a message of its own: at once on release, otherwise at the cursor's pace.
+  const liveMoveFlushRef = useRef(null);
+  liveMoveFlushRef.current = urgent => {
+    if (!pendingCursorRef.current) pendingCursorRef.current = lastCursorRef.current || { type: 'cursor' };
+    cursorRetryUntilRef.current = performance.now() + 1000;
+    if (urgent) {
+      cancelAnimationFrame(cursorSendFrameRef.current);
+      const now = performance.now();
+      cursorDeadlineRef.current = now;
+      flushCursorFrame(now);
+    } else if (!cursorSendFrameRef.current) cursorSendFrameRef.current = requestAnimationFrame(flushCursorFrame);
+  };
+  useEffect(() => {
+    if (!liveMove) return undefined;
+    liveMove.onChange = urgent => liveMoveFlushRef.current?.(urgent);
+    return () => { if (liveMove.onChange) liveMove.onChange = null; };
+  }, [liveMove]);
   const sendCursorPosition = (event, force = false) => {
     const point = pointerPosition(event);
     const selection = selectionRef.current;
@@ -166,6 +192,7 @@ export function useCanvasStageInteractions(options) {
       type: 'cursor', x: point.x, y: point.y,
       selection: selection ? { start: selection.start, end: point } : null
     };
+    lastCursorRef.current = payload;
     cursorRetryUntilRef.current = performance.now() + 1000;
     if (force) {
       cancelAnimationFrame(cursorSendFrameRef.current);
@@ -174,7 +201,7 @@ export function useCanvasStageInteractions(options) {
       const now = performance.now();
       lastCursorSentAtRef.current = now;
       cursorDeadlineRef.current = now + CURSOR_INTERVAL_MS;
-      if (peerMeshRef.current?.sendCursor(payload) === false) {
+      if (sendCursorNow(payload, now) === false) {
         pendingCursorRef.current = payload;
         cursorSendFrameRef.current = requestAnimationFrame(flushCursorFrame);
       }

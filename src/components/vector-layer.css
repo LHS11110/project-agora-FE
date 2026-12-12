@@ -15,3 +15,11 @@
 .canvas-stage .coordinate-plane{opacity:1;contain:layout style;z-index:1}
 .canvas-stage .coordinate-plane>*{opacity:.78}
 .canvas-depth-layer>.canvas-world-layer{z-index:4}
+/* Objects captured ahead of time (useWarmCapture.js) are never interactive. */
+.canvas-capture-host,.canvas-capture-host *{pointer-events:none!important}
+/* GPU-only drawing: a scene object that is only a shell over its GPU picture keeps its
+ * layout, selection outline and handles, and lets its controls take presses; it paints
+ * nothing of its own. */
+.canvas-stage .canvas-object.gpu-shell{background:transparent!important;background-image:none!important;border-color:transparent!important;box-shadow:none!important;text-shadow:none!important;filter:none!important;backdrop-filter:none!important;color:transparent!important;caret-color:transparent!important}
+.canvas-stage .canvas-object.gpu-shell::before,.canvas-stage .canvas-object.gpu-shell::after{opacity:0!important}
+.canvas-stage .canvas-object.gpu-shell>:not(.object-resize-handles):not(.object-resize-handle):not(.object-move-handle):not(.object-lock-badge):not(.shape-arrow-bend-handle):not(.connector-bend-handles):not(.object-rotation-frame){opacity:0!important}

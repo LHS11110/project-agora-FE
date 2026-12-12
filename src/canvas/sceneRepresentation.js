@@ -2,6 +2,7 @@ import { isRasterCode, codePreviewHeight } from './codePreviewMetrics.js';
 import { isHtmlContent } from './content/contentPresentation.js';
 import { contentSource } from './content/contentPresentation.js';
 import { objectFontSize } from './objectSize.js';
+import { readObjectStyle } from './styling/objectStyleModel.js';
 import { richPreviewSignature } from './richPreviewRaster.js';
 const richKinds=new Set(['project','text','code','math','note','table','chart','value','question','image','link','pdf','user-group']);
 const colors={project:'#dfe8f3',value:'#e4def7',text:'#e1e9e2',code:'#dce9df',math:'#e7def2',note:'#f3ebce',table:'#dfe6ef',chart:'#e6e1f4',question:'#eae3f8',image:'#eaded4',link:'#eaded4',pdf:'#eeded7','user-group':'#e7def2'};
@@ -78,4 +79,34 @@ export function overviewProxy(item, world, scale){
     ...(linkThumb ? { __imagePreview: linkThumb } : {}),
     ...shadowProps,
   };
+}
+
+/** Markdown reduced to the words it shows. */
+export function markdownWords(source) {
+  return String(source || '')
+    .replace(/```[^\n]*\n?/g, '')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)/gm, '')
+    .replace(/(\*\*|__|~~|`)/g, '')
+    .replace(/(^|[^\w*])[*_]([^*_\n]+)[*_](?=[^\w*]|$)/g, '$1$2');
+}
+
+/**
+ * What the GPU shows for an object whose capture has not arrived yet, when the GPU
+ * draws everything: its words in plain text, a frame's outline, or the overview card.
+ */
+export function loadingProxy(item, world, scale) {
+  if (item.kind === 'frame') {
+    return { kind: 'shape', shapeType: 'rectangle', x: item.x, y: item.y, width: item.width, height: item.height, rotation: item.rotation, depth: item.depth,
+      fill: '#ffffff', fillOpacity: 0, strokeEnabled: true, color: '#a99dc8', strokeWidth: 1.5, cornerStyle: 'sharp', shadowEnabled: false };
+  }
+  const proxy = overviewProxy(item, world, scale);
+  if (proxy?.kind === 'text' && item.kind === 'text') {
+    const typography = readObjectStyle(item).typography || {}, source = String(proxy.text || '');
+    const bold = /^\s*(?:#{1,6}\s|\*\*[\s\S]*\*\*\s*$|__[\s\S]*__\s*$)/.test(source);
+    return { ...proxy, text: markdownWords(source) || ' ', __textAlign: typography.textAlign === 'justify' ? 'left' : typography.textAlign,
+      __fontWeight: typography.explicit && typography.fontWeight !== 400 ? typography.fontWeight : bold ? 700 : undefined, __fontFamily: typography.fontFamily || undefined };
+  }
+  return proxy;
 }

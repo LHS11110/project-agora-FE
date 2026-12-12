@@ -60,6 +60,7 @@ export function useCanvasConnection(options) {
       reconnectRequestRef,
       rejectedEventPongsRef,
       remoteCursorUpdaterRef,
+      remoteLiveMoveRef,
       remoteDrawingStrokesRef,
       runtimeSocketRequestsRef,
       rtcWsRef,
@@ -454,6 +455,7 @@ export function useCanvasConnection(options) {
                 onData: receivePeerData,
                 onLaser: receiveLaser,
                 onCursor: (peer, cursor) => remoteCursorUpdaterRef.current?.(peer, cursor),
+                onMove: (peer, move) => remoteLiveMoveRef?.current?.receive(peer, move),
                 onPeersChanged: (peers) => {
                   setPeerList(peers);
                   const activeIds = new Set(peers.map((peer) => peer.peer_id));
@@ -473,6 +475,7 @@ export function useCanvasConnection(options) {
           }
           if (data.type === 'rtc_peer_left') {
             peerMeshRef.current?.removePeer(data.peer_id);
+            remoteLiveMoveRef?.current?.drop(data.peer_id);
             syncedPeersRef.current.delete(data.peer_id);
             setRemoteEditors((current) => { const next = { ...current }; delete next[data.peer_id]; return next; });
             return;
