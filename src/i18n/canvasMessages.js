@@ -2120,6 +2120,7 @@ const messages = {
   "입력 객체 편집": ["编辑输入对象","入力オブジェクトを編集","Modifier l’objet d’entrée"],
   "출력 객체 편집": ["编辑输出对象","出力オブジェクトを編集","Modifier l’objet de sortie"],
   "캔버스를 불러오는 중입니다.": ["正在加载画布…","キャンバスを読み込み中…","Chargement du canevas…"],
+  "객체를 미리 그리는 중입니다. ({done}/{total})": ["正在准备对象… ({done}/{total})","オブジェクトを準備中… ({done}/{total})","Préparation des objets… ({done}/{total})"],
   "로그인한 사용자가 검색하고 참여할 수 있습니다.": ["已登录的用户可以搜索并加入此画布。","ログイン済みユーザーが検索して参加できます。","Les utilisateurs connectés peuvent trouver et rejoindre ce canevas."],
   "소유자와 초대된 참가자만 검색하고 참여할 수 있습니다.": ["仅所有者和受邀参与者可以搜索并加入此画布。","所有者と招待された参加者のみが検索して参加できます。","Seuls le propriétaire et les participants invités peuvent trouver et rejoindre ce canevas."],
   "출력 핀": ["输出引脚","出力ピン","Broche de sortie"],

@@ -63,6 +63,7 @@ import { hitTestFrameBorder, hitTestVector, needsVectorDom } from '../canvas/vec
 import { buildDepthRenderGroups } from '../canvas/depthRenderGroups.js';
 import { LiveMoveSender } from '../canvas/sync/liveMove.js';
 import { useWarmCapture } from '../canvas/gpuObjects/useWarmCapture.js';
+import { ENTRY_MAX_MS, entryCaptureProgress, entryReady } from '../canvas/gpuObjects/entryCapture.js';
 import { GpuShellContext } from '../canvas/gpuObjects/GpuShellContext.js';
 import { renderWindow, containsViewport } from '../canvas/renderWindow.js';
 import { handleObjectDoubleClick } from '../canvas/objectDoubleClick.js';
@@ -1727,6 +1728,23 @@ function CanvasWorkspace() {
     omit: item => shouldOmitFromScene(item, { previewHidden: previewHiddenEffective, now: Date.now() }),
     center: () => ({ x: (viewportSize.width / 2 - camera.x) / (camera.scale * boardSize.width), y: (viewportSize.height / 2 - camera.y) / (camera.scale * boardSize.height) }) });
   const warmTuples = useMemo(() => warmIds.map(id => [id, items[id], objectBounds(items[id], items, boardSize.width, boardSize.height), null]), [warmIds, items, boardSize]);
+  // The loading screen stays until the objects in view have their GPU pictures (entryCapture.js).
+  const [entered, setEntered] = useState(false);
+  const entryStartRef = useRef(null);
+  const entryProgress = useMemo(() => {
+    if (entered || !hostStatus.editable || !gpuOnly) return null;
+    return entryCaptureProgress(spatialIndex.query(visibleBounds), { store: gpuStore, keepDom: sceneIds,
+      omit: item => shouldOmitFromScene(item, { previewHidden: previewHiddenEffective, now: Date.now() }) });
+  }, [entered, hostStatus.editable, gpuOnly, spatialIndex, visibleBounds, gpuStore, gpuObjects, sceneIds, previewHiddenEffective]);
+  useEffect(() => {
+    if (entered || !hostStatus.editable) return undefined;
+    entryStartRef.current ??= performance.now();
+    const waitedMs = performance.now() - entryStartRef.current;
+    if (entryReady({ editable: true, gpuOnly, progress: entryProgress, waitedMs })) { setEntered(true); return undefined; }
+    const timer = setTimeout(() => setEntered(true), ENTRY_MAX_MS - waitedMs);
+    return () => clearTimeout(timer);
+  }, [entered, hostStatus.editable, gpuOnly, entryProgress]);
+  const entering = !hostStatus.editable || !entered;
   const gpuOnlySets = useMemo(() => (gpuOnly ? { paint: paintIds, handover: handoverIds } : null), [gpuOnly, paintIds, handoverIds]);
   const sceneModel = sceneModelRef.current.update(portfolioEntries, items, boardSize, representationScale, sceneDomIds, outlinedSelection, spatialIndex.stats.boundsCalculated, spatialIndex, 'high', gpuActive ? gpuStore : null, gpuOnlySets);
   useEffect(() => {
@@ -2904,7 +2922,7 @@ function CanvasWorkspace() {
 
 
     return <LiveContentContext.Provider value={liveContent}><WebAssetsContext.Provider value={webAssetStore}><AnimationContext.Provider value={animationStore}><ProjectContext.Provider value={projectStore}><div className={`canvas-app-page${portfolioViewing ? ' portfolio-view' : ''}`} data-presentation-settings={portfolioSettings} style={portfolioViewing && presentationPage?.frame ? { '--frame-screen-left': `${presentationPage.frame.x * boardSize.width * camera.scale + camera.x}px`, '--frame-screen-top': `${presentationPage.frame.y * boardSize.height * camera.scale + camera.y}px`, '--frame-screen-width': `${presentationPage.frame.width * boardSize.width * camera.scale}px`, '--frame-screen-height': `${presentationPage.frame.height * boardSize.height * camera.scale}px`, '--frame-view-fill': presentationPage.frame.fill || '#fff', '--frame-content-color': isColorDark(presentationPage.frame.fill || '#fff') ? '#f0f1f5' : '#1e2029', '--frame-content-muted': isColorDark(presentationPage.frame.fill || '#fff') ? '#a3a4bb' : '#5f6377' } : undefined} data-frame-view={Boolean(portfolioViewing && presentationPage?.frameId)} data-theme={theme} data-info-collapsed={chrome.collapsed.info}>
-      <div style={{ display: 'contents' }} inert={!hostStatus.editable && !error ? '' : undefined}>
+      <div style={{ display: 'contents' }} inert={entering && !error ? '' : undefined}>
         <header className={`canvas-topbar${chrome.collapsed.info ? ' is-collapsed' : ''}`}>
           <ChromeToggle label={ui("캔버스 정보")} collapsed={chrome.collapsed.info} onToggle={() => chrome.toggle('info')} controls="canvas-info-content" />
           {chrome.collapsed.info && <span className="canvas-chrome-label">{ui("캔버스 정보")}</span>}
@@ -3154,7 +3172,9 @@ function CanvasWorkspace() {
         {showSettings && <SettingsDialog backgroundColor={backgroundColor} setBackgroundColor={setBackgroundColor} favoriteColors={favoriteColors} saveFavoriteColor={saveFavoriteColor} theme={theme} canvasId={canvasId} image={canvas?.image} token={token} onImageSaved={(image) => setCanvas(current => ({ ...current, image }))} settings={settings} pending={settingsPending} onClose={() => setShowSettings(false)} onUpdate={sendSettings} onRequest={requestSettings} />}
         {showParticipants && <CanvasParticipantsDialog participants={canvasParticipants} token={token} settings={settings} pending={settingsPending} onRequest={requestSettings} onClose={() => setShowParticipants(false)} onAddParticipant={(nickname, tag) => sendSettings('participant_add', null, { nickname, tag_number: tag })} onRemoveParticipant={(person) => sendSettings('participant_remove', null, { nickname: person.nickname, tag_number: person.tag_number })} />}
       </div>
-      {!error && !hostStatus.editable && <CanvasLoadingStatus overlay message={hostStatus.message} />}
+      {!error && entering && (hostStatus.editable && entryProgress?.total
+        ? <CanvasLoadingStatus overlay message="객체를 미리 그리는 중입니다. ({done}/{total})" values={entryProgress} />
+        : <CanvasLoadingStatus overlay message={hostStatus.editable ? '캔버스를 불러오는 중입니다.' : hostStatus.message} />)}
       {portfolioViewing && presentationPage && <PortfolioViewer portfolio={{ ...items[PORTFOLIO_ID], title: items[PORTFOLIO_ID]?.title || ui('포트폴리오'), portfolioPages: presentationPages }} index={portfolioIndex} onAdvance={advancePresentation} sending={presentationSending} busyUntil={presentationBusy.current} step={cursor?.frameId === presentationPage.frameId ? cursor?.step || 0 : 0} totalSteps={animationGroups(presentationPage, itemsRef.current).length} canAdvance={portfolioWritable(presentationPage.frame || itemsRef.current[PORTFOLIO_ID]) && portfolioWritable(itemsRef.current[PORTFOLIO_ID] || frameMeta())} remainingFrames={(() => { let n = 0, id = presentationPage.nextFrameId; const seen = new Set([presentationPage.frameId]); while (id && !seen.has(id)) { seen.add(id); n++; id = presentationPageById.get(id)?.nextFrameId; } return n; })()} locked={portfolioLocked} onExit={exitPortfolio} />}
     </div></ProjectContext.Provider></AnimationContext.Provider></WebAssetsContext.Provider></LiveContentContext.Provider>;
   }

@@ -1294,6 +1294,7 @@ export default {
   "재연결 중": "Reconnecting",
   "캔버스 연결을 확인해주세요.": "Check your canvas connection.",
   "캔버스를 불러오는 중입니다.": "Loading canvas…",
+  "객체를 미리 그리는 중입니다. ({done}/{total})": "Preparing objects… ({done}/{total})",
   "캔버스 화면을 불러오고 있어요.": "Loading canvas…",
   "캔버스 체험을 준비하고 있어요.": "Preparing the canvas demo…",
   "요청을 반영하지 못했습니다.": "Unable to apply the request.",
