@@ -197,7 +197,9 @@ export default class SceneViewModel {
     if(!dom && (proxyTier!=='full'||isRasterImage(item)))vector=overviewProxy(item,world,scale);
     // GPU-only: until its capture arrives an object shows a GPU stand-in, never its DOM.
     if(!vector && !dom && this.only)vector=loadingProxy(item,world,scale);
+    // A stand-in: an object the GPU draws from a capture it does not have yet.
+    const standIn=Boolean(vector) && !dom && vector!==item && canUseGpuObject(item);
     if(vector && selection && !dom)vector={...vector,__selectionOutline:true};
-    const result={vector};this.representations.set(id,{item,proxyTier,worldKey,dom,selection,result});return result;
+    const result=standIn?{vector,standIn}:{vector};this.representations.set(id,{item,proxyTier,worldKey,dom,selection,result});return result;
   }
 }

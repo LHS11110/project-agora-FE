@@ -19,9 +19,14 @@ import { changedItemIds } from '../itemSnapshots.js';
 
 // Two capture batches (useGpuObjects.js runs two at a time, up to 32 objects each).
 export const WARM_BATCH = 48;
-// A batch that did not finish (still loading, or capture paused by gestures) gives way
-// to the next; what it left is tried again later. Failures are the store's (`failed`).
-const QUIET_MS = 1200, POLL_MS = 900, BATCH_TIMEOUT_MS = 12_000, SKIP_MS = 30_000, VIEW_FIRST_MS = 20_000;
+// While the loading screen waits for every capture (`eager`, entryCapture.js) nobody
+// interacts: both captures run full.
+export const EAGER_BATCH = 64;
+// An object that is not captured within BATCH_TIMEOUT_MS (still loading, or capture
+// paused by gestures) gives way; it is tried again later. Failures are the store's
+// (`failed`). Once only stragglers remain mounted the host is filled up again, instead
+// of the whole pipeline waiting for its slowest object.
+const QUIET_MS = 1200, POLL_MS = 900, EAGER_POLL_MS = 150, BATCH_TIMEOUT_MS = 12_000, SKIP_MS = 30_000, VIEW_FIRST_MS = 20_000;
 // GPU-only: objects in view wait on this host, so it starts sooner and checks more often.
 const ONLY_QUIET_MS = 300, ONLY_POLL_MS = 250;
 const INPUTS = ['wheel', 'pointerdown', 'pointermove', 'keydown', 'touchmove'];
@@ -64,14 +69,15 @@ export class WarmCandidates {
   }
 }
 
-export function useWarmCapture({ store, items, active, sceneIds, keepDom, omit, boardRef, center, gpuOnly = false }) {
+export function useWarmCapture({ store, items, active, sceneIds, keepDom, omit, boardRef, center, gpuOnly = false, eager = false }) {
   const [batch, setBatch] = useState([]);
   const latest = useRef(null);
-  latest.current = { store, items, active, sceneIds, keepDom, omit, center, gpuOnly };
+  latest.current = { store, items, active, sceneIds, keepDom, omit, center, gpuOnly, eager };
   const skipped = useRef(new Map());
   const candidates = useRef(null); if (!candidates.current) candidates.current = new WarmCandidates();
   useEffect(() => {
-    let disposed = false, timer = null, lastInput = 0, startedAt = 0, current = [], waitingSince = null;
+    let disposed = false, timer = null, lastInput = 0, current = [], waitingSince = null;
+    const mountedAt = new Map();
     const input = event => { if (event.type !== 'pointermove' || event.buttons) lastInput = performance.now(); };
     for (const type of INPUTS) window.addEventListener(type, input, { capture: true, passive: true });
     const quiet = () => performance.now() - lastInput >= (latest.current.gpuOnly ? ONLY_QUIET_MS : QUIET_MS) && !/\bcamera-(?:moving|zooming)\b/.test(boardRef.current?.className || '');
@@ -86,22 +92,29 @@ export function useWarmCapture({ store, items, active, sceneIds, keepDom, omit, 
         .some(element => { const id = element.dataset.itemId, item = all[id]; return canUseGpuObject(item) && !dom?.has(id) && !captured(id, item); });
       const skip = skipped.current;
       const isSkipped = (id, item) => { const until = skip.get(id); return Boolean(until && until.item === item && until.at > now); };
+      const limit = latest.current.eager ? EAGER_BATCH : WARM_BATCH;
       const left = current.filter(id => all[id] && !captured(id, all[id]) && !inView.has(id));
-      if (left.length && now - startedAt < BATCH_TIMEOUT_MS) { schedule(); return; }
-      for (const id of left) skip.set(id, { item: all[id], at: now + SKIP_MS });
+      const keep = left.filter(id => now - (mountedAt.get(id) ?? now) < BATCH_TIMEOUT_MS);
+      for (const id of left) if (!keep.includes(id)) skip.set(id, { item: all[id], at: now + SKIP_MS });
+      // Most of the batch is still on its way: let it finish.
+      if (keep.length > limit / 4) { schedule(); return; }
       for (const [id, until] of skip) if (until.at <= now || all[id] !== until.item) skip.delete(id);
-      let next = [];
+      let next = keep;
       if (on && gpu.enabled && !document.hidden && quiet()) {
         const waiting = !latest.current.gpuOnly && viewPending();
         waitingSince = waiting ? waitingSince ?? now : null;
         if (!waiting || now - waitingSince > VIEW_FIRST_MS) {
-          next = pickWarmBatch(candidates.current.update(all, captured, gpu.epoch), { isCaptured: captured, isSkipped, inScene: id => inView.has(id) || Boolean(dom?.has(id)) || Boolean(hidden?.(all[id])), center: middle() });
+          const kept = new Set(keep);
+          next = [...keep, ...pickWarmBatch(candidates.current.update(all, captured, gpu.epoch), { isCaptured: captured, isSkipped: (id, item) => kept.has(id) || isSkipped(id, item),
+            inScene: id => inView.has(id) || Boolean(dom?.has(id)) || Boolean(hidden?.(all[id])), center: middle(), limit: limit - keep.length })];
         }
       }
-      if (next.length || current.length) { current = next; startedAt = now; setBatch(next); }
+      for (const id of next) if (!mountedAt.has(id)) mountedAt.set(id, now);
+      for (const id of mountedAt.keys()) if (!next.includes(id)) mountedAt.delete(id);
+      if (next.length !== current.length || next.some((id, index) => id !== current[index])) { current = next; setBatch(next); }
       schedule();
     };
-    const schedule = () => { if (!disposed && timer === null) timer = setTimeout(tick, latest.current.gpuOnly ? ONLY_POLL_MS : POLL_MS); };
+    const schedule = () => { if (!disposed && timer === null) timer = setTimeout(tick, latest.current.eager ? EAGER_POLL_MS : latest.current.gpuOnly ? ONLY_POLL_MS : POLL_MS); };
     schedule();
     return () => { disposed = true; clearTimeout(timer); for (const type of INPUTS) window.removeEventListener(type, input, { capture: true }); };
   }, [boardRef]);

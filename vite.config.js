@@ -96,6 +96,9 @@ export default defineConfig(({ mode, command }) => {
   } : undefined;
   const agent = command === 'serve' ? new Agent({ minVersion: 'TLSv1.3', ca: readFileSync(env.SERVICE_TLS_CA || resolve(tlsRoot, 'ca.pem')) }) : undefined;
   return {
+    // Captures kept between visits (captureCache.js) are only valid for the build
+    // whose styles drew them.
+    define: { __AGORA_BUILD__: JSON.stringify(command === 'build' ? String(Date.now()) : 'dev') },
     // Dynamic language modules must share the editor registry during development.
     optimizeDeps: { exclude: ['monaco-editor'] },
     plugins: [react(), localMathJaxAssets(), localPdfAssets(), thirdPartyNotices(), canvasMcpBridgePlugin()],

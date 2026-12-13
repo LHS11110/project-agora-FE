@@ -7,6 +7,7 @@ import { hitTestVector } from '../vectorHitTest.js';
 import { canSnapshot, snapshotElements, snapshotObstacle } from './domSnapshot.js';
 import { GPU_LOST_EVENT } from './gpuLostEvent.js';
 import { canUseGpuObject, hasOutsideContent, isPressable } from './gpuObjectStore.js';
+import { captureScope, contentKey, keepCaptures, restoreCaptures } from './captureCache.js';
 
 const STABLE_MS = 700, REMOTE_STABLE_MS = 4000, TICK_MS = 250, MAX_CAPTURES = 2, BATCH_OBJECTS = 32, BATCH_ELEMENTS = 400, QUIET_MS = 1200, RETRY_MS = 15_000, HOVER_MS = 60;
 // These load previews or pages after mounting; give them time to finish.
@@ -35,13 +36,30 @@ function paddingFor(item) {
  */
 export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds, world, camera, spatialIndex, hitOrder, pointerPosition, runtimeStore, editorsByItem, resetKey, gpuOnly = false }) {
   const latest = useRef(null);
-  latest.current = { active, items, domIds, world, camera, spatialIndex, hitOrder, pointerPosition, runtimeStore, editorsByItem, gpuOnly };
+  latest.current = { active, items, domIds, world, camera, spatialIndex, hitOrder, pointerPosition, runtimeStore, editorsByItem, gpuOnly, scope: captureScope(resetKey) };
   const [hovered, setHovered] = useState(null);
   latest.current.hovered = hovered;
   const wake = useRef(() => {});
 
   useEffect(() => { store.clear(); wake.current(); return () => store.clear(); }, [store, resetKey]);
   useEffect(() => { if (active) wake.current(); }, [active]);
+  // Captures kept from an earlier visit (captureCache.js), once the objects are known.
+  const restored = useRef(null);
+  useEffect(() => {
+    if (!store.enabled || restored.current === resetKey || !items || !Object.keys(items).length) return;
+    restored.current = resetKey;
+    const epoch = store.epoch, scope = captureScope(resetKey), asked = items;
+    restoreCaptures(scope, asked).then(found => {
+      if (store.epoch !== epoch || !store.enabled || !found.size) return;
+      const current = latest.current.items, captures = [];
+      for (const [id, { snapshot, html }] of found) {
+        const item = current[id];
+        if (!item || store.get(id, item) || (item !== asked[id] && contentKey(item) !== contentKey(asked[id]))) continue;
+        captures.push({ id, item, snapshot, html });
+      }
+      store.setMany(captures);
+    });
+  }, [items, resetKey, store]);
   const previousItems = useRef(items);
   useEffect(() => {
     const before = previousItems.current;
@@ -93,6 +111,7 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
       // Swapping the DOM for a picture re-renders the scene: not in mid-gesture.
       while (!disposed && gesturing()) await new Promise(resolve => setTimeout(resolve, 300));
       if (disposed) return;
+      const kept = [];
       batch.forEach(({ id, element, item, html }, index) => {
         const snapshot = snapshots[index];
         if (!snapshot) {
@@ -102,8 +121,11 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
           return;
         }
         const still = latest.current.active && latest.current.items[id] === item && element.isConnected && touched.get(element) <= startedAt && visibleHtml(element) === html && !blocked(id, element);
-        if (still) store.set(id, { item, snapshot, html, offscreen: Boolean(element.closest('.canvas-capture-host')), unsubscribe: latest.current.runtimeStore?.subscribe?.(id, () => store.invalidate(id)) });
+        if (still) { store.set(id, { item, snapshot, html, offscreen: Boolean(element.closest('.canvas-capture-host')), unsubscribe: latest.current.runtimeStore?.subscribe?.(id, () => store.invalidate(id)) }); kept.push({ id, item, snapshot, html }); }
       });
+      if (kept.length) keepCaptures(latest.current.scope, kept);
+      // The markup is kept (or not wanted): only the decoded image is needed from here.
+      for (const snapshot of snapshots) if (snapshot) snapshot.source = undefined;
     };
     const tick = () => {
       timer = null;

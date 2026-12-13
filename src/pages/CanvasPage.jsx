@@ -63,7 +63,7 @@ import { hitTestFrameBorder, hitTestVector, needsVectorDom } from '../canvas/vec
 import { buildDepthRenderGroups } from '../canvas/depthRenderGroups.js';
 import { LiveMoveSender } from '../canvas/sync/liveMove.js';
 import { useWarmCapture } from '../canvas/gpuObjects/useWarmCapture.js';
-import { ENTRY_MAX_MS, entryCaptureProgress, entryReady } from '../canvas/gpuObjects/entryCapture.js';
+import { ENTRY_MAX_MS, entryCaptureProgress, entryReady, entryTargets, waitingForCapture } from '../canvas/gpuObjects/entryCapture.js';
 import { GpuShellContext } from '../canvas/gpuObjects/GpuShellContext.js';
 import { renderWindow, containsViewport } from '../canvas/renderWindow.js';
 import { handleObjectDoubleClick } from '../canvas/objectDoubleClick.js';
@@ -1702,8 +1702,10 @@ function CanvasWorkspace() {
     [gpuOnly, paintIds, liveContentIds, selectedObjectIdSet, visibilityDomIds, domEntrance, editingId, connectionStartId]);
   const gpuActive = true;
   const pointerPositionRef = useRef(null), locatePointer = useCallback(event => pointerPositionRef.current(event), []);
+  // Captures depend on these; a change captures everything again (and re-runs the entry wait below).
+  const gpuResetKey = `${canvasId}:${theme}:${getLocale()}:${boardSize.width}x${boardSize.height}:${canWriteCanvas}`;
   const hoveredDomId = useGpuObjects({ store: gpuStore, sceneRef, boardRef, active: gpuActive && (gpuOnly || activeTool === 'select'), gpuOnly, items, domIds: inUseIds, world: boardSize, camera, spatialIndex, hitOrder: sceneModelRef.current?.hitOrder, pointerPosition: locatePointer, runtimeStore, editorsByItem,
-    resetKey: `${canvasId}:${theme}:${getLocale()}:${boardSize.width}x${boardSize.height}:${canWriteCanvas}` });
+    resetKey: gpuResetKey });
   // Objects out of view (GPU-only: every object) are captured out of sight (useWarmCapture.js).
   // Otherwise selected or edited objects are looked up by DOM: never give them a hidden twin.
   // A capture that failed or was refused leaves the object to its DOM.
@@ -1711,7 +1713,22 @@ function CanvasWorkspace() {
     const ids = [...gpuStore.refused, ...gpuStore.failed].filter(([id, item]) => items[id] === item).map(([id]) => String(id));
     return ids.length ? new Set(ids) : EMPTY_ID_SET;
   }, [gpuObjects, items, gpuStore]);
-  const handoverIds = useMemo(() => (editedIds.size || failedIds.size ? new Set([...editedIds, ...failedIds]) : EMPTY_ID_SET), [editedIds, failedIds]);
+  // The loading screen stays until the objects have their GPU pictures (entryCapture.js).
+  const [entered, setEntered] = useState(false);
+  // New theme, locale or permission: every capture is redone, so wait for them again.
+  const enteredKeyRef = useRef(gpuResetKey);
+  if (enteredKeyRef.current !== gpuResetKey) { enteredKeyRef.current = gpuResetKey; if (entered) setEntered(false); }
+  // After entry, an object in view without any capture shows its DOM until it has one (entryCapture.js).
+  const waitingRef = useRef(EMPTY_ID_SET);
+  const waitingIds = useMemo(() => {
+    if (!gpuOnly || !entered) return EMPTY_ID_SET;
+    if (cameraMoving) return waitingRef.current;
+    const previous = waitingRef.current;
+    const ids = waitingForCapture(spatialIndex.query(visibleBounds), { store: gpuStore, previous, omit: item => shouldOmitFromScene(item, { previewHidden: previewHiddenEffective, now: Date.now() }) });
+    return waitingRef.current = ids.length === previous.size && ids.every(id => previous.has(id)) ? previous : ids.length ? new Set(ids) : EMPTY_ID_SET;
+    // `spatialIndex` is updated in place: `items` says when it changed.
+  }, [gpuOnly, entered, cameraMoving, items, spatialIndex, visibleBounds, gpuStore, gpuObjects, previewHiddenEffective]);
+  const handoverIds = useMemo(() => (editedIds.size || failedIds.size || waitingIds.size ? new Set([...editedIds, ...failedIds, ...waitingIds]) : EMPTY_ID_SET), [editedIds, failedIds, waitingIds]);
   const sceneDomIds = useMemo(() => {
     if (gpuOnly) {
       if (!paintIds.size && !handoverIds.size && !domSelection.size && hoveredDomId == null) return EMPTY_ID_SET;
@@ -1724,20 +1741,19 @@ function CanvasWorkspace() {
   }, [gpuOnly, paintIds, handoverIds, hoveredDomId, domSelection, styledDomIds, visibilityDomIds, domEntrance, editingId, connectionStartId, liveContentIds]);
   const sceneIds = useMemo(() => (gpuOnly ? new Set([...paintIds, ...handoverIds])
     : new Set([...visibleEntries.map(entry => String(entry.id)), ...selectedObjectIdSet, ...(editingId == null ? [] : [String(editingId)])])), [gpuOnly, paintIds, handoverIds, visibleEntries, selectedObjectIdSet, editingId]);
-  const warmIds = useWarmCapture({ store: gpuStore, items, active: gpuActive && (gpuOnly || activeTool === 'select'), sceneIds, keepDom: gpuOnly ? sceneIds : sceneDomIds, boardRef, gpuOnly,
+  const warmIds = useWarmCapture({ store: gpuStore, items, active: gpuActive && (gpuOnly || activeTool === 'select'), sceneIds, keepDom: gpuOnly ? sceneIds : sceneDomIds, boardRef, gpuOnly, eager: !entered,
     omit: item => shouldOmitFromScene(item, { previewHidden: previewHiddenEffective, now: Date.now() }),
     center: () => ({ x: (viewportSize.width / 2 - camera.x) / (camera.scale * boardSize.width), y: (viewportSize.height / 2 - camera.y) / (camera.scale * boardSize.height) }) });
   const warmTuples = useMemo(() => warmIds.map(id => [id, items[id], objectBounds(items[id], items, boardSize.width, boardSize.height), null]), [warmIds, items, boardSize]);
-  // The loading screen stays until the objects in view have their GPU pictures (entryCapture.js).
-  const [entered, setEntered] = useState(false);
   const entryStartRef = useRef(null);
   const entryProgress = useMemo(() => {
     if (entered || !hostStatus.editable || !gpuOnly) return null;
-    return entryCaptureProgress(spatialIndex.query(visibleBounds), { store: gpuStore, keepDom: sceneIds,
+    return entryCaptureProgress(entryTargets(items, () => spatialIndex.query(visibleBounds)), { store: gpuStore, keepDom: sceneIds,
       omit: item => shouldOmitFromScene(item, { previewHidden: previewHiddenEffective, now: Date.now() }) });
-  }, [entered, hostStatus.editable, gpuOnly, spatialIndex, visibleBounds, gpuStore, gpuObjects, sceneIds, previewHiddenEffective]);
+  }, [entered, hostStatus.editable, gpuOnly, items, spatialIndex, visibleBounds, gpuStore, gpuObjects, sceneIds, previewHiddenEffective]);
   useEffect(() => {
-    if (entered || !hostStatus.editable) return undefined;
+    if (entered) { entryStartRef.current = null; return undefined; }
+    if (!hostStatus.editable) return undefined;
     entryStartRef.current ??= performance.now();
     const waitedMs = performance.now() - entryStartRef.current;
     if (entryReady({ editable: true, gpuOnly, progress: entryProgress, waitedMs })) { setEntered(true); return undefined; }
@@ -1745,6 +1761,8 @@ function CanvasWorkspace() {
     return () => clearTimeout(timer);
   }, [entered, hostStatus.editable, gpuOnly, entryProgress]);
   const entering = !hostStatus.editable || !entered;
+  // For measurements (docs/benchmarks): which objects are stand-ins, and what is captured.
+  useEffect(() => { const board = boardRef.current; if (board) board.__agoraDiagnostics = { scene: sceneModelRef.current, gpu: gpuStore, waiting: waitingRef }; }, [gpuStore]);
   const gpuOnlySets = useMemo(() => (gpuOnly ? { paint: paintIds, handover: handoverIds } : null), [gpuOnly, paintIds, handoverIds]);
   const sceneModel = sceneModelRef.current.update(portfolioEntries, items, boardSize, representationScale, sceneDomIds, outlinedSelection, spatialIndex.stats.boundsCalculated, spatialIndex, 'high', gpuActive ? gpuStore : null, gpuOnlySets);
   useEffect(() => {

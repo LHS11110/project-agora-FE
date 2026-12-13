@@ -5,7 +5,9 @@ import { canRasterStyle } from '../styling/styledShapeRaster.js';
 import { hasAdvancedStyle } from '../styling/objectStyleModel.js';
 import { isVectorItem, isRasterImage } from '../vectorHitTest.js';
 
-const MAX_ENTRIES = 1000, MAX_BYTES = 64_000_000;
+// Captures are SVG markup (`bytes`: its share of the batch source), decoded only when
+// rasterized. Evicting one brings its stand-in back, so the budget holds whole canvases.
+const MAX_ENTRIES = 4000, MAX_BYTES = 192_000_000;
 const CONFIRM_TIMEOUT_MS = 5000;
 const EMPTY = new Map();
 // Runtime objects that hold still between runs. Others (a terminal) stay DOM.
@@ -68,6 +70,15 @@ export function createGpuObjectStore() {
     timer?.unref?.();
     deadlines.set(id, timer);
   };
+  const put = (next, id, { item, snapshot, html, unsubscribe, offscreen }) => {
+    forget(next, id);
+    api.failed.delete(id);
+    const key = `gpu${nextKey++}`;
+    images.set(key, snapshot);
+    bytes += snapshot.bytes;
+    next.set(id, { key, item, html, phase: offscreen ? 'gpu' : 'both', bytes: snapshot.bytes, width: snapshot.width, height: snapshot.height, rotation: snapshot.rotation, itemRotation: Number(item.rotation) || 0, unsubscribe });
+    for (const old of next.keys()) { if (next.size <= MAX_ENTRIES && bytes <= MAX_BYTES) break; if (old !== id) forget(next, old); }
+  };
   const api = {
     refused: new Map(),
     subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
@@ -92,16 +103,13 @@ export function createGpuObjectStore() {
     set(id, { item, snapshot, html, unsubscribe, offscreen = false }) {
       if (disabled) { unsubscribe?.(); return; }
       id = String(id);
-      write(next => {
-        forget(next, id);
-        api.failed.delete(id);
-        const key = `gpu${nextKey++}`;
-        images.set(key, snapshot);
-        bytes += snapshot.bytes;
-        next.set(id, { key, item, html, phase: offscreen ? 'gpu' : 'both', bytes: snapshot.bytes, width: snapshot.width, height: snapshot.height, rotation: snapshot.rotation, itemRotation: Number(item.rotation) || 0, unsubscribe });
-        for (const old of next.keys()) { if (next.size <= MAX_ENTRIES && bytes <= MAX_BYTES) break; if (old !== id) forget(next, old); }
-      });
+      write(next => put(next, id, { item, snapshot, html, unsubscribe, offscreen }));
       if (!offscreen) awaitPresentation(id);
+    },
+    /** Many offscreen captures at once (kept from an earlier visit, captureCache.js). */
+    setMany(captures) {
+      if (disabled || !captures.length) return;
+      write(next => { for (const { id, ...capture } of captures) put(next, String(id), { ...capture, offscreen: true }); });
     },
     setPhase(id, phase) {
       id = String(id);

@@ -222,7 +222,8 @@ async function copyElement(element, pad, fonts, prefix) {
  * that they share its fonts and its loading cost.
  *
  * Resolves to one entry per target, null where it could not be captured. Each
- * holds the shared `image`, the `top` of its own area in it, and its box
+ * holds the shared `image` (and its SVG `source`, kept by captureCache.js), the
+ * `top` of its own area in it, and its box
  * `width`/`height` surrounded by `pad` world pixels, without its rotation.
  * `pause` is awaited between the expensive steps.
  */
@@ -261,7 +262,7 @@ export async function snapshotElements(targets, pause = async () => {}) {
   try { await image.decode(); } catch { return results; }
   if (faces && !(await settled(image))) return results;
   const bytes = Math.ceil(source.length / used.length);
-  copies.forEach((copy, index) => { if (copy) results[index] = { image, top: copy.top, width: copy.width, height: copy.height, pad: copy.pad, rotation: copy.rotation, bytes }; });
+  copies.forEach((copy, index) => { if (copy) results[index] = { image, source, top: copy.top, width: copy.width, height: copy.height, pad: copy.pad, rotation: copy.rotation, bytes }; });
   return results;
 }
 

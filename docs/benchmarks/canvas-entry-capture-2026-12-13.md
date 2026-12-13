@@ -53,3 +53,72 @@ Method:
 Progress seen on the overlay (after): 0/38 at 4.5 s; then 0/32 once the saved camera was
 restored, 5/32 at 10.4 s, 30/32 at 12.2 s, and 32/32 at 19.0 s, when it opened (below the
 20 s cap).
+
+## Follow-up (2026-12-14): no stand-ins after entry either
+
+### Remaining causes
+
+1. **The gate covered the viewport only.** The rest of the canvas was still being
+   captured when the overlay lifted. Zooming out or panning showed stand-ins
+   (`loadingProxy`, or `overviewProxy` for uncaptured objects) for tens of seconds.
+2. **Capture paused while the camera moved, and a batch waited for its slowest
+   object.** `useWarmCapture` mounted the next batch only after every object of the
+   current one was captured or 12 s had passed.
+3. **Nothing was kept between visits.** Every visit captured all objects again.
+4. **New objects showed a stand-in until captured,** for example one added by
+   another user.
+
+### Changes
+
+- `gpuObjects/captureCache.js` keeps each capture batch's SVG markup in IndexedDB.
+  - Records are keyed by scope: build (`__AGORA_BUILD__`), canvas, theme, locale,
+    world size and permission.
+  - Each object record keeps its content key: `objectContentView`, with keys sorted
+    and position left out.
+  - Only objects drawn from themselves alone are kept (text, note, shape, frame,
+    table, code, plain link). Runtime objects and remote media are not.
+  - At most 120 MB is kept; the least recently used batches go first.
+  - Explicit sign-out forgets everything.
+- On a visit, captures whose content still matches are restored in one store write
+  (`setMany`), straight to the GPU phase.
+- The entry gate waits for every drawn, capturable object (`entryTargets`).
+  - With more than 1500 such objects, it waits for the viewport only.
+  - It gives up after 60 s.
+  - Items the board never draws (portfolio settings) are left out.
+- While the overlay is up, warm capture runs eager: batches of 64, polled every 150 ms.
+- Stragglers time out one by one, and the host is refilled once only stragglers remain.
+- After entry, an object in view with no capture at all shows its DOM until its new
+  capture is presented (`waitingForCapture`).
+  - At most 24 at a time.
+  - Never added while the camera moves.
+- A theme, locale or permission change clears every capture, so it runs the entry
+  gate again.
+- `SceneViewModel` marks stand-in representations (`result.standIn`).
+  `.canvas-stage.__agoraDiagnostics` exposes the scene, the store and the waiting set
+  for measurement.
+- The store holds up to 4000 entries / 192 MB of markup (was 1000 / 64 MB).
+
+### Measurement
+
+Same canvas and viewport as above. Scripts: `standins.mjs` and `remote.mjs` (scratchpad).
+
+A stand-in is counted as a scene representation marked `standIn`. The scene holds 279
+objects at the opening view and 677 when zoomed out to the whole canvas.
+
+| | before | after |
+|---|---|---|
+| first visit: overlay lifts | 14.8 s | 21.8 s |
+| captured at that moment | 95 of 372 | 372 of 372 |
+| stand-ins at open | 60 | 0 |
+| stand-ins zoomed out, then +2 s | 277, 277 | 0, 0 |
+| second visit (reload): overlay lifts | 15.2 s | 1.8 s (all restored) |
+| second visit: stand-ins at open / zoomed out | 60 / 277 | 0 / 0 |
+
+Remote object: B adds a note while A views the whole canvas.
+
+| build | A's states for the note |
+|---|---|
+| before | stand-in from 0.29 s until its capture |
+| after | DOM from 0.23 s, then its capture, presented in place (`dom:both` at 7.9 s); never a stand-in |
+
+Untested in the browser: switching theme or locale after entry, which re-runs the gate.

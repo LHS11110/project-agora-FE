@@ -8,6 +8,9 @@ const LEGACY_TOKEN_KEY = 'agora_token';
 // Profile cache and the "this browser has a session" hint shared across tabs. Not a credential.
 const USER_KEY = 'agora_user';
 const REFRESH_BEFORE_EXPIRY_MS = 60_000;
+// Canvas object pictures kept in this browser between visits (captureCache.js) show
+// canvas content: signing out forgets them.
+const forgetKeptCaptures = () => { import('../canvas/gpuObjects/captureCache.js').then(cache => cache.forgetCaptures()).catch(() => {}); };
 
 function readUser() {
   try { return JSON.parse(localStorage.getItem(USER_KEY) || 'null'); }
@@ -77,11 +80,13 @@ export function AuthProvider({ children }) {
   const logout = useCallback(() => {
     // Revoke on the server so a copied token or cookie stops working now, not at expiry.
     endServerSession({ token: tokenRef.current });
+    forgetKeptCaptures();
     clearLocal();
   }, [clearLocal]);
   const logoutEverywhere = useCallback(async () => {
     const done = await endServerSession({ everywhere: true, token: tokenRef.current });
     if (!done) throw new Error('모든 기기에서 로그아웃하지 못했습니다. 네트워크 연결을 확인한 뒤 다시 시도해주세요.');
+    forgetKeptCaptures();
     clearLocal();
   }, [clearLocal]);
 
