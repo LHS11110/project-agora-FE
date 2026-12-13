@@ -41,6 +41,19 @@ function rotatedBounds(bounds, rotation, viewportWidth, viewportHeight) {
   }), { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity });
 }
 
+/** Bounds (fractions of the world) of a connector drawn along `geometry`, or null. */
+function connectorGeometryBounds(item, geometry, width, height) {
+  if (!geometry?.points?.length) return null;
+  const pad = Math.max(8, (Number(item.strokeWidth) || 1.5) / 2 + 6);
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const add = (point) => { minX = Math.min(minX, point.x); minY = Math.min(minY, point.y); maxX = Math.max(maxX, point.x); maxY = Math.max(maxY, point.y); };
+  for (const point of geometry.points) add(point);
+  for (const head of geometry.heads || []) for (const point of head.points || []) add(point);
+  const result = { minX: (minX - pad) / width, minY: (minY - pad) / height, maxX: (maxX + pad) / width, maxY: (maxY + pad) / height };
+  if (geometry.corridor) result.corridor = geometry.corridor;
+  return result;
+}
+
 function objectBounds(item, items, viewportWidth = 1, viewportHeight = 1, spatialIndex = null) {
   const width = Math.max(1, Number(viewportWidth) || 1);
   const height = Math.max(1, Number(viewportHeight) || 1);
@@ -79,21 +92,8 @@ function objectBounds(item, items, viewportWidth = 1, viewportHeight = 1, spatia
   }
 
   if (item?.kind === 'connector') {
-    const geometry = connectorGeometry(item, items, width, height, spatialIndex);
-    if (geometry?.points.length) {
-      const pad = Math.max(8, (Number(item.strokeWidth) || 1.5) / 2 + 6);
-      const points = [...geometry.points, ...(geometry.heads || []).flatMap((head) => head.points || [])];
-      const bounds = points.reduce((current, point) => ({
-        minX: Math.min(current.minX, point.x),
-        minY: Math.min(current.minY, point.y),
-        maxX: Math.max(current.maxX, point.x),
-        maxY: Math.max(current.maxY, point.y),
-      }), { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity });
-      const result = { minX: (bounds.minX - pad) / width, minY: (bounds.minY - pad) / height,
-        maxX: (bounds.maxX + pad) / width, maxY: (bounds.maxY + pad) / height };
-      if (geometry.corridor) result.corridor = geometry.corridor;
-      return result;
-    }
+    const result = connectorGeometryBounds(item, connectorGeometry(item, items, width, height, spatialIndex), width, height);
+    if (result) return result;
   }
 
   if (item?.kind === 'connector') {
@@ -284,4 +284,4 @@ export default class CanvasSpatialBTree {
   query(bounds) { this.stats.queries++; return this.tree.search(bounds); }
 }
 
-export { objectBounds };
+export { objectBounds, connectorGeometryBounds };

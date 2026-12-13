@@ -70,7 +70,8 @@ function drawCurvedArrow(graphics, geometry, color, width, visualStyle, seed) {
   geometry.heads?.forEach((head, index) => drawArrowHead(graphics, head, color, width, undefined, visualStyle, `${seed}:${index}`));
 }
 
-export function drawVectorItems(graphics, items, width, height, visibleItemIds = null, referenceItems = items) {
+/** `geometries` (by id) are connector routes already computed for these items. */
+export function drawVectorItems(graphics, items, width, height, visibleItemIds = null, referenceItems = items, geometries = null) {
   graphics.clear();
   const entries = Object.entries(items || {}).filter(([id]) => !visibleItemIds || visibleItemIds.has(id));
 
@@ -109,7 +110,7 @@ export function drawVectorItems(graphics, items, width, height, visibleItemIds =
 
   for (const [id, item] of entries) {
     if (item?.kind !== 'connector') continue;
-    const geometry = connectorGeometry(item, referenceItems, width, height);
+    const geometry = geometries?.[id] || connectorGeometry(item, referenceItems, width, height);
     drawCurvedArrow(graphics, geometry, colorNumber(item.color || '#8b8f8c'), Number(item.strokeWidth) || 1.5, item.visualStyle, id);
   }
 }

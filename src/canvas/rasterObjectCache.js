@@ -5,7 +5,7 @@ import {drawCodePreview} from './codePreviewRaster.js';
 import { shapeStrokeWidth } from './shapeAppearance.js';
 import { drawImagePreview } from './ImagePreviewCache.js';
 import { drawRichOverview } from './richPreviewRaster.js';
-import { objectBounds } from '../components/CanvasSpatialBTree.js';
+import { connectorGeometryBounds, objectBounds } from '../components/CanvasSpatialBTree.js';
 import { drawVectorItems } from './drawVectorItems.js';
 import { drawStroke } from './inkStrokeRenderer.js';
 import { canvasGraphics } from './canvasGraphics.js';
@@ -80,8 +80,12 @@ export function rasterDescriptor(id, item, world, referenceItems, routeKey = '',
   // Standard shapes have no per-object randomness. Share their pixels regardless
   // of position/rotation; sketch strokes keep their object-specific seed.
   const seed = item.visualStyle === 'sketch' || item.kind === 'connector' ? id : '';
+  // The route a connector is drawn along is the one its key names. A copy made for
+  // drawing would route on its own: it can still be the direct line of an unfinished
+  // route after the original's route finished, and the key would never change again.
+  const geometry = item.kind === 'connector' ? connectorGeometry(item, referenceItems, world.width, world.height) : null;
   const appearanceRoute = item.kind === 'connector'
-    ? connectorGeometry(item, referenceItems, world.width, world.height)?.points
+    ? geometry?.points
     : (item.kind === 'text' || item.kind === 'code' || item.kind === 'shape' || item.__imagePreview ? routeKey : '');
   let key = (seed ? seed.length + ':' + seed : '0') + '|' + world.width + 'x' + world.height + '|';
   for (let i = 0; i < fields.length; i++) {
@@ -96,8 +100,12 @@ export function rasterDescriptor(id, item, world, referenceItems, routeKey = '',
   key += 'rot:' + encodePart(local.rotation);
   key += shadow.enabled ? 'sh:' + shadow.blur + ',' + shadow.opacity + ',' + shadow.x + ',' + shadow.y + '|' : 'sh0|';
   if (appearanceRoute !== '') key += encodePart(appearanceRoute);
-  return { key, local, shadow, x, y, centerX, centerY, rotation };
+  return { key, local, shadow, x, y, centerX, centerY, rotation, geometry };
 }
+
+const descriptorBounds = (descriptor, referenceItems, world) =>
+  (descriptor.geometry && connectorGeometryBounds(descriptor.local, descriptor.geometry, world.width, world.height))
+  || objectBounds(descriptor.local, referenceItems, world.width, world.height);
 
 // Pixels leave for the GPU worker as soon as they are drawn. A small raster drawn on
 // the GPU would first be read back, stalling this thread for every object; a large
@@ -131,8 +139,7 @@ function releaseShadowScratchIdle() {
 
 /** The part of `clip` (world px) that a connector's line and heads pass through, or
  * null. A diagonal across the screen still fills it; most connectors are far less. */
-function connectorExtent(item, referenceItems, world, clip, reach) {
-  const geometry = connectorGeometry(item, referenceItems, world.width, world.height);
+function connectorExtent(geometry, clip, reach) {
   if (!geometry?.points?.length) return clip;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   const add = (x, y) => { if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; };
@@ -155,7 +162,7 @@ function connectorExtent(item, referenceItems, world, clip, reach) {
 }
 
 export function rasterizeObject(id, descriptor, world, referenceItems, preferredRatio = 1, pixelBudget = 2_000_000, textAppearance = {}) {
-  const bounds = objectBounds(descriptor.local, referenceItems, world.width, world.height);
+  const bounds = descriptorBounds(descriptor, referenceItems, world);
   const { shadow } = descriptor;
   const borderPad = descriptor.local.kind === 'shape' && descriptor.local.strokeEnabled !== false ? Math.ceil(shapeStrokeWidth(descriptor.local) / 2) + 2 : 2;
   let pad = Math.max(descriptor.local.__selectionOutline ? 4 : 2, borderPad + (shadow.enabled ? Math.ceil(shadow.blur * 3 + Math.max(Math.abs(shadow.x), Math.abs(shadow.y))) : 0));
@@ -168,7 +175,7 @@ export function rasterizeObject(id, descriptor, world, referenceItems, preferred
   let clip = textAppearance.clip;
   if (clip && descriptor.local.kind === 'connector') {
     const reach = pad + Math.max(24, (Number(descriptor.local.strokeWidth) || 1.5) * 4, Number(descriptor.local.headSize) || 14);
-    const extent = connectorExtent(descriptor.local, referenceItems, world, clip, reach);
+    const extent = connectorExtent(descriptor.geometry, clip, reach);
     clip = extent ? { minX: Math.max(clip.minX, extent.minX), minY: Math.max(clip.minY, extent.minY), maxX: Math.min(clip.maxX, extent.maxX), maxY: Math.min(clip.maxY, extent.maxY) }
       : { minX: left, minY: top, maxX: left + 1, maxY: top + 1 };
   }
@@ -198,7 +205,7 @@ export function rasterizeObject(id, descriptor, world, referenceItems, preferred
   else if(isRasterCode(descriptor.local))drawCodePreview(context,descriptor.local,world,textAppearance.codeFont);
   else if (descriptor.local.kind === 'text') drawPlainText(context,descriptor.local,world,textAppearance.font || 'serif',textAppearance.color || '#3c5144');
   else if (descriptor.local.kind === 'stroke') drawStroke(context,descriptor.local,world.width,world.height);
-  else drawVectorItems(canvasGraphics(context),{[id]:descriptor.local},world.width,world.height,null,referenceItems);
+  else drawVectorItems(canvasGraphics(context),{[id]:descriptor.local},world.width,world.height,null,referenceItems,descriptor.geometry?{[id]:descriptor.geometry}:null);
   if(descriptor.local.__selectionOutline){
     context.globalAlpha=1;context.strokeStyle='#c28b43';context.lineWidth=1;
     context.strokeRect(bounds.minX*world.width-2.5,bounds.minY*world.height-2.5,
@@ -243,6 +250,6 @@ export function acquireGpuSlot() {
 
 /** World-pixel width and height of an object's full raster bounds. */
 export function rasterWorldSize(descriptor, referenceItems, world) {
-  const b = objectBounds(descriptor.local, referenceItems, world.width, world.height);
+  const b = descriptorBounds(descriptor, referenceItems, world);
   return { width: Math.max(0, (b.maxX-b.minX)*world.width), height: Math.max(0, (b.maxY-b.minY)*world.height) };
 }
