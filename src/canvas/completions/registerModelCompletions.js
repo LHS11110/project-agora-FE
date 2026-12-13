@@ -4,6 +4,7 @@ import { snippetPreview, vocabularyPresentation } from './presentation.js';
 import { completionKeywords } from './keywords.js';
 import { completionSnippets } from './snippets.js';
 import { codeLanguageLabel } from '../codeLanguages.js';
+import { isLeanLanguage, LEAN_ABBREVIATIONS } from '../lean/leanSyntax.js';
 
 let nextModel = 0;
 // No file extension: switching JS/TS keeps the worker's language settings in
@@ -14,9 +15,15 @@ export const codeModelUri = monaco => monaco.Uri.parse(`frelog://code/${++nextMo
 export function registerModelCompletions(monaco, model, getLanguage) {
   let cachedVersion = -1, identifiers = [], localFunctions=new Set(),localClasses=new Set();
   return monaco.languages.registerCompletionItemProvider({ scheme: 'frelog', pattern: model.uri.path }, {
-    provideCompletionItems(current, position, _context, token) {
+    triggerCharacters: ['\\'],
+    provideCompletionItems(current, position, context, token) {
       if (current !== model || token.isCancellationRequested || model.isDisposed?.()) return { suggestions: [] };
       const language = getLanguage();
+      if (isLeanLanguage(language)) {
+        const symbols = leanSymbolSuggestions(monaco, model, position);
+        if (symbols) return { suggestions: symbols };
+      }
+      if (context?.triggerCharacter === '\\') return { suggestions: [] };
       if (language === 'text') return { suggestions: [] };
       const word = model.getWordUntilPosition(position);
       const prefix = word.word.toLowerCase();
@@ -57,4 +64,18 @@ export function registerModelCompletions(monaco, model, getLanguage) {
       return { suggestions };
     },
   });
+}
+
+/** Lean input-method abbreviations: `\to` → `→`, `\forall` → `∀`, `\<` → `⟨`. */
+function leanSymbolSuggestions(monaco, model, position) {
+  const before = model.getLineContent(position.lineNumber).slice(0, position.column - 1);
+  const match = before.match(/\\([A-Za-z<>.]*)$/);
+  if (!match) return null;
+  const range = { startLineNumber: position.lineNumber, endLineNumber: position.lineNumber, startColumn: position.column - match[0].length, endColumn: position.column };
+  return Object.entries(LEAN_ABBREVIATIONS)
+    .filter(([name]) => name.startsWith(match[1]))
+    .map(([name, symbol], index) => ({
+      label: { label: `\\${name}`, description: symbol }, insertText: symbol, filterText: `\\${name}`,
+      kind: monaco.languages.CompletionItemKind.Operator, range, sortText: `${name === match[1] ? 0 : 1}_${String(index).padStart(3, '0')}`,
+    }));
 }

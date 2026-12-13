@@ -1,5 +1,14 @@
 // Monaco snippet placeholders keep editable fields and the final cursor position.
 export const completionSnippets = {
+  lean4: [
+    ['theorem', 'theorem ${1:name} (${2:n} : ${3:Nat}) : ${4:n + 0 = n} := by\n\t${0:simp}', '정리와 증명'],
+    ['def', 'def ${1:name} (${2:n} : ${3:Nat}) : ${4:Nat} :=\n\t${0:n}', '함수 정의'],
+    ['main', 'def main : IO Unit := do\n\t${0:IO.println "hello"}', '프로그램 시작점'],
+    ['match', 'match ${1:value} with\n| ${2:0} => ${3:result}\n| ${4:n + 1} => ${0:result}', '패턴 매칭'],
+    ['structure', 'structure ${1:Name} where\n\t${2:field} : ${0:Nat}', '타입 정의'],
+    ['inductive', 'inductive ${1:Name} where\n\t| ${2:leaf}\n\t| ${0:node}', '타입 정의'],
+    ['for', 'for ${1:item} in ${2:items} do\n\t${0:IO.println item}', '반복문'],
+  ],
   python: [
     ['def', 'def ${1:name}(${2:args}):\n\t${0:pass}', '함수 정의'],
     ['for', 'for ${1:item} in ${2:items}:\n\t${0:pass}', '반복문'],

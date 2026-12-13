@@ -42,5 +42,6 @@ const words = {
   svelte: 'script style if else each await then catch export let onMount onDestroy tick',
   xml: 'xml version encoding',
   markdown: '',
+  lean4: 'def theorem lemma example structure inductive class instance where match with fun by have show calc let do if then else return namespace section end open import variable universe deriving partial private noncomputable abbrev set_option termination_by decreasing_by rfl simp simp_all omega decide exact apply intro intros cases induction constructor rw unfold refine exists use left right contradiction exfalso assumption trivial sorry repeat first all_goals funext congr ext Nat Int String List Array Option IO Unit Bool Prop Type Char Float True False true false',
 };
 export const completionKeywords = Object.fromEntries(Object.entries(words).map(([language, source]) => [language, source.split(/\s+/).filter(Boolean)]));

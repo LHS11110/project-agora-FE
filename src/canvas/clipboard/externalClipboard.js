@@ -3,8 +3,8 @@ import { inspectShareUrl } from '../../components/shareMedia.js';
 // Bound format detection for clipboard text and files with an unknown type.
 const NOTEBOOK_SNIFF_BYTES = 1024 * 1024;
 
-const TEXT_FILE = /\.(txt|md|markdown|csv|tsv|json|xml|ya?ml|log|py|js|jsx|ts|tsx|cpp|cc|c|h|hpp|java|sh|sql|html|css|rs|go)$/i;
-const CODE_LANG = {py:'python',js:'javascript',jsx:'javascript',ts:'typescript',tsx:'typescript',cpp:'cpp',cc:'cpp',c:'c',h:'cpp',hpp:'cpp',java:'java',sh:'shell',sql:'sql',json:'json',xml:'xml',html:'html',css:'css',rs:'rust',go:'go',yaml:'yaml',yml:'yaml'};
+const TEXT_FILE = /\.(txt|md|markdown|csv|tsv|json|xml|ya?ml|log|py|js|jsx|ts|tsx|cpp|cc|c|h|hpp|java|sh|sql|html|css|rs|go|lean)$/i;
+const CODE_LANG = {py:'python',js:'javascript',jsx:'javascript',ts:'typescript',tsx:'typescript',cpp:'cpp',cc:'cpp',c:'c',h:'cpp',hpp:'cpp',java:'java',sh:'shell',sql:'sql',json:'json',xml:'xml',html:'html',css:'css',rs:'rust',go:'go',yaml:'yaml',yml:'yaml',lean:'lean4'};
 export const clipboardFileType = file => mediaFileType(file)?'media':canvasImageFile(file)||file.type?.startsWith('image/') ? 'image' : file.type==='application/pdf'||/\.pdf$/i.test(file.name||'') ? 'pdf' : file.type==='application/x-ipynb+json'||/\.ipynb$/i.test(file.name||'') ? 'notebook' : /\.(csv|tsv|xlsx)$/i.test(file.name||'') ? 'sheet' : file.type?.startsWith('text/')||TEXT_FILE.test(file.name||'') ? 'text' : null;
 const notebookDocument = value => {
   try {

@@ -1,5 +1,6 @@
 import { Fragment, memo, useMemo } from 'react';
 import '../../canvas/code-block-theme.css';
+import { isLeanLanguage, tokenizeLeanLine } from '../../canvas/lean/leanSyntax.js';
 
 const TOKEN_CACHE_LIMIT = 400;
 const tokenCache = new Map();
@@ -110,8 +111,16 @@ function tokenizeCode(source, language) {
   if (cached) return cached;
   const rawLines = source.split(/\r\n?|\n/);
   const result = new Array(rawLines.length);
+  const lean = isLeanLanguage(language);
   let inBlockComment = false;
+  let leanDepth = 0;
   for (let i = 0; i < rawLines.length; i++) {
+    if (lean) {
+      const out = tokenizeLeanLine(rawLines[i], leanDepth);
+      result[i] = out.spans;
+      leanDepth = out.depth;
+      continue;
+    }
     const out = tokenizeLine(rawLines[i], inBlockComment);
     result[i] = out.spans;
     inBlockComment = out.inBlockComment;

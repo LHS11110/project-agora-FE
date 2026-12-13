@@ -14,6 +14,9 @@ export const codeLanguageGroups = [
   { label: '데이터·과학', languages: [
     ['sql', 'SQL'], ['r', 'R'], ['julia', 'Julia'], ['matlab', 'MATLAB'],
   ] },
+  { label: '증명', languages: [
+    ['lean4', 'Lean 4'],
+  ] },
   { label: '스크립트·설정', languages: [
     ['bash', 'Bash / Shell'], ['powershell', 'PowerShell'], ['dockerfile', 'Dockerfile'],
     ['json', 'JSON'], ['yaml', 'YAML'], ['toml', 'TOML'], ['xml', 'XML'],

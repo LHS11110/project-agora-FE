@@ -6,6 +6,7 @@ import 'monaco-editor/editor/contrib/contextmenu/browser/contextmenu.js';
 export { codeModelUri, registerModelCompletions } from './completions/registerModelCompletions.js';
 import * as monaco from 'monaco-editor/editor/editor.api.js';
 import { registerCodeTheme } from './codeTheme.js';
+import { leanConfiguration, leanMonarch } from './lean/leanSyntax.js';
 import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker';
 import JsonWorker from 'monaco-editor/language/json/json.worker.js?worker';
 import CssWorker from 'monaco-editor/language/css/css.worker.js?worker';
@@ -29,7 +30,11 @@ self.MonacoEnvironment = {
 };
 
 registerCodeTheme(monaco);
-const aliases = { text: 'plaintext', bash: 'shell', sh: 'shell', js: 'javascript', ts: 'typescript', py: 'python', yml: 'yaml', 'c++': 'cpp', 'c#': 'csharp', cs: 'csharp', objectivec: 'objective-c', vue: 'html', svelte: 'html' };
+// Monaco has no Lean grammar; register ours once, before any model asks for it.
+monaco.languages.register({ id: 'lean4', aliases: ['Lean 4', 'lean'], extensions: ['.lean'] });
+monaco.languages.setMonarchTokensProvider('lean4', leanMonarch);
+monaco.languages.setLanguageConfiguration('lean4', leanConfiguration);
+const aliases = { lean: 'lean4', text: 'plaintext', bash: 'shell', sh: 'shell', js: 'javascript', ts: 'typescript', py: 'python', yml: 'yaml', 'c++': 'cpp', 'c#': 'csharp', cs: 'csharp', objectivec: 'objective-c', vue: 'html', svelte: 'html' };
 const definitionFolders = { c: 'cpp' };
 const featureByLanguage = {
   javascript: 'typescript', typescript: 'typescript',

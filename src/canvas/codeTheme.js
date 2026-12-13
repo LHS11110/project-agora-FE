@@ -15,6 +15,7 @@ export function registerCodeTheme(monaco) {
       { token: 'operator', foreground: 'F19DC1' },
       { token: 'tag', foreground: '7EBBFA' },
       { token: 'attribute.name', foreground: 'E5CD86' },
+      { token: 'predefined', foreground: '8EC5FF' },
     ],
     colors: { 'editor.background': '#192233', 'editor.foreground': '#DCE6F5', 'editorLineNumber.foreground': '#667996', 'editorCursor.foreground': '#91C9FF', 'editor.selectionBackground': '#405F89', 'editor.lineHighlightBackground': '#243147', 'editorWidget.background': '#202D42',
       'editorSuggestWidget.background':'#202B3D','editorSuggestWidget.border':'#40506A',
