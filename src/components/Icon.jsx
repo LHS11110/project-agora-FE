@@ -70,6 +70,13 @@ const paths = {
   dockLeft: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9.5 4v16"/></>,
   dockRight: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M14.5 4v16"/></>,
   dockFloat: <><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="7" y="8" width="10" height="8" rx="1"/></>,
+  container: <><path d="M3.5 8.5 12 4l8.5 4.5v7L12 20l-8.5-4.5Z"/><path d="M3.5 8.5 12 13l8.5-4.5M12 13v7"/></>,
+  networkSwitch: <><rect x="3" y="8" width="18" height="8" rx="2"/><path d="M7 12h.01M10.5 12h.01M14 12h.01M17.5 12h.01M6 8V5M12 8V5M18 8V5"/></>,
+  router: <><circle cx="12" cy="12" r="8"/><path d="M8 9.5h8l-2-2M16 14.5H8l2 2"/></>,
+  balancer: <><circle cx="5.5" cy="12" r="2.5"/><path d="M8 12h4M12 12l6.5-6M12 12h6.5M12 12l6.5 6"/><circle cx="19" cy="6" r=".6"/><circle cx="19" cy="12" r=".6"/><circle cx="19" cy="18" r=".6"/></>,
+  shield: <><path d="M12 3.5 19 6v5.5c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6Z"/><path d="m9 12 2.2 2.2L15.5 10"/></>,
+  layers: <><path d="m12 3.5 9 4.5-9 4.5L3 8Z"/><path d="m3 12 9 4.5 9-4.5M3 16l9 4.5 9-4.5"/></>,
+  download: <><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/></>,
   mcp: <><circle cx="6.5" cy="7" r="2.5"/><circle cx="17.5" cy="7" r="2.5"/><circle cx="12" cy="17.5" r="2.5"/><path d="M8.5 8.8 11 15M15.5 8.8 13 15M9 7h6"/></>,
 };
 

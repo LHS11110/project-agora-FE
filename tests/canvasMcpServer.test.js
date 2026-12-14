@@ -4,7 +4,6 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import readline from 'node:readline';
 import { createMcpHttpHandler } from '../mcp/canvas-mcp-server.mjs';
-import { createMcpRpcDispatcher } from '../src/canvas/mcp/mcpProtocol.js';
 
 test('canvas-mcp-server stdio transport handles initialize, tools/list, and resources/list', async () => {
   const child = spawn(process.execPath, ['mcp/canvas-mcp-server.mjs'], {
@@ -43,116 +42,76 @@ test('canvas-mcp-server stdio transport handles initialize, tools/list, and reso
   }
 });
 
-test('canvas-mcp-server HTTP + browser bridge routes Streamable HTTP MCP calls and rejects bad bridge tokens', async () => {
-  const handler = createMcpHttpHandler({ bridgeToken: 'test-bridge-secret' });
-  const server = http.createServer(async (req, res) => {
-    const handled = await handler.handleHttpRequest(req, res, '');
-    if (!handled) {
-      res.writeHead(404);
-      res.end();
+import { brokerCall, buildOperation, createAgentApi } from '../mcp/agentCanvas.mjs';
+
+const agent='agora_agent_7.'+'a'.repeat(43);
+const bot='agora_bot_8.'+'b'.repeat(43);
+async function listen(server) {
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  return 'http://127.0.0.1:'+server.address().port;
+}
+test('HTTP isolates callers including batches and never forwards through a browser',async t=>{
+  const backend=http.createServer((req,res)=>{
+    const id=req.headers.authorization==='Bearer '+agent?'11':req.headers.authorization==='Bearer '+bot?'22':null;
+    if (!id || req.url!=='/api/canvases/'+id+'/settings') res.writeHead(403);
+    res.end(JSON.stringify({canvas_id:id}));
+  });
+  const apiBaseUrl=await listen(backend);
+  const handler=createMcpHttpHandler({apiBaseUrl});
+  const server=http.createServer(async(req,res)=>{if(!await handler.handleHttpRequest(req,res)){res.writeHead(404);res.end();}});
+  const url=await listen(server);
+  t.after(()=>{server.close();backend.close();});
+  const body=[{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'canvas_get_settings'}},
+    {jsonrpc:'2.0',id:2,method:'resources/read',params:{uri:'canvas://settings'}}];
+  const send=(token,id)=>fetch(url+'/mcp',{method:'POST',headers:{
+    Authorization:'Bearer '+token,'X-Agora-Canvas-Id':id,'X-Agora-Bridge-Token':'legacy',
+  },body:JSON.stringify(body)});
+  for(const token of ['','user.jwt.here','agora_agent_7.bad'])assert.equal((await send(token,11)).status,401);
+  assert.equal((await fetch(url+'/session')).status,404);
+  const [first,second,wrong]=await Promise.all([[agent,11],[bot,22],[agent,22]].map(async args=>(await send(...args)).json()));
+  assert.equal(first[0].result.structuredContent.canvas_id,'11');
+  assert.equal(second[0].result.structuredContent.canvas_id,'22');
+  assert.equal(wrong[0].result.isError,true);
+  assert.ok(wrong[1].error);
+  await assert.rejects(createAgentApi({apiBaseUrl,canvasId:11,token:'jwt'}).readResource('canvas://manifest'));
+});
+
+const snapshot={type:'init_items',canvas_id:11,sync_protocol:2,sync_user_id:7,client_id:'client',accepted_count:2,
+  groups:['a'],member_groups:['a'],write_groups:['a'],items:{}};
+test('broker binds snapshot to token principal and confirms operation before returning',async()=>{
+  let sent;
+  class Socket {
+    constructor(){queueMicrotask(()=>this.onmessage({data:JSON.stringify(snapshot)}));}
+    close(){}
+    send(raw){
+      sent=JSON.parse(raw);
+      queueMicrotask(()=>this.onmessage({data:JSON.stringify({type:'canvas_result',ok:true,request_id:sent.request_id})}));
     }
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address();
-  const baseUrl = `http://127.0.0.1:${port}`;
-
-  // Mock browser canvas engine connected via SSE bridge
-  const mockEngine = createMcpRpcDispatcher({
-    callTool: async (name, args) => ({ tool: name, args, ok: true, canvasId: '99' }),
-    readResource: async uri => ({ uri, mock: true }),
-  });
-  const abortController = new AbortController();
-
-  try {
-    // 1. Unauthorized bridge request must be rejected with 401
-    const unauth = await fetch(`${baseUrl}/bridge/status`);
-    assert.equal(unauth.status, 401);
-
-    const badReply = await fetch(`${baseUrl}/bridge/reply`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Agora-Bridge-Token': 'wrong' },
-      body: JSON.stringify({ invocationId: 'x', response: {} }),
-    });
-    assert.equal(badReply.status, 401);
-
-    // 2. Connect mock browser bridge via SSE
-    const streamRes = await fetch(`${baseUrl}/bridge/stream`, {
-      headers: {
-        'X-Agora-Bridge-Token': 'test-bridge-secret',
-        'X-Agora-Canvas-Id': '99',
-      },
-      signal: abortController.signal,
-    });
-    assert.equal(streamRes.status, 200);
-
-    const reader = streamRes.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    const pumpBridge = (async () => {
-      try {
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          let idx = buffer.indexOf('\n\n');
-          while (idx !== -1) {
-            const block = buffer.slice(0, idx);
-            buffer = buffer.slice(idx + 2);
-            const eventLine = block.split('\n').find(l => l.startsWith('event: '));
-            const dataLine = block.split('\n').find(l => l.startsWith('data: '));
-            if (eventLine === 'event: rpc' && dataLine) {
-              const { invocationId, request } = JSON.parse(dataLine.slice(6));
-              const response = await mockEngine(request);
-              await fetch(`${baseUrl}/bridge/reply`, {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  'X-Agora-Bridge-Token': 'test-bridge-secret',
-                },
-                body: JSON.stringify({ invocationId, response }),
-              });
-            }
-            idx = buffer.indexOf('\n\n');
-          }
-        }
-      } catch {
-        // Expected on abort
-      }
-    })();
-
-    // Wait briefly for SSE registration
-    await new Promise(r => setTimeout(r, 50));
-    const statusRes = await fetch(`${baseUrl}/bridge/status`, {
-      headers: { 'X-Agora-Bridge-Token': 'test-bridge-secret' },
-    });
-    const status = await statusRes.json();
-    assert.equal(status.bridgeAttached, true);
-    assert.deepEqual(status.canvasIds, ['99']);
-
-    // 3. Call MCP tool over Streamable HTTP POST /mcp
-    const mcpRes = await fetch(`${baseUrl}/mcp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 77,
-        method: 'tools/call',
-        params: { name: 'canvas_create_object', arguments: { kind: 'note', fields: { text: 'Hello MCP' } } },
-      }),
-    });
-    assert.equal(mcpRes.status, 200);
-    assert.ok(mcpRes.headers.get('mcp-session-id'));
-    const rpcPayload = await mcpRes.json();
-    assert.equal(rpcPayload.id, 77);
-    assert.equal(rpcPayload.result.isError, false);
-    assert.equal(rpcPayload.result.structuredContent.tool, 'canvas_create_object');
-    assert.equal(rpcPayload.result.structuredContent.args.kind, 'note');
-
-    abortController.abort();
-    await pumpBridge;
-  } finally {
-    abortController.abort();
-    handler.close();
-    await new Promise(resolve => server.close(resolve));
   }
+  const build=state=>buildOperation(state,'canvas_create_object',{kind:'note',id:'note'});
+  await assert.rejects(brokerCall('url','11','8','client',build,Socket),/mismatch/);
+  assert.equal(sent,undefined);
+  assert.equal((await brokerCall('url','11','7','client',build,Socket)).created,1);
+  assert.equal(sent.request_count,3);
+  assert.deepEqual(sent.operations[0].patch.permission,['a']);
+  await assert.rejects(build({...snapshot,create_groups:[]}));
+  await assert.rejects(buildOperation(snapshot,'canvas_create_object',{kind:'note',fields:{permission:['a','other']}}));
+  const items={note:{...sent.operations[0].patch,__broker_revision:18}};
+  const edited=await buildOperation({...snapshot,items},'canvas_update_object',{id:'note',fields:{text:'changed'}});
+  assert.equal(edited.message.operations[0].expected_revision,18);
+  assert.equal(edited.message.operations[0].patch.text,'changed');
+  await assert.rejects(buildOperation({...snapshot,items,delete_groups:['other']},'canvas_delete_objects',{ids:['note']}));
+});
+
+test('MCP runs stored code, writes style visibility, and addresses one chat target',async()=>{
+  const state={...snapshot,items:{code:{kind:'code',language:'python',code:'print(42)',permission:['a']},
+    box:{kind:'shape',shapeType:'rectangle',x:0,y:0,width:1,height:1,permission:['a']}}};
+  const execution=await buildOperation(state,'canvas_execute_code',{id:'code',fields:{code:'other'}});
+  assert.equal(execution.message.code,'print(42)');
+  const hidden=await buildOperation(state,'canvas_set_visibility',{ids:['box'],hidden:true});
+  const {readObjectVisibility}=await import('../src/canvas/styling/objectStyleModel.js');
+  assert.equal(readObjectVisibility({...state.items.box,...hidden.message.operations[0].patch}).hidden,true);
+  const chat=await buildOperation(state,'canvas_send_chat',{object_id:'box',text:'hello',user_id:99});
+  assert.deepEqual(chat.message,{type:'chat',object_id:'box',text:'hello'});
+  await assert.rejects(buildOperation(state,'canvas_chat_history',{object_id:'box',room_id:'team'}));
 });

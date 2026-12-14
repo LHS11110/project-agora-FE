@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
@@ -31,7 +31,7 @@ const DOCK_OPTIONS = [
   { id: 'floating', label: '플로팅', icon: 'dockFloat' },
 ];
 
-function McpConsolePane({ active, engine, bridge, canvasId }) {
+function McpConsolePane({ active, engine, canvasId }) {
   const hostRef = useRef(null);
   const fitRef = useRef(null);
   const termRef = useRef(null);
@@ -54,7 +54,7 @@ function McpConsolePane({ active, engine, bridge, canvasId }) {
     fitRef.current = fit;
     termRef.current = term;
 
-    const detachShell = attachMcpTerminalShell({ term, engine, bridge, canvasId });
+    const detachShell = attachMcpTerminalShell({ term, engine, canvasId });
     const observer = new ResizeObserver(() => {
       try { fit.fit(); } catch {}
     });
@@ -67,7 +67,7 @@ function McpConsolePane({ active, engine, bridge, canvasId }) {
       fitRef.current = null;
       termRef.current = null;
     };
-  }, [engine, bridge, canvasId]);
+  }, [engine, canvasId]);
 
   useEffect(() => {
     if (!active) return;
@@ -382,37 +382,11 @@ function VmShellPane({
   );
 }
 
-function McpBridgeSettingsDrawer({ canvasId, bridge, bridgeState, activeVmTabId, onInjectVmEnv, onClose }) {
-  const fieldId = useId();
-  const defaultOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://localhost:8443';
-  const [bridgeUrl, setBridgeUrl] = useState(() => bridgeState.url || 'http://127.0.0.1:3845');
-  const [bridgeToken, setBridgeToken] = useState(() => bridgeState.token || '');
-  const [configMode, setConfigMode] = useState('http');
+function McpSettingsDrawer({ canvasId, activeVmTabId, onInjectVmEnv, onClose }) {
+  const [configMode, setConfigMode] = useState('stdio-api');
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (bridgeState.url && !bridgeUrl) setBridgeUrl(bridgeState.url);
-  }, [bridgeState.url, bridgeUrl]);
-
-  const effectiveBridgeUrl = bridgeState.status === 'connected' && bridgeState.url ? bridgeState.url : bridgeUrl;
-  const effectiveToken = bridgeState.status === 'connected' ? bridgeState.token : bridgeToken;
-
-  const configs = useMemo(() => buildMcpClientConfig({
-    canvasId,
-    serverOrigin: defaultOrigin,
-    bridgeUrl: effectiveBridgeUrl,
-    bridgeToken: effectiveToken,
-  }), [canvasId, defaultOrigin, effectiveBridgeUrl, effectiveToken]);
-
-  const activeSnippet = JSON.stringify(
-    configMode === 'http'
-      ? configs.httpConfig
-      : configMode === 'stdio-bridge'
-        ? configs.stdioBridgeConfig
-        : configs.stdioDirectConfig,
-    null,
-    2,
-  );
+  const configs = buildMcpClientConfig({ canvasId, serverOrigin: window.location.origin });
+  const activeSnippet = JSON.stringify(configMode === 'http' ? configs.httpConfig : configs.stdioDirectConfig, null, 2);
 
   const copyConfig = async () => {
     try {
@@ -428,60 +402,16 @@ function McpBridgeSettingsDrawer({ canvasId, bridge, bridgeState, activeVmTabId,
     <section className="canvas-mgmt-mcp-drawer" aria-label={ui('MCP 서버 설정')}>
       <div className="canvas-mgmt-mcp-drawer-head">
         <div>
-          <strong>{ui('캔버스 MCP 서버 · 브리지')}</strong>
-          <small>
-            {bridgeState.status === 'connected'
-              ? `${ui('연결됨')} (${bridgeState.url}) · ${ui('호출 {count}회', { count: bridgeState.invocations || 0 })}`
-              : bridgeState.error || ui('로컬 MCP 콘솔 활성 · 외부 CLI 연결 시 브리지에 연결하세요.')}
-          </small>
+          <strong>{ui('캔버스 MCP 서버')}</strong>
+          <small>{ui('캔버스 설정에서 발급한 에이전트 또는 봇 토큰을 CLI 환경 변수 AGORA_AGENT_TOKEN에 저장하세요. HTTP 서버에는 AGORA_API_BASE_URL을 설정하세요.')}</small>
         </div>
         <button type="button" onClick={onClose} aria-label={ui('닫기')}><Icon name="close" size={14} /></button>
       </div>
-
-      <form
-        className="canvas-mgmt-mcp-bridge-form"
-        onSubmit={e => {
-          e.preventDefault();
-          void bridge?.connect?.({ url: bridgeUrl.trim(), token: bridgeToken.trim() });
-        }}
-      >
-        <label htmlFor={`${fieldId}-bridge-url`}>
-          <span>{ui('브리지 주소')}</span>
-          <input
-            id={`${fieldId}-bridge-url`}
-            name="mcp-bridge-url"
-            type="url"
-            value={bridgeUrl}
-            onChange={e => setBridgeUrl(e.target.value)}
-            placeholder="http://127.0.0.1:3845"
-          />
-        </label>
-        <label htmlFor={`${fieldId}-bridge-token`}>
-          <span>{ui('브리지 토큰')}</span>
-          <input
-            id={`${fieldId}-bridge-token`}
-            name="mcp-bridge-token"
-            type="password"
-            value={bridgeToken}
-            onChange={e => setBridgeToken(e.target.value)}
-            placeholder="X-Agora-Bridge-Token"
-          />
-        </label>
-        <div className="canvas-mgmt-mcp-bridge-actions">
-          <button type="submit">{ui('브리지 연결')}</button>
-          {bridgeState.status === 'connected' && (
-            <button type="button" onClick={() => bridge?.disconnect?.()}>{ui('연결 해제')}</button>
-          )}
-        </div>
-      </form>
 
       <div className="canvas-mgmt-mcp-config-head">
         <div className="canvas-mgmt-mcp-mode-tabs" role="tablist" aria-label={ui('MCP 클라이언트 설정 형식')}>
           <button type="button" role="tab" aria-selected={configMode === 'http'} className={configMode === 'http' ? 'is-active' : ''} onClick={() => setConfigMode('http')}>
             Streamable HTTP
-          </button>
-          <button type="button" role="tab" aria-selected={configMode === 'stdio-bridge'} className={configMode === 'stdio-bridge' ? 'is-active' : ''} onClick={() => setConfigMode('stdio-bridge')}>
-            Stdio (Bridge)
           </button>
           <button type="button" role="tab" aria-selected={configMode === 'stdio-api'} className={configMode === 'stdio-api' ? 'is-active' : ''} onClick={() => setConfigMode('stdio-api')}>
             Stdio (Direct API)
@@ -489,7 +419,7 @@ function McpBridgeSettingsDrawer({ canvasId, bridge, bridgeState, activeVmTabId,
         </div>
         <div className="canvas-mgmt-mcp-config-actions">
           {activeVmTabId && (
-            <button type="button" onClick={() => onInjectVmEnv(effectiveBridgeUrl, effectiveToken)}>
+            <button type="button" onClick={onInjectVmEnv}>
               {ui('VM 셸에 환경 입력')}
             </button>
           )}
@@ -510,8 +440,6 @@ export default function CanvasManagementTerminal({
   onClose,
   canvasId,
   engine,
-  bridge,
-  bridgeState,
   canExecute,
   connectTerminal,
   getTerminalAccount,
@@ -598,16 +526,13 @@ export default function CanvasManagementTerminal({
     || tabs.find(t => t.kind === 'vm' && vmStates[t.id] === 'connected')
     || null;
 
-  const injectVmEnv = (url, token) => {
+  const injectVmEnv = () => {
     if (!activeVmTab) return;
     const sender = vmSendersRef.current.get(activeVmTab.id);
     if (!sender) return;
-    const safeUrl = String(url || '').replace(/'/g, "'\\''");
-    const safeToken = String(token || '').replace(/'/g, "'\\''");
     const lines = [
-      `export AGORA_CANVAS_ID='${String(canvasId || '').replace(/'/g, '')}'`,
-      ...(safeUrl ? [`export AGORA_MCP_BRIDGE_URL='${safeUrl}'`] : []),
-      ...(safeToken ? [`export AGORA_MCP_BRIDGE_TOKEN='${safeToken}'`] : []),
+      `export AGORA_CANVAS_ID='${Number(canvasId)}'`,
+      `export AGORA_API_BASE_URL='${window.location.origin}'`,
     ];
     sender(`${lines.join(' && ')}\r`);
     setActiveTabId(activeVmTab.id);
@@ -728,9 +653,9 @@ export default function CanvasManagementTerminal({
         <div className="canvas-mgmt-terminal-title">
           <Icon name="terminal" size={16} />
           <strong>{ui('관리 터미널')}</strong>
-          <span className={`canvas-mgmt-mcp-pill is-${bridgeState.status}`}>
+          <span className="canvas-mgmt-mcp-pill">
             <i aria-hidden="true" />
-            {bridgeState.status === 'connected' ? ui('MCP 브리지 연결됨') : ui('로컬 MCP 활성')}
+            {ui('로컬 MCP 활성')}
           </span>
         </div>
 
@@ -819,10 +744,8 @@ export default function CanvasManagementTerminal({
       </div>
 
       {showMcpDrawer && (
-        <McpBridgeSettingsDrawer
+        <McpSettingsDrawer
           canvasId={canvasId}
-          bridge={bridge}
-          bridgeState={bridgeState}
           activeVmTabId={activeVmTab?.id || null}
           onInjectVmEnv={injectVmEnv}
           onClose={() => setShowMcpDrawer(false)}
@@ -835,7 +758,6 @@ export default function CanvasManagementTerminal({
             key={tab.id}
             active={activeTab?.id === tab.id}
             engine={engine}
-            bridge={bridge}
             canvasId={canvasId}
           />
         ) : (

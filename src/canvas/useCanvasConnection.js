@@ -70,6 +70,7 @@ export function useCanvasConnection(options) {
       syncClockRef,
       syncedPeersRef,
       strokeSaveFlushRef,
+      ideStoreRef,
       wsRef
     },
     setters: {
@@ -530,6 +531,7 @@ export function useCanvasConnection(options) {
           try { data = typeof event.data==='string'?JSON.parse(event.data):event.data; } catch { return; }
           if (renewal.handle(data)) return;
           if(settleRuntimeSocketResponse(runtimeSocketRequestsRef.current,data))return;
+          if(ideStoreRef?.current?.receiveMessage(data))return;
           if(data.type?.startsWith('canvas_watch_')||(data.type==='error'&&data.code?.startsWith('WATCH_'))){window.dispatchEvent(new CustomEvent('agora:canvas-watch',{detail:{canvasId:String(canvasId),data}}));return;}
           if (receiveServerEvent(data)) return;
           if (data.type === 'server_reconnect') {
@@ -563,7 +565,7 @@ export function useCanvasConnection(options) {
             registerGroupLayout(currentGroups,data.group_bits);
             groupsRef.current = currentGroups;
             setGroups(currentGroups);
-            setCapabilities?.({group_bits:data.group_bits,group_masks:data.group_masks,groups:currentGroups,member_groups:Array.isArray(data.member_groups)?data.member_groups:currentGroups,write_groups:Array.isArray(data.write_groups)?data.write_groups:currentGroups,execute_groups:Array.isArray(data.execute_groups)?data.execute_groups:currentGroups,is_admin:data.is_admin===true});
+            setCapabilities?.({group_bits:data.group_bits,group_masks:data.group_masks,create_groups:data.create_groups,delete_groups:data.delete_groups,chat_groups:data.chat_groups,groups:currentGroups,member_groups:Array.isArray(data.member_groups)?data.member_groups:currentGroups,write_groups:Array.isArray(data.write_groups)?data.write_groups:currentGroups,execute_groups:Array.isArray(data.execute_groups)?data.execute_groups:currentGroups,is_admin:data.is_admin===true});
             setCanvas((current) => ({ ...current, canvas_name: data.canvas_name || current?.canvas_name }));
             canvasConnectionId = data.rtc_canvas_connection_id == null ? '' : String(data.rtc_canvas_connection_id);
             canvasConnectionHash = typeof data.rtc_canvas_connection_hash === 'string' ? data.rtc_canvas_connection_hash : '';
@@ -571,10 +573,12 @@ export function useCanvasConnection(options) {
             joinRtcSocket();
             sendRaw({ type: 'canvas_settings_get' });
             requestChatHistory();
+            ideStoreRef?.current?.onConnected();
             return;
           }
           if (data.type === 'canvas_access_revoked') {
             rejectRuntimeSocketRequests(runtimeSocketRequestsRef.current,'캔버스 접근 권한이 회수되었습니다.');
+            ideStoreRef?.current?.onDisconnected();
             cancelled = true;
             passwordAbort.abort();
             autoReconnectRef.current = false;
@@ -598,7 +602,7 @@ export function useCanvasConnection(options) {
             registerGroupLayout(currentGroups, data.group_bits);
             groupsRef.current = currentGroups;
             setGroups(currentGroups);
-            setCapabilities?.(current => ({...current,group_bits:data.group_bits,group_masks:data.group_masks,groups:currentGroups,member_groups:data.member_groups||[],write_groups:data.write_groups||[],execute_groups:data.execute_groups||[],is_admin:data.is_admin===true}));
+            setCapabilities?.(current => ({...current,group_bits:data.group_bits,group_masks:data.group_masks,create_groups:data.create_groups,delete_groups:data.delete_groups,chat_groups:data.chat_groups,groups:currentGroups,member_groups:data.member_groups||[],write_groups:data.write_groups||[],execute_groups:data.execute_groups||[],is_admin:data.is_admin===true}));
             setSettings(data.settings);
             setCanvas(current => ({...current,canvas_name:data.settings?.canvas_name||current?.canvas_name,description:data.settings?.description??current?.description}));
             return;
@@ -769,6 +773,7 @@ export function useCanvasConnection(options) {
         socket.onclose = (event) => {
           if(cancelled||wsRef.current!==socket)return;
           rejectRuntimeSocketRequests(runtimeSocketRequestsRef.current,'캔버스 WebSocket 연결이 끊겨 실행 요청을 마치지 못했습니다.');
+          ideStoreRef?.current?.onDisconnected();
           if(event.code===1008){autoReconnectRef.current=false;serverReconnectRequestedRef.current=false;if(reconnectTimer!==null){clearTimeout(reconnectTimer);reconnectTimer=null;}}
           if (wsRef.current === socket) wsRef.current = null;
           if (!cancelled && event.code === 1012) requestServerReconnect({ retry_after_ms: 0 });

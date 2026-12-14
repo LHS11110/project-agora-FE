@@ -38,6 +38,8 @@ const kinds = [
   ['문제 · question', '문제 객체 도구', 'questionType, questionPrompt, questionOptions, questionMaxScore', '객관식·주관식 문제를 내고 수동으로 채점합니다.'],
   ['타이머', '타이머 도구', 'runtimeRole: "timer", timerDuration', '모든 참여자가 같은 카운트다운을 봅니다.'],
   ['실행 환경 객체', '주피터 노트북·학습용 터미널·실행 객체·코드 객체·실행 결과 객체', 'runtimeRole(notebook·terminal·executor·output)', '캔버스 VM에서 코드를 실행하거나 보드 위에서 학습용 터미널을 배치합니다. 실행 권한이 필요합니다.'],
+  ['컨테이너·이미지 객체', '컨테이너 도구·컨테이너 이미지 도구', 'runtimeRole(container·container-image), containerCommand, containerEnv, imageSource, imageName, dockerfile', '이미지 객체(레지스트리 이름 또는 Dockerfile)를 빈 컨테이너에 연결하면 시작할 때 그 이미지로 환경을 구축합니다. 컨테이너는 캔버스 VM 안의 Podman(Docker 호환)으로 실행되며 실행 권한이 필요합니다.'],
+  ['네트워크 객체 (NFV)', '스위치·라우터·로드 밸런서·네트워크 ACL 도구', 'runtimeRole(network-switch·network-router·network-lb·network-acl), networkName, networkCidr, routerNat, lbAlgorithm, lbPorts, lbHealth, aclDefault, aclRules', '연결 객체로 컨테이너·라우터·로드 밸런서를 스위치에 이으면 캔버스 VM 안에 그 네트워크가 만들어집니다. 라우터는 서브넷 사이를 라우팅하고 NAT로 인터넷에 내보내며, 로드 밸런서는 연결된 컨테이너로 요청을 나누고, 스위치와 객체 사이에 둔 ACL은 그 연결의 트래픽을 걸러냅니다. 실행 권한이 필요하며 WebGPU로 그려집니다.'],
   ['관리 터미널 · MCP', '상단 관리 터미널 런처(Ctrl+`)', 'dock(bottom·left·right·top·floating), MCP JSON-RPC 2.0', '원하는 영역에 도킹 가능한 실제 관리용 터미널에서 MCP 서버 및 VM 관리 셸로 캔버스를 제어합니다.'],
   ['프로젝트 · project', '프로젝트 관리 도구', 'project 필드', '이슈·칸반·스크럼·스프린트·로드맵을 캔버스 안에서 관리합니다.'],
   ['사용자 그룹 · user-group', '사용자 그룹 도구', 'groupTitle, members(최대 50명)', '참여자 프로필 묶음입니다. 접근 권한 그룹과는 별개입니다.'],

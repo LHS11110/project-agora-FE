@@ -45,3 +45,18 @@
 .project-dialog .project-editor :is(button,input,select,.canvas-select-proxy,textarea){box-sizing:border-box;font:inherit;line-height:1.5;max-width:100%}.project-dialog .project-editor button{height:auto;min-height:30px;white-space:normal}
 .project-dialog .project-edit-fields{display:flex;flex-direction:column;gap:12px;padding:12px}.project-dialog .project-workflow-row{gap:8px;margin-bottom:8px}
 @container(max-width:540px){.canvas-stage .project-object .project-header{flex-wrap:wrap}.canvas-stage .project-object .project-toolbar>*{flex:1 1 130px;min-width:0}.canvas-stage .project-object .project-rank-controls{flex:1 1 100%}}
+.project-dashboard-grid{display:flex;flex-direction:column;gap:10px;padding:4px 0}
+.project-kpi-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:8px}
+.project-kpi-strip>div{padding:8px 10px;border:1px solid #dde4ed;border-radius:8px;background:#fff;display:flex;flex-direction:column;gap:2px}
+.project-kpi-strip small{font-size:.8em;color:#748298}
+.project-kpi-strip strong{font-size:1.3em}
+.project-dashboard-bars{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid #dde4ed;border-radius:8px;background:#fff}
+.project-dashboard-bar{display:grid;grid-template-columns:100px 1fr 32px;align-items:center;gap:8px}
+.project-dashboard-bar>div{height:8px;border-radius:99px;background:#edf1f7;overflow:hidden}
+.project-dashboard-bar i{display:block;height:100%;border-radius:99px;background:#6852d6}
+.project-dashboard-bar b{text-align:right;font-size:.85em}
+.project-team-summary{display:flex;flex-direction:column;gap:10px;padding:4px 0}
+.project-team-section{padding:10px;border:1px solid #dde4ed;border-radius:8px;background:#fff;display:flex;flex-direction:column;gap:8px}
+.project-team-section header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.project-team-chips{display:flex;flex-wrap:wrap;gap:6px}
+.project-team-chips span{padding:3px 8px;border-radius:99px;background:#f0edff;color:#5843c0;font-size:.85em;font-weight:600}

@@ -71,6 +71,7 @@ const CanvasChatPanel = memo(function CanvasChatPanel({
   chatMessageTotal = messages.length,
   channels = null,
   onUploadChatMedia = null,
+  onOpenChannelService = null,
 }) {
   const locale = useUiLocale();
   const list = useRef(null);
@@ -318,6 +319,16 @@ const CanvasChatPanel = memo(function CanvasChatPanel({
         </div>
         <div className="chat-dock-heading" hidden={tab !== 'chat'}>
           <span className="chat-message-count">{messages.length}{ui('개 표시')}</span>
+          {onOpenChannelService && (
+            <button
+              type="button"
+              className="chat-load-more"
+              onClick={onOpenChannelService}
+              title={ui('전체 채널 · 통화 화면으로 열기')}
+            >
+              <Icon name="arrow" size={12} />
+            </button>
+          )}
           {hasOlderMessages && (
             <button
               type="button"

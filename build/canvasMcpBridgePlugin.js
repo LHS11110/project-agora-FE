@@ -1,7 +1,7 @@
 import { createMcpHttpHandler } from '../mcp/mcpHttpHandler.mjs';
 
 /**
- * Vite dev-server plugin exposing the Canvas MCP HTTP + Browser Bridge under /__agora_mcp.
+ * Vite dev-server plugin exposing the Canvas MCP HTTP endpoint under /__agora_mcp.
  * Disabled in production builds (`apply: 'serve'`).
  */
 export function canvasMcpBridgePlugin() {
@@ -10,9 +10,7 @@ export function canvasMcpBridgePlugin() {
     name: 'agora-canvas-mcp-bridge',
     apply: 'serve',
     configureServer(server) {
-      mcpHandler = createMcpHttpHandler({
-        exposeSessionEndpoint: true,
-      });
+      mcpHandler = createMcpHttpHandler();
       server.httpServer?.once('close', () => {
         mcpHandler?.close();
         mcpHandler = null;

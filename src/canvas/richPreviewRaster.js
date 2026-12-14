@@ -15,6 +15,12 @@ function previewPalette(kind, src) {
       accent: '#a38945',
     };
   }
+  if (kind === 'runtime:ide') {
+    return darkTheme
+      ? { bg: '#1b1d26', border: '#313444', ink: '#eceef5', muted: '#9aa1b8', accent: '#8e78ea' }
+      : { bg: '#ffffff', border: '#d8dae3', ink: '#1e2028', muted: '#5c6174', accent: '#7055d6' };
+  }
+
   if (kind === 'runtime:terminal') {
     return {
       bg: '#161f2e',
@@ -329,6 +335,8 @@ export function richPreviewSignature(item = {}) {
   else if (kind === 'project') parts.push(item.title || '', Array.isArray(item.issues) ? item.issues.length : 0);
   else if (kind === 'user-group') parts.push(item.groupTitle || item.title || '', Array.isArray(item.members) ? item.members.length : 0);
   else if (kind === 'math') parts.push(contentSource(item));
+  else if (kind === 'runtime:ide') parts.push(item.ideTitle || '', item.ideRootPath || '/', item.ideOpenPath || '');
+  else if (kind === 'runtime:graph') parts.push(item.graphMode || '2d', Array.isArray(item.graphExpressions) ? item.graphExpressions.map(e => `${e.latex}:${e.color}:${e.visible}`).join(';') : '');
   else if (kind.startsWith('runtime:')) parts.push(item.title || '', item.filename || '', item.text || '', item.code || '', item.format || '', item.runtimeState?.status || '');
   return parts.join('|');
 }
@@ -341,6 +349,30 @@ export function drawRichOverview(ctx, item, world, textAppearance = {}, imagePre
   const fontFamily = textAppearance.font || 'sans-serif';
   const codeFont = textAppearance.codeFont || 'monospace';
   const palette = previewPalette(kind, src);
+  if (kind === 'runtime:graph') {
+    // Frameless low-zoom overview: axes & curve directly on transparent canvas (no opaque box!)
+    ctx.save();
+    ctx.strokeStyle = palette.muted + '88';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.08, h * 0.5); ctx.lineTo(w * 0.92, h * 0.5);
+    ctx.moveTo(w * 0.5, h * 0.08); ctx.lineTo(w * 0.5, h * 0.92);
+    ctx.stroke();
+    const firstColor = (Array.isArray(src.graphExpressions) && src.graphExpressions.find(e => e?.visible !== false)?.color) || '#7c5ce6';
+    ctx.strokeStyle = firstColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    const steps = 28;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const x = w * (0.1 + t * 0.8);
+      const y = h * (0.5 - Math.sin((t - 0.5) * Math.PI * 2.4) * 0.28);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
   const defaultRadius = kind === 'note' ? 2 : 10;
   const { styled, ink } = drawRoundedFillAndStroke(ctx, w, h, defaultRadius, src, palette);
   const pad = Math.max(4, Math.min(10, Math.min(w, h) * 0.07));
@@ -449,6 +481,27 @@ export function drawRichOverview(ctx, item, world, textAppearance = {}, imagePre
   if (kind === 'user-group') {
     const top = drawHeadingBar(ctx, 'GROUP', src.groupTitle || src.title || ui('그룹'), w, pad, palette.accent, ink, palette.muted, fontFamily);
     drawTextLines(ctx, `${Array.isArray(src.members) ? ui('{count}명', { count: src.members.length }) : ''}`, pad, top, w - pad * 2, h - top - pad, 9, 12, fontFamily, palette.muted);
+    return;
+  }
+
+  if (kind === 'runtime:ide') {
+    const top = drawHeadingBar(ctx, 'IDE', src.ideTitle || src.ideOpenPath || src.ideRootPath || '/workspace', w, pad, palette.accent, ink, palette.muted, fontFamily);
+    const treeW = Math.max(18, Math.min(w * 0.28, 72));
+    const bodyH = Math.max(8, h - top - pad);
+    ctx.save();
+    ctx.fillStyle = palette.border + '44';
+    ctx.fillRect(pad, top, treeW, bodyH);
+    ctx.fillStyle = palette.border;
+    for (let y = top + 6; y < h - pad - 4; y += 9) {
+      ctx.fillRect(pad + 5, y, Math.max(6, treeW - 12), 3);
+    }
+    const codeX = pad + treeW + 6;
+    const codeW = Math.max(8, w - codeX - pad);
+    for (let i = 0, y = top + 6; y < h - pad - 4; i++, y += 10) {
+      ctx.fillStyle = i % 3 === 0 ? palette.accent + '88' : palette.border;
+      ctx.fillRect(codeX, y, Math.max(8, codeW * (0.38 + ((i * 19) % 5) * 0.12)), 3.5);
+    }
+    ctx.restore();
     return;
   }
 

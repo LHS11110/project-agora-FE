@@ -9,6 +9,10 @@ import { groupMember } from './userGroups/userGroupModel.js';
 import { shapeCreationSize } from './shapeCatalog.js';
 import { newQuestion } from './questions/questionData.js';
 import { newChartData } from './charts/chartData.js';
+import { newContainer, newContainerImage } from './containers/containerModel.js';
+import { NETWORK_DEFAULTS, NETWORK_ROLES } from './containers/networkModel.js';
+import { newIdeObject } from './ide/ideModel.js';
+import { newGraphObject } from './graph/graphModel.js';
 import { createTableData } from '../components/tableModel.js';
 import { DEFAULT_SHAPE_ARROW_BEND } from '../components/shapeArrowGeometry.js';
 
@@ -16,7 +20,7 @@ export const DRAG_CREATE_THRESHOLD_PX = 6;
 
 export const BOX_CREATION_TOOLS = new Set([
   'link', 'user-group', 'table', 'frame', 'project', 'question', 'chart',
-  'timer', 'continuous-value', 'discrete-value', 'notebook', 'terminal', 'executor',
+  'timer', 'continuous-value', 'discrete-value', 'notebook', 'terminal', 'executor', 'container', 'container-image', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'ide', 'graph',
   'execution-output', 'html', 'css', 'js', 'shape', 'text', 'markdown',
   'math', 'code', 'note',
 ]);
@@ -149,6 +153,45 @@ export function buildCreatedObject(tool, placement, context = {}) {
   } else if (tool === 'continuous-value' || tool === 'discrete-value') {
     const base = createValue(tool === 'continuous-value' ? 'real' : 'integer');
     item = { ...base, ...box(base.width, base.height), permission };
+  } else if (tool === 'graph') {
+    item = {
+      kind: 'shape',
+      shapeType: 'rectangle',
+      runtimeRole: 'graph',
+      ...newGraphObject(context.graphMode || '2d'),
+      ...box(0.46, 0.36),
+      permission,
+    };
+  } else if (tool === 'ide') {
+    item = {
+      kind: 'shape',
+      shapeType: 'rectangle',
+      runtimeRole: 'ide',
+      ...newIdeObject(context.ideRootPath || '/', context.ideOpenPath || ''),
+      ...box(0.56, 0.42),
+      permission,
+    };
+  } else if (NETWORK_ROLES.includes(tool)) {
+    // Switches are wide like a patch panel; the others are small boxes placed on connections.
+    const size = { 'network-switch': [0.32, 0.24], 'network-router': [0.26, 0.24], 'network-lb': [0.28, 0.3], 'network-acl': [0.26, 0.28] }[tool];
+    item = {
+      kind: 'shape',
+      shapeType: 'rectangle',
+      runtimeRole: tool,
+      ...NETWORK_DEFAULTS[tool](),
+      ...box(size[0], size[1]),
+      permission,
+    };
+  } else if (tool === 'container' || tool === 'container-image') {
+    const image = tool === 'container-image';
+    item = {
+      kind: 'shape',
+      shapeType: 'rectangle',
+      runtimeRole: image ? 'container-image' : 'container',
+      ...(image ? newContainerImage() : newContainer()),
+      ...box(image ? 0.26 : 0.3, image ? 0.26 : 0.28),
+      permission,
+    };
   } else if (tool === 'notebook' || tool === 'terminal' || tool === 'executor' || tool === 'execution-output') {
     const defaults = tool === 'notebook'
       ? { role: 'notebook', width: 0.48, height: 0.65, extra: { notebookCells: [notebookCell()], notebookResults: {} } }

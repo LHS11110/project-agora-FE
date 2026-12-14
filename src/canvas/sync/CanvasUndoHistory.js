@@ -4,7 +4,7 @@ import { loadItemDoc } from '../host/hostOperations.js';
 import { textColorRanges } from '../content/textColors.js';
 import { CANVAS_ITEM_FIELDS, sameStable } from '../asCode/manifest.js';
 import { changeItems } from '../itemSnapshots.js';
-const ignored = new Set(['automerge_snapshot', 'automerge_changes', 'runtimeResults']);
+const ignored = new Set(['automerge_snapshot', 'automerge_changes', 'runtimeResults', 'containerState', 'imageState', 'networkState']);
 const colors='__undoColors';
 const snapshot=item=>item?.kind==='text'?{...item,[colors]:textColorRanges(item)}:item;
 const clean=item=>{const result={...item};delete result[colors];return result;};

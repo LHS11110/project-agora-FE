@@ -31,6 +31,12 @@ import ConnectorBendHandles from '../components/canvas/ConnectorBendHandles.jsx'
 import RawUnifiedTextContent from './content/UnifiedTextContent.jsx';
 import RawTerminalObject from './runtime/TerminalObject.jsx';
 import RawBlueprintNode from './runtime/BlueprintNode.jsx';
+import RawContainerObject from './containers/ContainerObject.jsx';
+import RawContainerImageObject from './containers/ContainerImageObject.jsx';
+import RawNetworkObject from './containers/NetworkObject.jsx';
+import { NETWORK_ROLES } from './containers/networkModel.js';
+import RawCanvasIdeObject from './ide/CanvasIdeObject.jsx';
+import RawGraphObject from './graph/GraphObject.jsx';
 import RuntimeCodeFrame from './runtime/RuntimeCodeFrame.jsx';
 import { contentMode, isTextContent } from './content/contentPresentation.js';
 import RawConnectorLabel from '../components/canvas/ConnectorLabel.jsx';
@@ -67,6 +73,11 @@ const PdfDocumentContent=memo(RawPdfDocumentContent,objectContentPropsEqual);
 const UserGroupContent=memo(RawUserGroupContent,objectContentPropsEqual);
 const TerminalObject=memo(RawTerminalObject,objectContentPropsEqual);
 const BlueprintNode=memo(RawBlueprintNode,objectContentPropsEqual);
+const ContainerObject=memo(RawContainerObject,objectContentPropsEqual);
+const ContainerImageObject=memo(RawContainerImageObject,objectContentPropsEqual);
+const NetworkObject=memo(RawNetworkObject,objectContentPropsEqual);
+const CanvasIdeObject=memo(RawCanvasIdeObject,objectContentPropsEqual);
+const GraphObject=memo(RawGraphObject,objectContentPropsEqual);
 const UnifiedTextContent=memo(RawUnifiedTextContent,objectContentPropsEqual);
 const EditableTable=memo(RawEditableTable,objectContentPropsEqual);
 const ChartView=memo(RawChartView,objectContentPropsEqual);
@@ -75,7 +86,8 @@ const QuestionCard=memo(RawQuestionCard,objectContentPropsEqual);
 const SharedMediaContent=memo(RawSharedMediaContent,objectContentPropsEqual);
 const ConnectorLabel=memo(RawConnectorLabel,objectContentPropsEqual);
 
-function CanvasObjectView({ presentationHidden=false, mediaWritable, readOnly=false, canExecute=true, id, item, notebookCells=[],notebookSiblingCells=[],notebookParent=null,notebookOrder=0,notebookCellCount=0,bounds, selected, allowSingleSelectionControls, activeTool, connectionStartId, editing, dirty, remoteEditors = [], connectorCurve, viewSize, token, runtimeStore, onUndo, onStartEditing, onTextChange, onTextColorChange, onMetadataChange, onFormulaChange, onTableChange, onQuestionChange, onStopEditing, onSave, onPointerDown, onResizeStart, onArrowBendStart, onPointerMove, onPointerUp, onCopy, onConnectorDoubleClick }) {
+const EMPTY_LINKS=[];
+function CanvasObjectView({ presentationHidden=false, mediaWritable, readOnly=false, canExecute=true, id, item, notebookCells=[],notebookSiblingCells=[],notebookParent=null,notebookOrder=0,notebookCellCount=0,containerImages=EMPTY_LINKS, networkView=null,bounds, selected, allowSingleSelectionControls, activeTool, connectionStartId, editing, dirty, remoteEditors = [], connectorCurve, viewSize, token, runtimeStore, onUndo, onStartEditing, onTextChange, onTextColorChange, onMetadataChange, onFormulaChange, onTableChange, onQuestionChange, onStopEditing, onSave, onPointerDown, onResizeStart, onArrowBendStart, onPointerMove, onPointerUp, onCopy, onConnectorDoubleClick }) {
   useUiLocale();
   const fieldId = useId();
   const presentation=useContext(PresentationContext);
@@ -170,7 +182,7 @@ function CanvasObjectView({ presentationHidden=false, mediaWritable, readOnly=fa
   });
   const width = Number(item.width) || ({ image: 0.3, code: 0.32, shape: 0.14, math: 0.2, text: 0.22, note: 0.22, table: 0.42, link: 0.3 }[item.kind] || 0.2);
   const height = Number(item.height) || ({ shape: 0.12, math: 0.09, text: 0.12, note: 0.15, table: 0.32, link: 0.15 }[item.kind] || 0.2);
-  const shadowStyle = item?.kind === 'user-group' && item.shadowEnabled !== true
+  const shadowStyle = (item?.kind === 'user-group' || item?.runtimeRole === 'graph') && item.shadowEnabled !== true
     ? { '--object-shadow-box': 'none', '--object-shadow-filter': 'none' }
     : objectShadowStyle(item);
   const isVectorShape = item.kind === 'shape' && !item.runtimeRole;
@@ -284,6 +296,11 @@ function CanvasObjectView({ presentationHidden=false, mediaWritable, readOnly=fa
   if (item.kind === 'shape' && item.runtimeRole==='notebook') return withResizeHandles(<div className={`${classes} notebook-object`} style={style} {...handlers}><NotebookObject id={id} item={item} cellItems={notebookCells} store={runtimeStore} selected={selected && activeTool==='select'} readOnly={readOnly||item.locked} canExecute={canExecute} onChange={onQuestionChange}/></div>);
   if (item.kind === 'shape' && item.runtimeRole==='notebook-cell') return withResizeHandles(<div className={`${classes} notebook-cell-object`} style={style} {...handlers}><NotebookCellObject id={id} item={item} notebook={notebookParent} notebookSiblings={notebookSiblingCells} notebookOrder={notebookOrder} notebookCellCount={notebookCellCount} store={runtimeStore} selected={selected && activeTool==='select'} readOnly={readOnly||item.locked} canExecute={canExecute} onChange={onQuestionChange}/></div>);
   if (item.kind === 'shape' && item.runtimeRole==='terminal') return withResizeHandles(<div className={`${classes} terminal-object`} style={style} {...handlers}><TerminalObject id={id} item={item} store={runtimeStore} selected={selected && activeTool==='select'} canExecute={canExecute}/></div>);
+  if (item.kind === 'shape' && item.runtimeRole==='container') return withResizeHandles(<div className={`${classes} container-object`} style={style} {...handlers}><ContainerObject id={id} item={item} store={runtimeStore} links={containerImages} networkView={networkView} selected={selected && activeTool==='select'} readOnly={readOnly||item.locked} canExecute={canExecute} onChange={onQuestionChange}/></div>);
+  if (item.kind === 'shape' && item.runtimeRole==='container-image') return withResizeHandles(<div className={`${classes} container-object container-image-object`} style={style} {...handlers}><ContainerImageObject id={id} item={item} store={runtimeStore} selected={selected && activeTool==='select'} readOnly={readOnly||item.locked} canExecute={canExecute} onChange={onQuestionChange}/></div>);
+  if (item.kind === 'shape' && NETWORK_ROLES.includes(item.runtimeRole)) return withResizeHandles(<div className={`${classes} container-object network-object`} data-network-role={item.runtimeRole} style={style} {...handlers}><NetworkObject id={id} item={item} store={runtimeStore} view={networkView} selected={selected && activeTool==='select'} readOnly={readOnly||item.locked} canExecute={canExecute} onChange={onQuestionChange}/></div>);
+  if (item.kind === 'shape' && item.runtimeRole==='ide') return withResizeHandles(<div className={`${classes} ide-object`} style={style} {...handlers}><CanvasIdeObject id={id} item={item} store={runtimeStore} selected={selected && activeTool==='select'} readOnly={readOnly||item.locked} canExecute={canExecute} onChange={onQuestionChange}/></div>);
+  if (item.kind === 'shape' && item.runtimeRole==='graph') return withResizeHandles(<div className={`${classes} graph-object frameless-graph-object`} style={style} {...handlers}><GraphObject id={id} item={item} selected={selected && activeTool==='select'} readOnly={readOnly||item.locked} onChange={onQuestionChange}/></div>);
   if (item.kind === 'shape' && ['executor', 'output'].includes(item.runtimeRole)) return withResizeHandles(<div className={`${classes} blueprint-object${item.runtimeRole==='executor'?' blueprint-executor-object':''}`} style={style} {...handlers}><BlueprintNode id={id} item={item} store={runtimeStore} selected={selected} canExecute={canExecute} canReset={canExecute&&!readOnly} /></div>);
   if (item.kind === 'pdf') return withResizeHandles(<div className={`${classes} pdf-object`} style={style} {...handlers}><PdfDocumentContent item={item} token={token} interactive={selected && activeTool === 'select'} canChangePage={mediaWritable??(!readOnly&&!item.locked)} onPageChange={contentActions.page}/></div>);
   if (item.kind === 'user-group') return withResizeHandles(<div className={`${classes} user-group-object`} style={style} {...handlers}><UserGroupContent item={item} token={token} /></div>);

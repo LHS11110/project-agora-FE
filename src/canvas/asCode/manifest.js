@@ -15,12 +15,19 @@ import { CHART_TYPES, MAX_CHART_ROWS, MAX_CHART_COLUMNS, MAX_CHART_TEXT } from '
 import * as Automerge from '@automerge/automerge/slim';
 import { textColorRanges, colorRangesFromDoc } from '../content/textColors.js';
 import { loadItemDoc } from '../host/hostOperations.js';
+import { isValidWorkspacePath } from '../ide/ideModel.js';
+import { validGraphItem } from '../graph/graphModel.js';
 import { textSpliceBetween } from '../collaborativeText.js';
 
 const KINDS = new Set(['frame','portfolio','project','text', 'note', 'code', 'math', 'shape', 'table', 'chart', 'question', 'value', 'image', 'link', 'connector', 'stroke', 'pdf', 'user-group']);
 const NUMBERS = new Set(['timerDuration','timerRemaining','timerDeadline','order','valueNumber','valueMin','valueMax','valueStep','pdfPage','questionMaxScore', 'questionScore', 'shadowBlur', 'shadowOpacity', 'shadowOffsetX', 'shadowOffsetY', 'depth', 'x', 'y', 'width', 'height', 'rotation', 'fontSize', 'strokeWidth', 'bend', 'opacity', 'contentScale', 'contentScaleX', 'contentScaleY', 'bendPointCount', 'headSize', 'vertexCount', 'fillOpacity', 'sketchFillOpacity']);
-const STRINGS = new Set(['valueType','valueText','questionType', 'questionPrompt', 'questionAnswer', 'questionFeedback', 'questionVersion', 'questionGradedVersion', 'kind', 'text', 'code', 'formula', 'format', 'filename', 'language', 'shapeType', 'visualStyle', 'volumeStyle', 'chartType', 'color', 'fill', 'groupId', 'src', 'url', 'title', 'mediaType', 'from', 'to', 'fromPort', 'toPort', 'startHead', 'endHead', 'brush', 'embedUrl', 'videoId', 'renderMode', 'label', 'labelMode', 'groupTitle', 'thumbnail', 'cornerStyle', 'runtimeRole','notebookId','channelType','name','categoryId']);
-const FIELDS = new Set(['frameId','animationPriority','frameOrder','frameLinkPriority','portfolioCursor','animation','animationPlayback','portfolioPages','portfolioDescription',...PROJECT_FIELDS,...NUMBERS, ...STRINGS, 'notebookCells','notebookResults','notebookCellIds','notebookCell','notebookResult','valueOptions', 'mediaState', 'mediaLoop', 'runtimeState', 'permission', 'points', 'rows', 'columns', 'simulatePressure', 'complete', 'strokeEnabled', 'shadowEnabled', 'locked', 'imageFrameEnabled', 'bendPoints', 'members', 'textColors', 'runtimeResults', 'questionOptions', 'questionSubmitted']);
+const CONTAINER_STRINGS = ['containerName', 'containerCommand', 'containerEnv'], IMAGE_STRINGS = ['imageSource', 'imageName', 'dockerfile'], IDE_STRINGS = ['ideTitle', 'ideRootPath', 'ideOpenPath'];
+// Network objects: which settings each role may carry (networkName is shared).
+const NETWORK_STRINGS = { 'network-switch': ['networkCidr'], 'network-router': [], 'network-lb': ['lbAlgorithm', 'lbPorts'], 'network-acl': ['aclDefault', 'aclRules'] };
+const NETWORK_BOOLEANS = { 'network-router': ['routerNat'], 'network-lb': ['lbHealth'] };
+const NETWORK_ROLE_NAMES = Object.keys(NETWORK_STRINGS);
+const STRINGS = new Set([...CONTAINER_STRINGS, ...IMAGE_STRINGS, ...IDE_STRINGS, 'networkName', ...Object.values(NETWORK_STRINGS).flat(), 'graphMode', 'valueType','valueText','questionType', 'questionPrompt', 'questionAnswer', 'questionFeedback', 'questionVersion', 'questionGradedVersion', 'kind', 'text', 'code', 'formula', 'format', 'filename', 'language', 'shapeType', 'visualStyle', 'volumeStyle', 'chartType', 'color', 'fill', 'groupId', 'src', 'url', 'title', 'mediaType', 'from', 'to', 'fromPort', 'toPort', 'startHead', 'endHead', 'brush', 'embedUrl', 'videoId', 'renderMode', 'label', 'labelMode', 'groupTitle', 'thumbnail', 'cornerStyle', 'runtimeRole','notebookId','channelType','name','categoryId']);
+const FIELDS = new Set(['frameId','animationPriority','frameOrder','frameLinkPriority','portfolioCursor','animation','animationPlayback','portfolioPages','portfolioDescription',...PROJECT_FIELDS,...NUMBERS, ...STRINGS, 'notebookCells','notebookResults','notebookCellIds','notebookCell','notebookResult','valueOptions', 'mediaState', 'mediaLoop', 'runtimeState', 'permission', 'points', 'rows', 'columns', 'simulatePressure', 'complete', 'strokeEnabled', 'shadowEnabled', 'locked', 'imageFrameEnabled', 'bendPoints', 'members', 'textColors', 'runtimeResults', 'questionOptions', 'questionSubmitted', 'containerState', 'imageState', 'networkState', ...Object.values(NETWORK_BOOLEANS).flat(), 'ideOpenTabs', 'graphExpressions', 'graphView']);
 export const CANVAS_ITEM_FIELDS = new Set([...FIELDS].filter(field => field !== 'textColors'));
 const unsafeId = id => !id || ['__proto__', 'constructor', 'prototype'].includes(id);
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -136,7 +143,28 @@ function validateItem(id, item) {
         item.timerRemaining > item.timerDuration * 1000) fail(`${id}: 올바른 타이머 설정이 필요합니다.`);
   }
   if (item.runtimeResults != null && (item.runtimeRole !== 'output' || !validRuntimeResults(item.runtimeResults))) fail(`${id}.runtimeResults: 올바른 실행 결과 배열이 필요합니다.`);
-  if (item.runtimeRole != null && (item.kind !== 'shape' || !['executor', 'output', 'terminal','notebook','notebook-cell','timer'].includes(item.runtimeRole))) fail(`${id}.runtimeRole: 도형에서 지원하는 실행 객체 종류를 선택해주세요.`);
+  if (CONTAINER_STRINGS.some(field => item[field] !== undefined) && item.runtimeRole !== 'container') fail(`${id}: 컨테이너 설정은 컨테이너 객체에만 둘 수 있습니다.`);
+  if (IMAGE_STRINGS.some(field => item[field] !== undefined) && item.runtimeRole !== 'container-image') fail(`${id}: 이미지 설정은 이미지 객체에만 둘 수 있습니다.`);
+  if ((item.containerName?.length > 80) || (item.containerCommand?.length > 4096) || (item.containerEnv?.length > 40000)) fail(`${id}: 컨테이너 이름·명령·환경 변수가 너무 깁니다.`);
+  if ((item.imageSource != null && !['registry', 'dockerfile'].includes(item.imageSource)) || (item.imageName?.length > 255) || (item.dockerfile?.length > 65536)) fail(`${id}: 이미지 방식은 registry 또는 dockerfile이며 이름은 255자, Dockerfile은 64KB 이하여야 합니다.`);
+  for (const [role, fields] of Object.entries(NETWORK_STRINGS)) if (fields.some(field => item[field] !== undefined) && item.runtimeRole !== role) fail(`${id}: 네트워크 설정은 해당 네트워크 객체에만 둘 수 있습니다.`);
+  for (const [role, fields] of Object.entries(NETWORK_BOOLEANS)) for (const field of fields) if (item[field] !== undefined && (item.runtimeRole !== role || typeof item[field] !== 'boolean')) fail(`${id}.${field}: 해당 네트워크 객체의 불리언이어야 합니다.`);
+  if (item.networkName !== undefined && (!NETWORK_ROLE_NAMES.includes(item.runtimeRole) || item.networkName.length > 80)) fail(`${id}.networkName: 네트워크 객체의 80자 이하 이름이어야 합니다.`);
+  if ((item.networkCidr?.length > 18) || (item.lbPorts?.length > 8000) || (item.aclRules?.length > 8000)) fail(`${id}: 네트워크 설정이 너무 깁니다.`);
+  if ((item.lbAlgorithm != null && !['round-robin', 'random', 'source-hash'].includes(item.lbAlgorithm)) || (item.aclDefault != null && !['allow', 'deny'].includes(item.aclDefault))) fail(`${id}: 분산 방식은 round-robin/random/source-hash, ACL 기본 정책은 allow/deny여야 합니다.`);
+  if (item.networkState != null && (![...NETWORK_ROLE_NAMES, 'container'].includes(item.runtimeRole) || !plain(item.networkState) || JSON.stringify(item.networkState).length > 8192)) fail(`${id}.networkState: 올바른 상태 객체가 필요합니다.`);
+  for (const [field, role] of [['containerState', 'container'], ['imageState', 'container-image']]) {
+    const value = item[field];
+    if (value != null && (item.runtimeRole !== role || typeof value !== 'object' || Array.isArray(value) || JSON.stringify(value).length > 2048)) fail(`${id}.${field}: 올바른 상태 객체가 필요합니다.`);
+  }
+  if ((IDE_STRINGS.some(field => item[field] !== undefined) || item.ideOpenTabs !== undefined) && item.runtimeRole !== 'ide') fail(`${id}: IDE 설정은 IDE 객체에만 둘 수 있습니다.`);
+  if (item.ideTitle != null && item.ideTitle.length > 120) fail(`${id}.ideTitle: 최대 120자입니다.`);
+  if (item.ideRootPath != null && (item.ideRootPath.length > 512 || !isValidWorkspacePath(item.ideRootPath))) fail(`${id}.ideRootPath: 올바른 워크스페이스 경로가 필요합니다.`);
+  if (item.ideOpenPath != null && item.ideOpenPath !== '' && (item.ideOpenPath.length > 512 || !isValidWorkspacePath(item.ideOpenPath))) fail(`${id}.ideOpenPath: 올바른 워크스페이스 파일 경로가 필요합니다.`);
+  if (item.ideOpenTabs != null && (!Array.isArray(item.ideOpenTabs) || item.ideOpenTabs.length > 16 || item.ideOpenTabs.some(tab => typeof tab !== 'string' || tab.length > 512 || !isValidWorkspacePath(tab)))) fail(`${id}.ideOpenTabs: 올바른 열린 파일 경로 목록이 필요합니다.`);
+  if ((item.graphMode !== undefined || item.graphExpressions !== undefined || item.graphView !== undefined) && item.runtimeRole !== 'graph') fail(`${id}: 수식 그래프 설정은 그래프 객체에만 둘 수 있습니다.`);
+  if (item.runtimeRole === 'graph' && !validGraphItem(item)) fail(`${id}: 올바른 수식 그래프 데이터가 필요합니다.`);
+  if (item.runtimeRole != null && (item.kind !== 'shape' || !['executor', 'output', 'terminal','notebook','notebook-cell','timer','container','container-image',...NETWORK_ROLE_NAMES,'ide','graph'].includes(item.runtimeRole))) fail(`${id}.runtimeRole: 도형에서 지원하는 실행 객체 종류를 선택해주세요.`);
   if (item.kind === 'question' && !validQuestion(item)) fail(`${id}: 올바른 문제·답안·수동 채점 데이터가 필요합니다.`);
   if (item.kind === 'chart') {
     if (!CHART_TYPES.includes(item.chartType)) fail(`${id}.chartType: 지원하는 그래프 종류가 필요합니다.`);

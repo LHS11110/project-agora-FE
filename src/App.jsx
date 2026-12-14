@@ -39,6 +39,7 @@ function CanvasRoute() {
 
 export default function App() {
   useUiLocale();
+  const canvasRouteElement = <Protected><Suspense fallback={<div className="canvas-app-page canvas-loading-state"><span className="loader" />{" " + ui("캔버스 화면을 불러오고 있어요.") + ""}</div>}><CanvasRoute /></Suspense></Protected>;
   return <><GlobalYoutubePlayer /><Suspense fallback={<PageLoading />}><Routes>
     <Route path="/" element={<HomePage />} />
     <Route path="/docs" element={<DocsPage />} />
@@ -48,7 +49,8 @@ export default function App() {
     <Route path="/login" element={<LoginPage />} />
     <Route path="/profile" element={<Protected><ProfilePage /></Protected>} />
     <Route path="/search" element={<Protected><SearchPage /></Protected>} />
-    <Route path="/canvases/:canvasId" element={<Protected><Suspense fallback={<div className="canvas-app-page canvas-loading-state"><span className="loader" />{" " + ui("캔버스 화면을 불러오고 있어요.") + ""}</div>}><CanvasRoute /></Suspense></Protected>} />
+    <Route path="/canvases/:canvasId" element={canvasRouteElement} />
+    <Route path="/canvases/:canvasId/:service" element={canvasRouteElement} />
     <Route path="*" element={<Navigate to="/" replace />} />
   </Routes></Suspense></>;
 }

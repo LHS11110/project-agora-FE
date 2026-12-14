@@ -1,0 +1,26 @@
+.kube-dialog{box-sizing:border-box;width:min(620px,94vw);padding:24px;max-height:92dvh;overflow:auto;color:#e2ecf8;background:#101e32;border:1px solid #314764;border-radius:18px;box-shadow:0 24px 90px #02091875;font:14px/1.5 system-ui,sans-serif;color-scheme:dark}
+.kube-dialog::backdrop{background:#04122680;backdrop-filter:blur(3px)}
+.kube-dialog header,.kube-summary,.kube-actions,.kube-key{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.kube-dialog header{justify-content:space-between;gap:4px}
+.kube-dialog h2{margin:3px 0 0;color:#fff;font-size:23px;overflow-wrap:anywhere}
+.kube-dialog header>div{max-width:85%}
+.kube-dialog small{color:#9bbceb;font:12px monospace;letter-spacing:.06em}
+.kube-dialog button,.kube-dialog select{border:1px solid #405676;background:#1b304b;color:#e5eefc;border-radius:8px;font:inherit;padding:7px 11px;cursor:pointer}
+.kube-dialog button:hover:enabled{background:#28476d}
+.kube-dialog button:disabled,.kube-dialog select:disabled{opacity:.45;cursor:default}
+.kube-dialog button.primary{background:#77e3ce;color:#082f38;font-weight:700}
+.kube-dialog button.primary:hover:enabled{background:#92f1dd}
+.kube-dialog button.danger,.kube-dialog [role=alert]{color:#ff9f9f}
+.kube-summary{margin-top:20px;font-size:13px;color:#b6c6d9}
+.kube-summary strong{color:#fff;margin-right:auto}
+.kube-summary b{color:#fff;margin-left:4px}
+.kube-dialog canvas{display:block;width:100%;height:auto;margin:12px 0;border:1px solid #293f59;border-radius:12px;box-sizing:border-box}
+.kube-key{font-size:12px;gap:20px;color:#69dfc2}
+.kube-key span:nth-child(2){color:#ffc463}
+.kube-key span:nth-child(3){color:#90baff}
+.kube-dialog dl{display:grid;grid-template-columns:auto 1fr;gap:9px 16px;margin:20px 0;font-size:13px}
+.kube-dialog dt,.kube-dialog p{color:#a7bad2}
+.kube-dialog dd{margin:0;overflow-wrap:anywhere;font-family:monospace}
+.kube-actions{border-top:1px solid #30445f;padding-top:16px;gap:8px;font-size:13px}
+.kube-actions label{display:flex;align-items:center;gap:8px}
+.kube-dialog p{font-size:12px;margin:16px 0 0}

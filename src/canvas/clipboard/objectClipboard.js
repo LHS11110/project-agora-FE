@@ -61,6 +61,8 @@ export function preparePastePayload(payload, current, canvasId, permission, poin
     const item = JSON.parse(JSON.stringify(definition));
     item.permission = permission;
     delete item.runtimeState;
+    // A pasted container or image is new to the VM: it starts without state.
+    delete item.containerState; delete item.imageState; delete item.networkState;
     delete item.animationPlayback;
     if(item.frameId){const target=ids.get(String(item.frameId))||(String(payload.canvasId)===String(canvasId)&&Object.hasOwn(current,String(item.frameId))?String(item.frameId):null);if(target)item.frameId=target;else delete item.frameId;}
     delete item.portfolioCursor;

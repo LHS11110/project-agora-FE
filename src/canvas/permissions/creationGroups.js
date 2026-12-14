@@ -38,7 +38,7 @@ export function deriveUserCapabilitiesFromSettings(settings, user, current = nul
     }
   }
   const memberGroups = [...new Set(assigned)].sort();
-  const isAdmin = isOwner || memberGroups.includes('admin-group') || settings.can_manage === true || current?.is_admin === true;
+  const isAdmin = isOwner || memberGroups.includes('admin-group') || settings.can_manage === true;
   const policies = settings.group_permissions || {};
   const hasCap = (group, cap) => {
     if (group === 'admin-group') return true;
@@ -56,6 +56,9 @@ export function deriveUserCapabilitiesFromSettings(settings, user, current = nul
     groups: readGroups,
     member_groups: memberGroups,
     write_groups: writeGroups,
+    create_groups: writeGroups.filter(group => policies[group]?.create !== false),
+    delete_groups: writeGroups.filter(group => policies[group]?.delete !== false),
+    chat_groups: writeGroups.filter(group => policies[group]?.chat !== false),
     execute_groups: executeGroups,
     is_admin: isAdmin,
   };

@@ -1,0 +1,257 @@
+import ItemSubset from '../ItemSubset.js';
+import {
+  connectedImageIds, imageReference, imageSpec, isBusy, isContainer, isContainerImage, parseEnv,
+  sameSharedState, sharedContainerState, sharedImageState, validateImage,
+} from './containerModel.js';
+import { hasNetwork, isNetworkObject, sharedNetworkState } from './networkModel.js';
+
+const BUSY_POLL_MS = 3000, RUNNING_POLL_MS = 15000, IDLE_POLL_MS = 60000, KICK_MS = 400, NETWORK_SETTLE_MS = 700;
+const MAX_STATUS_IDS = 200;
+
+/**
+ * Runs container and image actions and mirrors the VM's view of them into the
+ * objects, so every participant (and the GPU picture of the object) sees it.
+ *
+ * Polling happens only while this participant may execute, the page is
+ * visible and the canvas has container objects; it speeds up while an image
+ * downloads or builds. A running container's poll also counts as VM activity,
+ * so the VM stays up while someone watches it.
+ *
+ * The network drawn around containers (switches, routers, load balancers and
+ * ACLs joined by connectors) is sent to the VM shortly after it changes; the VM
+ * ignores a drawing older than the one it has and one it already applied, so
+ * every participant may send it. `getNetwork` gives the current topology and
+ * `getBasis` the canvas revision it was drawn at.
+ */
+export function createContainerController({ getItems, request, saveState, canExecute = () => true, visible = () => globalThis.document?.visibilityState !== 'hidden', now = () => Date.now(), getNetwork = () => null, getBasis = () => undefined }) {
+  const nodes = new ItemSubset(item => isContainer(item) || isContainerImage(item) || isNetworkObject(item));
+  const references = new Map();
+  const listeners = new Set();
+  let timer = null, running = false, polling = null, disposed = false, lastError = '';
+  let networkTimer = null, appliedKey = null, applying = null, networkError = '';
+
+  const notify = () => { for (const listener of listeners) listener(); };
+  // A failed request never reached the VM, so its status cannot clear the error;
+  // the error stays until the object's state really changes or someone acts again.
+  const keepsFailure = (previous, next) => previous?.job === 'error' && !next?.job && (previous.status || 'missing') === (next?.status || 'missing');
+  const withoutError = state => { if (!state) return {}; const { error: _error, job: _job, ...rest } = state; return rest; };
+  const entries = () => nodes.update(getItems());
+
+  async function referenceOf(id, item) {
+    const key = JSON.stringify(imageSpec(item));
+    const cached = references.get(id);
+    if (cached?.key === key) return cached.reference;
+    const reference = await imageReference(item);
+    references.set(id, { key, reference });
+    return reference;
+  }
+
+  function nextDelay() {
+    let delay = null;
+    for (const [, item] of entries()) {
+      const state = isContainer(item) ? item.containerState : item.imageState;
+      if (isBusy(state)) return BUSY_POLL_MS;
+      if (isContainer(item) && state?.status === 'running') delay = RUNNING_POLL_MS;
+      else if (delay == null && item) delay = IDLE_POLL_MS;
+    }
+    return delay;
+  }
+
+  function schedule(delay = nextDelay()) {
+    clearTimeout(timer); timer = null;
+    if (disposed || !running || delay == null) return;
+    timer = setTimeout(() => { void poll(); }, delay);
+  }
+
+  async function poll() {
+    if (polling) return polling;
+    // Set before the first await: a poll that ends at once must still clear it.
+    const run = statusOnce();
+    polling = run;
+    try { await run; } finally {
+      if (polling === run) polling = null;
+      notify();
+      schedule();
+    }
+  }
+
+  async function statusOnce() {
+    try {
+      if (!canExecute() || !visible()) return;
+      const current = entries();
+      const containers = current.filter(([, item]) => isContainer(item)).slice(0, MAX_STATUS_IDS);
+      const images = current.filter(([, item]) => isContainerImage(item)).slice(0, MAX_STATUS_IDS);
+      const networkObjects = current.filter(([, item]) => isNetworkObject(item));
+      const network = networkObjects.length > 0 || containers.some(([, item]) => item.networkState);
+      if (!containers.length && !images.length && !networkObjects.length) return;
+      const imageRefs = [];
+      for (const [id, item] of images) {
+        const reference = validateImage(item) ? '' : await referenceOf(id, item);
+        if (reference) imageRefs.push([id, reference]);
+      }
+      const result = await request({ operation: 'status', containers: containers.map(([id]) => id), images: [...new Set(imageRefs.map(([, reference]) => reference))], ...(network ? { network: true } : {}) });
+      lastError = '';
+      const items = getItems();
+      for (const [id] of containers) {
+        const item = items[id];
+        if (!isContainer(item)) continue;
+        const previous = item.containerState || null;
+        let next = sharedContainerState(result?.containers?.[id], result?.vm);
+        // Nothing in the VM for this object: it is an empty (or never started) container.
+        if (next?.status === 'missing' && !next.job) next = null;
+        if (next?.status === 'vm-stopped' && (!previous || previous.status === 'missing' || previous.status === 'vm-stopped' && !previous.job)) next = previous?.status === 'vm-stopped' ? previous : null;
+        if (keepsFailure(previous, next)) continue;
+        if (!sameSharedState(next, previous)) saveState(id, 'containerState', next);
+      }
+      for (const [id, reference] of imageRefs) {
+        const item = items[id];
+        if (!isContainerImage(item)) continue;
+        const previous = item.imageState || null;
+        const next = sharedImageState(result?.images?.[reference], result?.vm, previous);
+        if (!next || keepsFailure(previous, next)) continue;
+        if (!sameSharedState(next, previous)) saveState(id, 'imageState', next);
+      }
+      if (network) {
+        for (const [id] of [...networkObjects, ...containers]) {
+          const item = items[id];
+          if (!isNetworkObject(item) && !isContainer(item)) continue;
+          const previous = item.networkState || null;
+          const next = sharedNetworkState(result?.network, id, item.runtimeRole, result?.vm);
+          // A container that never joined a network has nothing to show.
+          if (isContainer(item) && !previous && (!next || next.vm === 'stopped')) continue;
+          if (!sameSharedState(next, previous)) saveState(id, 'networkState', next);
+        }
+      }
+    } catch (error) {
+      lastError = error?.message || String(error);
+    }
+  }
+
+  const kick = () => schedule(KICK_MS);
+
+  function drawnNetwork() {
+    const built = getNetwork();
+    const basis = getBasis();
+    return { topology: built?.topology || null, key: built?.key || '', basis: Number.isSafeInteger(basis) && basis >= 0 ? basis : undefined };
+  }
+
+  /** Sends the drawn network once it stops changing. Nothing is sent before a network was ever drawn. */
+  async function applyNetwork({ force = false } = {}) {
+    clearTimeout(networkTimer); networkTimer = null;
+    if (disposed || !canExecute() || !visible()) return null;
+    const { topology, key, basis } = drawnNetwork();
+    if (!topology || (!force && key === appliedKey) || (appliedKey === null && !hasNetwork(topology))) return null;
+    if (applying) { await applying.catch(() => {}); return applyNetwork({ force }); }
+    const run = request({ operation: 'network_apply', topology, ...(basis !== undefined ? { basis } : {}) });
+    applying = run;
+    try {
+      const result = await run;
+      appliedKey = key; networkError = '';
+      return result;
+    } catch (error) {
+      networkError = error?.message || String(error);
+      return null;
+    } finally {
+      if (applying === run) applying = null;
+      notify(); kick();
+    }
+  }
+
+  function containerItem(id) {
+    const item = getItems()[String(id)];
+    if (!isContainer(item)) throw new Error('컨테이너 객체가 필요합니다.');
+    return item;
+  }
+  function imageItem(id) {
+    const item = getItems()[String(id)];
+    if (!isContainerImage(item)) throw new Error('이미지 객체가 필요합니다.');
+    return item;
+  }
+
+  /** Resolves the connected image when the container starts: an empty container needs one. */
+  function connectedImage(id) {
+    const items = getItems(), ids = connectedImageIds(items, id);
+    if (!ids.length) throw new Error('컨테이너에 이미지 객체를 연결하세요.');
+    if (ids.length > 1) throw new Error('컨테이너에는 이미지 객체 하나만 연결할 수 있습니다.');
+    const image = items[ids[0]], invalid = validateImage(image);
+    if (invalid) throw new Error(invalid);
+    return { id: ids[0], item: image };
+  }
+
+  async function act(id, field, optimistic, body) {
+    const previous = getItems()[String(id)]?.[field] || null;
+    if (optimistic) saveState(String(id), field, { ...withoutError(previous), ...optimistic });
+    try {
+      return await request({ objectId: String(id), ...body });
+    } catch (error) {
+      const current = getItems()[String(id)]?.[field] || null;
+      saveState(String(id), field, { status: 'missing', ...withoutError(current || previous), job: 'error', error: error?.message || String(error) });
+      throw error;
+    } finally {
+      kick();
+    }
+  }
+
+  return {
+    subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+    get error() { return lastError; },
+    connectedImage,
+    async start(id) {
+      const item = containerItem(id), image = connectedImage(id);
+      const env = parseEnv(item.containerEnv);
+      const command = String(item.containerCommand || '').trim();
+      if (command.length > 4096) throw new Error('명령은 4096자 이하로 입력하세요.');
+      const { topology, key, basis } = drawnNetwork();
+      const network = topology && (hasNetwork(topology) || appliedKey !== null) ? { topology, ...(basis !== undefined ? { basis } : {}) } : {};
+      const result = await act(id, 'containerState', { job: 'queued' }, { operation: 'start', image: imageSpec(image.item), command, env, retry: true, ...network });
+      if (network.topology) appliedKey = key;
+      return result;
+    },
+    stop(id) { containerItem(id); return act(id, 'containerState', null, { operation: 'stop' }); },
+    async remove(id) {
+      containerItem(id);
+      const result = await act(id, 'containerState', null, { operation: 'remove' });
+      saveState(String(id), 'containerState', null);
+      return result;
+    },
+    logs(id, tail = 200) { containerItem(id); return request({ objectId: String(id), operation: 'logs', tail }); },
+    exec(id, command) {
+      containerItem(id);
+      const text = String(command || '').trim();
+      if (!text) return Promise.reject(new Error('실행할 명령을 입력하세요.'));
+      return request({ objectId: String(id), operation: 'exec', command: text });
+    },
+    async prepareImage(id) {
+      const item = imageItem(id), invalid = validateImage(item);
+      if (invalid) throw new Error(invalid);
+      return act(id, 'imageState', { job: 'queued' }, { operation: 'image_prepare', image: imageSpec(item), retry: true });
+    },
+    async removeImage(id) {
+      const item = imageItem(id), invalid = validateImage(item);
+      if (invalid) throw new Error(invalid);
+      const result = await act(id, 'imageState', null, { operation: 'image_remove', image: imageSpec(item) });
+      saveState(String(id), 'imageState', { status: 'missing' });
+      return result;
+    },
+    /** The drawn network changed: send it to the VM once it settles. */
+    networkChanged() {
+      clearTimeout(networkTimer);
+      if (disposed || !running) return;
+      networkTimer = setTimeout(() => { void applyNetwork(); }, NETWORK_SETTLE_MS);
+    },
+    applyNetwork,
+    get networkError() { return networkError; },
+    /** Live tables and counters of one network object or container, read on demand. */
+    networkDetails(id) {
+      const item = getItems()[String(id)];
+      if (!isNetworkObject(item) && !isContainer(item)) return Promise.reject(new Error('네트워크 객체가 필요합니다.'));
+      return request({ objectId: String(id), operation: 'network_status' });
+    },
+    poll,
+    resume() { disposed = false; running = true; schedule(0); },
+    dispose() { disposed = true; running = false; clearTimeout(timer); clearTimeout(networkTimer); listeners.clear(); },
+    /** Visible again, or the item set changed: look sooner rather than at the slow interval. */
+    refresh() { if (running && !polling && !timer && entries().length) schedule(KICK_MS); },
+    now,
+  };
+}

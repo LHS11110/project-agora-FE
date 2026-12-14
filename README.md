@@ -14,6 +14,14 @@ python3 scripts/setup-projects.py --tls-dir /path/to/certificates
 
 호스트에서 Vite만 실행하려면 위 설정 이후 `npm ci`, `npm run dev`를 실행합니다. Vite는 `https://localhost:5173`으로만 실행하며 API는 HTTPS, 캔버스·RTC 신호는 HTTPS 게이트웨이를 통한 WSS를 사용합니다.
 
+## 캔버스 MCP
+
+[에이전트·봇 계정 발급과 CLI 연결](docs/CANVAS_MCP.md)에서 캔버스별 토큰, 그룹 권한 및 stdio·HTTP 설정을 확인하세요.
+
+## Kubernetes
+
+[컨테이너 배포와 MCP 제어](docs/KUBERNETES.md)
+
 ## 환경 변수
 
 | 변수 | 기본값 | 용도 |

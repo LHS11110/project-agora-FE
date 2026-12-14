@@ -77,7 +77,6 @@ function formatHelp() {
     `  ${ANSI.green}mcp read <uri>${ANSI.reset}                    Read resource (e.g. canvas://summary)`,
     `  ${ANSI.green}mcp call <tool> [json]${ANSI.reset}            Invoke MCP tool with JSON arguments`,
     `  ${ANSI.green}mcp rpc <json>${ANSI.reset}                    Send raw JSON-RPC 2.0 payload`,
-    `  ${ANSI.green}mcp bridge [status|connect <url> [token]|disconnect]${ANSI.reset}`,
     '',
     `${ANSI.bold}Quick Aliases:${ANSI.reset}`,
     `  ${ANSI.green}summary${ANSI.reset}                           Canvas metadata, counts, permissions`,
@@ -105,7 +104,7 @@ function formatHelp() {
 /**
  * Attach an interactive xterm-based MCP management shell to an xterm Terminal instance.
  */
-export function attachMcpTerminalShell({ term, engine, bridge, canvasId }) {
+export function attachMcpTerminalShell({ term, engine, canvasId }) {
   let line = '';
   let cursor = 0;
   let busy = false;
@@ -126,12 +125,7 @@ export function attachMcpTerminalShell({ term, engine, bridge, canvasId }) {
   };
 
   const printBanner = () => {
-    const bridgeState = bridge?.getState?.();
-    const bridgeNote = bridgeState?.status === 'connected'
-      ? `${ANSI.green}connected${ANSI.reset} (${bridgeState.url})`
-      : `${ANSI.dim}${bridgeState?.status || 'disconnected'}${ANSI.reset}`;
     writeLines(term, `${ANSI.bold}${ANSI.cyan}Agora Canvas MCP Management Console${ANSI.reset} ${ANSI.dim}· protocol 2025-03-26${ANSI.reset}`);
-    writeLines(term, `${ANSI.dim}Bridge:${ANSI.reset} ${bridgeNote} · ${ANSI.dim}Type 'help' or 'mcp tools'${ANSI.reset}`);
     printPrompt();
   };
 
@@ -323,26 +317,7 @@ export function attachMcpTerminalShell({ term, engine, bridge, canvasId }) {
         writeLines(term, JSON.stringify(await engine.handleJsonRpc(payload), null, 2));
         return;
       }
-      if (sub === 'bridge') {
-        const action = rest[1] || 'status';
-        if (action === 'status') {
-          writeLines(term, JSON.stringify(bridge?.getState?.() || { status: 'unavailable' }, null, 2));
-          return;
-        }
-        if (action === 'disconnect') {
-          bridge?.disconnect?.();
-          writeLines(term, 'Bridge disconnected.');
-          return;
-        }
-        if (action === 'connect') {
-          if (!rest[2]) throw new Error('Usage: mcp bridge connect <url> [token]');
-          await bridge?.connect?.({ url: rest[2], token: rest[3] || '' });
-          writeLines(term, JSON.stringify(bridge?.getState?.(), null, 2));
-          return;
-        }
-        throw new Error(`Unknown bridge action: ${action}`);
-      }
-      throw new Error("Usage: mcp <tools|resources|read|call|rpc|bridge>");
+      throw new Error("Usage: mcp <tools|resources|read|call|rpc>");
     }
 
     throw new Error(`Unknown command: ${cmd}. Type 'help' for commands.`);

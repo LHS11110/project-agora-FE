@@ -2,9 +2,22 @@ export const MAX_CANVAS_GROUPS=64;
 export const GROUP_READ=1,GROUP_WRITE=2,GROUP_EXECUTE=4;
 const indexes=new WeakMap(),userMasks=new WeakMap(),groupLayouts=new WeakMap();
 export function registerGroupLayout(groups,layout){if(Array.isArray(groups)&&layout)groupLayouts.set(groups,layout);}
+export const groupCapabilities=['read','write','execute','create','delete','chat','agent_create','name','description'];
+// Bits 3–6 encode restrictions so legacy read/write/execute masks keep their defaults.
 export function groupCapabilityBits(policy){
- if(Number.isInteger(policy))return policy>=0&&policy<=7&&(policy&GROUP_READ)?policy:0;
- return policy?.read===true?GROUP_READ|(policy.write===true?GROUP_WRITE:0)|(policy.execute===true?GROUP_EXECUTE:0):0;
+ if(typeof policy==='string'&&/^0x[0-9a-f]{16}$/i.test(policy))policy=BigInt(policy);
+ if(Number.isSafeInteger(policy))policy=BigInt(policy);
+ if(typeof policy==='bigint')return policy>0n&&policy<1n<<64n&&(policy&1n)?policy:0n;
+ if(policy?.read!==true)return 0n;
+ return groupCapabilities.reduce((bits,key,i)=>{
+  const inverted=i>=3&&i<=6;
+  return policy[key]===!inverted?bits|(1n<<BigInt(i)):bits;
+ },0n);
+}
+export function capabilityGroups(identity,capability){
+ if(capability==='read')return identity?.groups||[];
+ if(['create','delete','chat'].includes(capability))return identity?.[capability+'_groups']??identity?.write_groups??[];
+ return identity?.[capability+'_groups']||[];
 }
 export function compileGroupBits(layout){
  if(!layout||typeof layout!=='object'||Array.isArray(layout))return null;
@@ -29,7 +42,7 @@ export function groupMask(permission,index){
 export function groupMaskHex(permission,index){return groupMask(permission,index).toString(16).padStart(16,'0');}
 export function canAccessGroupBits(item,identity,capability='read'){
  if(identity?.is_admin===true)return true;
- const groups=identity?.[capability==='write'?'write_groups':capability==='execute'?'execute_groups':'groups']||[];
+ const groups=capabilityGroups(identity,capability);
  const index=compileGroupBits(identity?.group_bits||groupLayouts.get(groups));if(!index)return null;
  let userMask;
  if(groups&&typeof groups==='object'){

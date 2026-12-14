@@ -29,17 +29,27 @@ export const canvasToolCategories = [
     { id: 'question', label: '문제 객체', description: '객관식·주관식 문제와 수동 채점', icon: 'document' },
   ] },
   { id: 'structure', label: '데이터·시각화', tools: [
+    { id: 'graph', label: '수식 그래프', description: '2D·3D 수식·배열·조건부·미적분 그래프 (WebGPU)', icon: 'math' },
     { id: 'continuous-value', label: '연속 값', description: '실수 슬라이더와 수치 입력', icon: 'settings' },
     { id: 'discrete-value', label: '이산 값', description: '정수·버튼·선택·문자 입력', icon: 'table' },
     { id: 'table', label: '테이블', icon: 'table' },
     { id: 'chart', label: '그래프', description: '그래프 추가', icon: 'chart' },
   ] },
   { id: 'execution', label: '코드·실행', tools: [
+    { id: 'ide', label: 'IDE', description: 'VM 디렉터리 탐색·실시간 공동 편집·스테이징 저장 (WebGPU)', icon: 'code' },
     { id: 'notebook', label: '주피터 노트북', description: '셀 편집과 표·그래프·이미지 출력', icon: 'document' },
     { id: 'terminal', label: '터미널', description: '배치·학습용 캔버스 VM 셸', icon: 'terminal' },
     { id: 'code', label: '코드 객체', description: '블루프린트 코드 편집', icon: 'code' },
     { id: 'executor', label: '실행 객체', description: '연결된 코드 실행', icon: 'code' },
     { id: 'execution-output', label: '실행 결과 객체', description: '연결된 코드의 출력 표시', icon: 'document' },
+    { id: 'container', label: '컨테이너', description: '캔버스 VM의 Docker 호환 컨테이너 · 이미지를 연결해 시작', icon: 'container' },
+    { id: 'container-image', label: '컨테이너 이미지', description: '레지스트리 이미지 또는 Dockerfile', icon: 'layers' },
+  ] },
+  { id: 'network', label: '네트워크', tools: [
+    { id: 'network-switch', label: '스위치', description: '컨테이너를 같은 서브넷으로 묶는 L2 스위치', icon: 'networkSwitch' },
+    { id: 'network-router', label: '라우터', description: '서브넷 사이 라우팅 · NAT 인터넷 연결', icon: 'router' },
+    { id: 'network-lb', label: '로드 밸런서', description: '가상 주소로 받아 연결된 컨테이너에 분산', icon: 'balancer' },
+    { id: 'network-acl', label: '네트워크 ACL', description: '스위치와 객체 사이 연결의 트래픽 필터', icon: 'shield' },
   ] },
   { id: 'media', label: '미디어', tools: [
     {id:'media-file',label:'동영상·GIF',description:'동영상·GIF 업로드',icon:'image',upload:true,accept:'.gif,.mp4,.m4v,.mov,.webm,.ogv,image/gif,video/*'},

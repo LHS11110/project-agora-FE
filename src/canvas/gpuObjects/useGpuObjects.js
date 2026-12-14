@@ -6,7 +6,7 @@ import { hasHardwareWebGL } from '../gpuCapability.js';
 import { hitTestVector } from '../vectorHitTest.js';
 import { canSnapshot, snapshotElements, snapshotObstacle } from './domSnapshot.js';
 import { GPU_LOST_EVENT } from './gpuLostEvent.js';
-import { canUseGpuObject, hasOutsideContent, isPressable } from './gpuObjectStore.js';
+import { canUseGpuObject, changesContainerLinks, hasOutsideContent, isPressable, showsConnectedImages } from './gpuObjectStore.js';
 import { captureScope, contentKey, keepCaptures, restoreCaptures } from './captureCache.js';
 
 const STABLE_MS = 700, REMOTE_STABLE_MS = 4000, TICK_MS = 250, MAX_CAPTURES = 2, BATCH_OBJECTS = 32, BATCH_ELEMENTS = 400, QUIET_MS = 1200, RETRY_MS = 15_000, HOVER_MS = 60;
@@ -67,10 +67,11 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
     if (before === items) return;
     const changed = changedItemIds(before, items);
     const outside = !changed || changed.some(id => [before?.[id], items?.[id]].some(item => item && hasOutsideContent(item)));
+    const linked = !changed || changed.some(id => [before?.[id], items?.[id]].some(item => item && changesContainerLinks(item)));
     for (const [id, entry] of store.getSnapshot()) {
       const item = items[id];
       if (!item) store.remove(id);
-      else if ((outside && hasOutsideContent(item)) || ((!changed || changed.includes(id)) && !store.get(id, item))) store.invalidate(id);
+      else if ((outside && hasOutsideContent(item)) || (linked && showsConnectedImages(item)) || ((!changed || changed.includes(id)) && !store.get(id, item))) store.invalidate(id);
     }
     wake.current();
   }, [items, store]);

@@ -11,7 +11,7 @@ const MAX_ENTRIES = 4000, MAX_BYTES = 192_000_000;
 const CONFIRM_TIMEOUT_MS = 5000;
 const EMPTY = new Map();
 // Runtime objects that hold still between runs. Others (a terminal) stay DOM.
-const STILL_ROLES = new Set(['timer', 'notebook', 'notebook-cell', 'executor', 'output']);
+const STILL_ROLES = new Set(['timer', 'notebook', 'notebook-cell', 'executor', 'output', 'container', 'container-image', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'ide', 'graph']);
 let nextKey = 1;
 
 /** Captured images by key, for the rasterizer. Descriptors carry only the key. */
@@ -38,6 +38,11 @@ export const isPressable = item => Boolean(item?.runtimeRole) || ['question', 'v
   || (['text', 'code'].includes(item?.kind) && Boolean(item.language));
 /** Objects drawn from other canvas items as well as their own. */
 export const hasOutsideContent = item => ['notebook', 'notebook-cell'].includes(item?.runtimeRole);
+/** A container shows the image objects connected to it: connections and images redraw it. */
+// Objects that draw what is connected to them (images, switches, backends): redraw when a connector or a neighbour changes.
+const LINKED_ROLES = ['container', 'network-switch', 'network-router', 'network-lb', 'network-acl'];
+export const showsConnectedImages = item => LINKED_ROLES.includes(item?.runtimeRole);
+export const changesContainerLinks = item => item?.kind === 'connector' || ['container-image', ...LINKED_ROLES].includes(item?.runtimeRole);
 
 /**
  * Which canvas objects are currently drawn by the GPU instead of the DOM.
