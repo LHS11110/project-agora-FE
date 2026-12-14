@@ -85,7 +85,7 @@ import ResizablePanel from '../canvas/panels/ResizablePanel.jsx';
 import { usePanelLayout } from '../canvas/panels/usePanelLayout.js';
 import { getTerminalAccount, openTerminalSocket, saveTerminalAccount } from '../canvas/runtime/terminalApi.js';
 import KubernetesDialog from '../canvas/containers/KubernetesDialog.jsx';
-import { containerRequest } from '../canvas/containers/containerApi.js';
+import { containerRequest, vmMetricsRequest } from '../canvas/containers/containerApi.js';
 import { createContainerController } from '../canvas/containers/containerController.js';
 import { createContainerLinks } from '../canvas/containers/containerModel.js';
 import { createNetworkIndex } from '../canvas/containers/networkModel.js';
@@ -272,6 +272,11 @@ function CanvasWorkspace() {
   }), []);
   useEffect(() => { runtimeStore.resume(); return () => { runtimeStore.dispose(); }; }, [runtimeStore]);
   // Containers run in this canvas's VM; their state is mirrored into the objects.
+  const vmMetricsRef = useRef(null);
+  vmMetricsRef.current = body => {
+    if (watchingRef.current || !canUseCanvas(accessRef.current, 'execute')) return Promise.reject(new Error(EXECUTE_DENIED));
+    return vmMetricsRequest({ ...body, canvasId, token, user });
+  };
   const containerRequestRef = useRef(null);
   containerRequestRef.current = body => {
     if (watchingRef.current || !canUseCanvas(accessRef.current, 'execute')) return Promise.reject(new Error(EXECUTE_DENIED));
@@ -3263,6 +3268,8 @@ function CanvasWorkspace() {
             setShowSettings: uiActions.setShowSettings,
             showMonitoring,
             onCloseMonitoring: closeMonitoring,
+            vmMetricsRequest: vmMetricsRef,
+            canMonitorVm: !watchState.watching_id && !portfolioViewing && canUseCanvas(capabilities, 'execute'),
             settings,
             capabilities,
             updateItemGroups: uiActions.updateItemGroups,

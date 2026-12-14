@@ -16,6 +16,7 @@ import ObjectDepthControls from '../../canvas/ObjectDepthControls.jsx';
 import CanvasBackgroundControls from '../../canvas/background/CanvasBackgroundControls.jsx';
 import ObjectRecoveryControls from '../../canvas/diagnostics/ObjectRecoveryControls.jsx';
 import PerformanceMonitorSection from '../../canvas/diagnostics/PerformanceMonitorSection.jsx';
+import VmMonitorSection from '../../canvas/diagnostics/VmMonitor.jsx';
 import ObjectClipboardControls from '../../canvas/clipboard/ObjectClipboardControls.jsx';
 import UserGroupControls from '../../canvas/userGroups/UserGroupControls.jsx';
 import GraphInspectorControls from '../../canvas/graph/GraphInspectorControls.jsx';
@@ -103,6 +104,8 @@ const InspectorBody = memo(function CanvasInspectorPanel({
   setShowSettings,
   showMonitoring = false,
   onCloseMonitoring,
+  vmMetricsRequest,
+  canMonitorVm = false,
   backgroundColor,
   setBackgroundColor,
   settings,
@@ -216,6 +219,7 @@ const InspectorBody = memo(function CanvasInspectorPanel({
           </div>}
         </div>
         {showMonitoring && <PerformanceMonitorSection items={items} onClose={onCloseMonitoring} />}
+        {showMonitoring && vmMetricsRequest && <VmMonitorSection request={vmMetricsRequest} canExecute={canMonitorVm} />}
         {hasSelection && <div className="inspector-object-editor">
           {(selectedObjectIds.length > 1 || selectionSummary.grouped) && <section className="inspector-section selection-actions-section"><div className="selection-actions-heading"><strong>{selectedObjectIds.length}{ui("개 오브젝트 선택됨")}</strong><button type="button" onClick={() => selectItems([])}>{ui("선택 해제")}</button></div><small className="inspector-hint">{ui("빈 공간을 드래그해 여러 개를 선택하고, Shift를 누른 채 개별 선택을 더할 수 있어요.")}</small>{selectionSummary.savedText && <small className="inspector-hint">{ui("텍스트와 코드는 Ctrl + S로 저장하며, 포스트잇은 변경 후 자동 저장합니다.")}</small>}<div className="selection-actions-buttons"><button type="button" className="button button-dark" disabled={!selectionIsSingleGroup && selectionSummary.groupable < 2} onClick={() => changeSelectionGroup(!selectionIsSingleGroup)}>{selectionIsSingleGroup ? ui("그룹 해제") : ui("그룹화")}</button></div></section>}
           {selectionDetailStage >= 1 && <>

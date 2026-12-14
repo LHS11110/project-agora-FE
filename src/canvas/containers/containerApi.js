@@ -26,3 +26,11 @@ export function kubernetesRequest(canvasId, token, user, request) {
     method: 'POST', token, body: { ...request, passwordGrant },
   });
 }
+
+/** Resource use of this canvas's VM (never boots it). `since` is the newest sample time the caller has. */
+export function vmMetricsRequest({ canvasId, token, user, since, detail = false }) {
+  const passwordGrant = readCanvasPasswordGrant(canvasPasswordGrantKey(canvasId, user));
+  return api(`/api/canvases/${encodeURIComponent(canvasId)}/runtime/metrics`, {
+    method: 'POST', token, body: { ...(since != null ? { since } : {}), detail, passwordGrant },
+  });
+}
