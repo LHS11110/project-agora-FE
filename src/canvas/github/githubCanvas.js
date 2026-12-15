@@ -76,6 +76,7 @@ export function githubCanvasClient(token,{signal,fetcher=fetch}={}){
  }
 
  return {
+  readRawFile,
   async connect(config){const t=repositoryTarget(config),repo=await request(base(t));if(!t.branch)t.branch=repo.default_branch;
    // A new repository has metadata but no branch until its first Contents commit.
    let revision=t.branch;try{const branch=await request(base(t)+'/branches/'+encodeURIComponent(t.branch));revision=branch.commit?.sha||t.branch;}

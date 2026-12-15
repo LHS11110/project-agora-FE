@@ -1,3 +1,4 @@
+import { CURVE_WGSL, dispatchCurves } from './graphCompute.js';
 /**
  * Shared singleton WebGPU (WGSL) 2D & 3D mathematical graph renderer.
  *
@@ -431,6 +432,24 @@ class GraphWebGpuEngine {
           usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
         });
 
+        // Some headless adapters accept a swap chain but drawImage receives blank pixels.
+        // Probe the actual compositing path once, before selecting the GPU backend.
+        const probe = document.createElement('canvas').getContext('2d');
+        const encoder = device.createCommandEncoder();
+        encoder.beginRenderPass({ colorAttachments: [{
+          view: context.getCurrentTexture().createView(),
+          clearValue: { r: 1, g: 0, b: 0, a: 1 }, loadOp: 'clear', storeOp: 'store',
+        }] }).end();
+        device.queue.submit([encoder.finish()]);
+        probe.drawImage(canvas, 0, 0);
+        const pixel = probe.getImageData(0, 0, 1, 1).data;
+        if (pixel[0] < 200 || pixel[3] < 200) {
+          context.unconfigure();
+          device.destroy();
+          this.failed = true;
+          return false;
+        }
+
         const premulBlend = {
           color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
           alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
@@ -584,6 +603,9 @@ class GraphWebGpuEngine {
           this.initPromise = null;
         });
 
+        this.compute = await device.createComputePipelineAsync({
+          layout: 'auto', compute: { module: device.createShaderModule({ code: CURVE_WGSL }), entryPoint: 'main' },
+        }).catch(() => null);
         this.device = device;
         this.format = format;
         this.canvas = canvas;
@@ -640,6 +662,9 @@ class GraphWebGpuEngine {
 
     const tempBuffers = [];
     const encoder = this.device.createCommandEncoder();
+    const curves = geometry.gpuCurves?.length && this.compute
+      ? dispatchCurves(this.device, this.compute, encoder, geometry, view, tempBuffers) : null;
+    if (!curves && geometry.fallback) geometry = geometry.fallback();
     const resolveTarget = this.context.getCurrentTexture().createView();
     const pass = encoder.beginRenderPass({
       colorAttachments: [{
@@ -679,6 +704,13 @@ class GraphWebGpuEngine {
       pass.setBindGroup(0, this.bind2D);
       pass.setVertexBuffer(0, buf);
       pass.draw(6, geometry.curveSegments.length / 10);
+    }
+
+    if (curves) {
+      pass.setPipeline(this.pipelines.line2D);
+      pass.setBindGroup(0, this.bind2D);
+      pass.setVertexBuffer(0, curves.output);
+      pass.draw(6, curves.count);
     }
 
     // 4. Points (+ hover trace point if present)
@@ -995,9 +1027,10 @@ function renderFallback3D(geometry, targetCanvas, view, dpr, isDark) {
  * hardware WebGPU (with automatic Canvas2D fallback if unavailable).
  * Returns `'webgpu'` or `'canvas2d'`.
  */
-export async function renderGraphToCanvas(geometry, targetCanvas, view, { dpr = 1, isDark = false, hoverPoint = null } = {}) {
+export async function renderGraphToCanvas(geometry, targetCanvas, view, { dpr = 1, isDark = false, hoverPoint = null, isCancelled = () => false } = {}) {
   if (!geometry || !targetCanvas || targetCanvas.width < 2 || targetCanvas.height < 2) return 'none';
   const gpuReady = await sharedEngine.ensureReady();
+  if (isCancelled()) return 'none';
   if (gpuReady) {
     try {
       if (geometry.mode === '3d') {
@@ -1013,7 +1046,7 @@ export async function renderGraphToCanvas(geometry, targetCanvas, view, { dpr = 
   if (geometry.mode === '3d') {
     renderFallback3D(geometry, targetCanvas, view, dpr, isDark);
   } else {
-    renderFallback2D(geometry, targetCanvas, view, dpr, isDark, hoverPoint);
+    renderFallback2D(geometry.fallback?.() ?? geometry, targetCanvas, view, dpr, isDark, hoverPoint);
   }
   return 'canvas2d';
 }

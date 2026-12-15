@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../components/Icon.jsx';
 import { ui } from '../../i18n/locale.js';
 import { useUiLocale } from '../../i18n/useUiLocale.js';
@@ -110,10 +110,12 @@ export default function GraphObject({ id, item, selected = false, readOnly = fal
     [expressions, mode],
   );
 
+  // Prioritize the controlled input over resampling CPU-only plots.
+  const plot = useDeferredValue(compiled);
   const geometry = useMemo(() => {
-    if (mode === '3d') return buildGraphGeometry3D(compiled, view, isDark);
-    return buildGraphGeometry2D(compiled, view, boxSize.width, boxSize.height, isDark);
-  }, [compiled, mode, view, boxSize.width, boxSize.height, isDark]);
+    if (mode === '3d') return buildGraphGeometry3D(plot, view, isDark);
+    return buildGraphGeometry2D(plot, view, boxSize.width, boxSize.height, isDark, Boolean(globalThis.navigator?.gpu));
+  }, [plot, mode, view, boxSize.width, boxSize.height, isDark]);
 
   // Execute WebGPU render pass whenever geometry, size, view, theme, or hover trace changes
   useEffect(() => {
@@ -138,7 +140,7 @@ export default function GraphObject({ id, item, selected = false, readOnly = fal
       };
     })() : null;
 
-    renderGraphToCanvas(geometry, canvas, view, { dpr, isDark, hoverPoint: hoverPt }).then(backend => {
+    renderGraphToCanvas(geometry, canvas, view, { dpr, isDark, hoverPoint: hoverPt, isCancelled: () => cancelled }).then(backend => {
       if (!cancelled && backend !== 'none') setRendererBackend(backend);
     });
     return () => { cancelled = true; };
@@ -249,7 +251,7 @@ export default function GraphObject({ id, item, selected = false, readOnly = fal
       let best = null;
       let bestDist = 18; // px threshold
       for (const curve of geometry.hitCurves) {
-        const c = curve.coords;
+        const c = curve.sample ? curve.sample(mx, my) : curve.coords;
         for (let i = 0; i < c.length; i += 2) {
           const pxDist = Math.hypot((c[i] - mx) * xScale, (c[i + 1] - my) * yScale);
           if (pxDist < bestDist) {
@@ -306,11 +308,85 @@ export default function GraphObject({ id, item, selected = false, readOnly = fal
     });
   };
 
-  const addExpression = (initialLatex = '') => {
+  const pendingFocus = useRef(null);
+  useLayoutEffect(() => {
+    const target = pendingFocus.current;
+    if (!target) return;
+    pendingFocus.current = null;
+    const input = Array.from(rootRef.current.querySelectorAll('.graph-expr-input'))
+      .find(el => el.dataset.exprId === target.id);
+    if (!input) return;
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(target.start, target.end);
+    input.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
+
+  const addExpression = (initialLatex = '', index = expressions.length) => {
+    if (readOnly || expressions.length >= MAX_GRAPH_EXPRESSIONS) return;
     const nextId = createId();
     const color = GRAPH_COLORS[expressions.length % GRAPH_COLORS.length];
-    updateExpressions(list => [...list, normalizeGraphExpression({ id: nextId, latex: initialLatex, color, visible: true }, list.length)]);
+    pendingFocus.current = { id: nextId, start: initialLatex.length, end: initialLatex.length };
+    updateExpressions([...expressions.slice(0, index), { id: nextId, latex: initialLatex, color },
+      ...expressions.slice(index)]);
     setActiveExprId(nextId);
+  };
+
+  const pasteRows = (event, idx) => {
+    if (readOnly) return;
+    const lines = event.clipboardData.getData('text/plain').trimEnd().split(/\r?\n/);
+    if (lines.length < 2) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const { value, selectionStart, selectionEnd } = event.currentTarget;
+    lines[0] = value.slice(0, selectionStart) + lines[0];
+    const pos = lines.at(-1).length;
+    lines[lines.length - 1] += value.slice(selectionEnd);
+    if (expressions.length + lines.length - 1 > MAX_GRAPH_EXPRESSIONS ||
+        lines.some(line => line.length > 1000)) return;
+    const rows = lines.map((latex, i) => i === 0 ? { ...expressions[idx], latex } :
+      { id: createId(), latex, color: GRAPH_COLORS[(expressions.length + i - 1) % GRAPH_COLORS.length] });
+    pendingFocus.current = { id: rows.at(-1).id, start: pos, end: pos };
+    updateExpressions([...expressions.slice(0, idx), ...rows, ...expressions.slice(idx + 1)]);
+  };
+
+  const editRow = (event, idx) => {
+    event.stopPropagation();
+    if (readOnly || event.nativeEvent.isComposing || event.keyCode === 229 ||
+        event.ctrlKey || event.metaKey || event.altKey) return;
+    const { key, currentTarget: input } = event;
+    const { selectionStart: start, selectionEnd: end, value } = input;
+    if (key === 'Enter') {
+      event.preventDefault();
+      if (expressions.length < MAX_GRAPH_EXPRESSIONS) addExpression('', idx + 1);
+      else if (liveExprs) commit({ graphExpressions: liveExprs });
+      return;
+    }
+    const remove = key === 'Backspace' && !value && idx > 0;
+    if (remove || (!event.shiftKey && (key === 'ArrowUp' || key === 'ArrowDown'))) {
+      const next = expressions[idx + (key === 'ArrowDown' ? 1 : -1)];
+      if (!next) return;
+      event.preventDefault();
+      const pos = remove ? next.latex.length : Math.min(start, next.latex.length);
+      pendingFocus.current = { id: next.id, start: pos, end: pos };
+      setActiveExprId(next.id);
+      if (remove) updateExpressions(expressions.filter((_, i) => i !== idx));
+      return;
+    }
+    const pairs = { '(': ')', '[': ']', '{': '}' };
+    if (start === end && Object.values(pairs).includes(key) && value[start] === key) {
+      event.preventDefault();
+      input.setSelectionRange(start + 1, start + 1);
+      return;
+    }
+    const erasePair = key === 'Backspace' && start === end && start > 0 &&
+      value[start] && pairs[value[start - 1]] === value[start];
+    if (!erasePair && (!Object.hasOwn(pairs, key) || value.length > 998)) return;
+    event.preventDefault();
+    const latex = erasePair ? value.slice(0, start - 1) + value.slice(end + 1)
+      : value.slice(0, start) + key + value.slice(start, end) + pairs[key] + value.slice(end);
+    const offset = erasePair ? -1 : 1;
+    pendingFocus.current = { id: expressions[idx].id, start: start + offset, end: end + offset };
+    updateExpressions(expressions.map((row, i) => i === idx ? { ...row, latex } : row), false);
   };
 
   const insertSymbol = btn => {
@@ -497,13 +573,12 @@ export default function GraphObject({ id, item, selected = false, readOnly = fal
                         updateExpressions(list => list.map(it => (it.id === expr.id ? { ...it, latex: val } : it)), false);
                       }}
                       onBlur={() => { if (liveExprs && !readOnly) commit({ graphExpressions: liveExprs }); }}
-                      onKeyDown={e => {
-                        e.stopPropagation();
-                        if (e.key === 'Enter' && !readOnly) {
-                          if (liveExprs) commit({ graphExpressions: liveExprs });
-                          if (idx === expressions.length - 1 && expr.latex.trim()) addExpression('');
-                        }
-                      }}
+                      onPaste={e => pasteRows(e, idx)}
+                      maxLength={1000}
+                      autoComplete="off"
+                      autoCapitalize="off"
+                      autoCorrect="off"
+                      onKeyDown={e => editRow(e, idx)}
                     />
                     {!readOnly && (
                       <button

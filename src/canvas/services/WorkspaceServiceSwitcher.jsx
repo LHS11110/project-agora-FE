@@ -26,6 +26,7 @@ export default function WorkspaceServiceSwitcher({
             type="button"
             role="tab"
             data-service={service.id}
+            aria-label={ui(service.label)}
             aria-selected={active}
             className={`workspace-service-tab${active ? ' is-active' : ''}`}
             title={`${ui(service.label)} (${service.shortcut})`}

@@ -110,13 +110,13 @@ export default function CanvasIdeObject({
     return () => clearInterval(timer);
   }, [selected]);
 
-  // Load directory listing for rootPath once connected.
+  // A passive canvas thumbnail must not boot the VM.
   useEffect(() => {
-    if (!ideStore || !ideState.connected) return;
+    if (!selected || !ideStore || !ideState.connected) return;
     if (!ideState.directories[rootPath] && !ideState.loadingDirs[rootPath]) {
       ideStore.listDirectory(rootPath).catch(() => {});
     }
-  }, [ideStore, ideState.connected, ideState.directories, ideState.loadingDirs, rootPath]);
+  }, [selected, ideStore, ideState.connected, ideState.directories, ideState.loadingDirs, rootPath]);
 
   const activePath = localPath || persistedOpenPath || localTabs[0] || '';
   const tabs = useMemo(() => {
@@ -134,14 +134,14 @@ export default function CanvasIdeObject({
   // - If someone has already staged `activePath`, attach to the live staged session.
   // - Otherwise load a read-only disk preview (do NOT auto-stage evicted/idle files!).
   useEffect(() => {
-    if (!ideStore || !ideState.connected || !activePath) return;
+    if (!selected || !ideStore || !ideState.connected || !activePath) return;
     if (ideState.openFiles[activePath]) return;
     if (ideState.stagedSummary[activePath]) {
       ideStore.openFile(activePath).catch(() => {});
     } else if (!ideState.previewCache[activePath]) {
       ideStore.loadPreview(activePath).catch(() => {});
     }
-  }, [ideStore, ideState.connected, ideState.openFiles, ideState.stagedSummary, ideState.previewCache, activePath]);
+  }, [selected, ideStore, ideState.connected, ideState.openFiles, ideState.stagedSummary, ideState.previewCache, activePath]);
 
   const persistSelection = useCallback((nextPath, nextTabs) => {
     setLocalPath(nextPath);

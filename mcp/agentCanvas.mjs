@@ -44,6 +44,7 @@ export function brokerCall(url, canvasId, userId, clientId, build, Socket = WebS
         } else if (pending && event.request_id === requestId) {
           if (event.ok === false) throw Error(event.code || 'Canvas operation rejected');
           if (event.type === 'chat_history' || (event.type === 'event_ack' && event.event_type === 'chat')) finish(null, event);
+          if (['canvas_context_result','ide_context_result'].includes(event.type) && event.ok) finish(null, { views: event.views });
           if (event.type === 'runtime_result' && event.ok) finish(null, event.result);
           if (event.type === 'canvas_settings_result' && event.ok) finish(null, event.settings);
           if (event.type === 'canvas_result' && event.ok) finish(null, pending.result);
@@ -54,6 +55,12 @@ export function brokerCall(url, canvasId, userId, clientId, build, Socket = WebS
 }
 
 export async function buildOperation(snapshot, name, args = {}, uri, passwordGrant) {
+  const canvas = name === 'canvas_context' || name === 'canvas_capture';
+  if (canvas || name === 'canvas_ide_context' || name === 'canvas_ide_capture') {
+    const image = name.endsWith('_capture');
+    if ((image || args.userId != null) && !/^[1-9]\d{0,9}$/.test(String(args.userId))) throw Error('Invalid userId');
+    return { message: { type: canvas ? 'canvas_context_get' : 'ide_context_get', image, userId: args.userId == null ? null : String(args.userId) } };
+  }
   const items = Object.fromEntries(Object.entries(snapshot.items).filter(([, item]) => item && item.kind !== 'host-tombstone'));
   if (name === 'canvas_kubernetes') {
     const item = items[args.id];
@@ -119,16 +126,16 @@ export async function buildOperation(snapshot, name, args = {}, uri, passwordGra
 }
 
 export function createAgentApi({ apiBaseUrl = process.env.AGORA_API_BASE_URL, canvasId = process.env.AGORA_CANVAS_ID,
-  token = process.env.AGORA_AGENT_TOKEN || process.env.AGORA_BOT_TOKEN, password = process.env.AGORA_CANVAS_PASSWORD } = {}) {
+  userToken = process.env.AGORA_USER_TOKEN, token = process.env.AGORA_AGENT_TOKEN || process.env.AGORA_BOT_TOKEN, password = process.env.AGORA_CANVAS_PASSWORD } = {}) {
   canvasId = String(canvasId || '');
   const identity = serviceToken.exec(token || '');
   async function api(path, body) {
-    if (!identity || !/^[1-9]\d*$/.test(canvasId) || !apiBaseUrl) throw Error('AGORA_API_BASE_URL, AGORA_CANVAS_ID and a canvas agent or bot token are required');
+    if (!userToken || !identity || !/^[1-9]\d*$/.test(canvasId) || !apiBaseUrl) throw Error('AGORA_API_BASE_URL, AGORA_CANVAS_ID AGORA_USER_TOKEN and a canvas agent or bot token are required');
     const origin = new URL(apiBaseUrl);
     if (origin.protocol !== 'https:' && !['localhost','127.0.0.1','[::1]'].includes(origin.hostname)) throw Error('HTTPS required');
     const response = await fetch(origin.origin + '/api/canvases/' + canvasId + path, {
       method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(30000),
-      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      headers: { 'X-Agora-User-Token': userToken, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined,
     });
     if (!response.ok) throw Error('Canvas API HTTP ' + response.status);

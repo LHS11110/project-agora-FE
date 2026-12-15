@@ -342,6 +342,14 @@ export function createMcpRpcDispatcher({
       }
       try {
         const data = await callTool(name, args);
+        if (['canvas_ide_capture','canvas_capture'].includes(name) && Array.isArray(data?.views)) {
+          const views = data.views.map(({ image, ...view }) => ({ ...view, available: Boolean(image) }));
+          const result = formatToolSuccess({ views });
+          for (const view of data.views) {
+            if (view.image) result.content.push({ type: 'image', mimeType: 'image/jpeg', data: view.image });
+          }
+          return isNotification ? null : jsonRpcResult(id, result);
+        }
         return isNotification ? null : jsonRpcResult(id, formatToolSuccess(data));
       } catch (error) {
         return isNotification ? null : jsonRpcResult(id, formatToolFailure(error));

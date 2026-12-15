@@ -63,9 +63,10 @@ test('HTTP isolates callers including batches and never forwards through a brows
   t.after(()=>{server.close();backend.close();});
   const body=[{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'canvas_get_settings'}},
     {jsonrpc:'2.0',id:2,method:'resources/read',params:{uri:'canvas://settings'}}];
-  const send=(token,id)=>fetch(url+'/mcp',{method:'POST',headers:{
-    Authorization:'Bearer '+token,'X-Agora-Canvas-Id':id,'X-Agora-Bridge-Token':'legacy',
+  const send=(token,id,login='owner')=>fetch(url+'/mcp',{method:'POST',headers:{
+    Authorization:'Bearer '+token,'X-Agora-User-Token':login,'X-Agora-Canvas-Id':id,'X-Agora-Bridge-Token':'legacy',
   },body:JSON.stringify(body)});
+  assert.equal((await send(agent,11,'')).status,401);
   for(const token of ['','user.jwt.here','agora_agent_7.bad'])assert.equal((await send(token,11)).status,401);
   assert.equal((await fetch(url+'/session')).status,404);
   const [first,second,wrong]=await Promise.all([[agent,11],[bot,22],[agent,22]].map(async args=>(await send(...args)).json()));
@@ -114,4 +115,20 @@ test('MCP runs stored code, writes style visibility, and addresses one chat targ
   const chat=await buildOperation(state,'canvas_send_chat',{object_id:'box',text:'hello',user_id:99});
   assert.deepEqual(chat.message,{type:'chat',object_id:'box',text:'hello'});
   await assert.rejects(buildOperation(state,'canvas_chat_history',{object_id:'box',room_id:'team'}));
+});
+
+test('IDE context is scoped to the caller, captures require a user and yield image content only', async () => {
+  const { buildOperation } = await import('../mcp/agentCanvas.mjs');
+  const { createMcpRpcDispatcher } = await import('../src/canvas/mcp/mcpProtocol.js');
+  const name = 'canvas_ide_capture';
+  await assert.rejects(buildOperation({}, name, {}), /userId/);
+  const query = await buildOperation({}, 'canvas_ide_context', { recipient: 'another', image: true });
+  assert.deepEqual(query.message, {type:'ide_context_get',image:false,userId:null});
+  const dispatch = createMcpRpcDispatcher({
+    tools: [{name}],
+    callTool: async () => ({views:[{userId:'25',image:'/9j/2Q=='}]}),
+  });
+  const { result } = await dispatch({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:{userId:'25'}}});
+  assert.deepEqual(result.content[1],{type:'image',mimeType:'image/jpeg',data:'/9j/2Q=='});
+  assert.deepEqual(result.structuredContent.views,[{userId:'25',available:true}]);
 });

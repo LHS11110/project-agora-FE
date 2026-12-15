@@ -1317,3 +1317,68 @@ button.jira-feed-row {
     flex-basis: 210px;
   }
 }
+
+.jira-mobile-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 12px 16px;
+  background: var(--surface);
+  color: var(--ink-strong);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  cursor: pointer;
+}
+.jira-mobile-nav span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-right: auto;
+}
+.jira-mobile-nav strong { color: var(--studio-accent); }
+.jira-mobile-nav :is(strong, svg) { flex: none; }
+.jira-main { container: project / inline-size; }
+.jira-page-scroll > * { flex-shrink: 0; }
+.jira-empty-state { overflow: auto; text-wrap: pretty; word-break: keep-all; }
+.jira-empty-state h2 { font-size: 21px; letter-spacing: -.04em; }
+.jira-empty-state p { font-size: 14px; line-height: 1.65; color: var(--ink-muted); }
+@container project (max-width: 800px) {
+  .jira-dashboard-grid, .jira-settings-grid { grid-template-columns: minmax(0, 1fr); }
+  .jira-page-scroll { padding: 16px; gap: 14px; }
+  .jira-filter-bar > * { min-width: 0; max-width: 100%; }
+  .jira-card-panel { min-width: 0; overflow: auto; }
+  .jira-page-header > div { min-width: 0; overflow-wrap: anywhere; }
+}
+@container project (max-width: 460px) {
+  .jira-empty-state { padding: 24px; }
+  .jira-empty-state h2 { font-size: 19px; }
+  .jira-page-header h2 { font-size: 20px; }
+  .jira-header-actions { gap: 5px; }
+  .jira-header-actions .jira-btn { padding: 0 8px; }
+}
+
+@container project (max-width: 760px) {
+  .jira-kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .jira-kpi-card { padding: 12px; }
+  .jira-kpi-card strong { font-size: 23px; }
+  .jira-kanban-board { min-height: 0; scroll-snap-type: x proximity; }
+  .jira-kanban-col { flex-basis: min(296px, 92%); scroll-snap-align: start; }
+}
+@container project (max-width: 500px) {
+  .jira-filter-bar { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .jira-search-box { grid-column: 1 / -1; max-width: none; }
+  .jira-filter-bar select { width: 100%; }
+  .jira-bar-row { grid-template-columns: 30% minmax(0, 1fr) 36px; }
+  .jira-page-header .jira-breadcrumb { display: none; }
+}
+.jira-modal-fields { min-inline-size: 0; }
+.jira-modal-card { min-width: 0; }
+.jira-modal-footer, .jira-modal-footer-right { flex-wrap: wrap; gap: 8px; }
+@container workspace (max-width: 520px) {
+  .jira-modal-backdrop { padding: 10px; grid-template-columns: minmax(0, 1fr); }
+  .jira-modal-header, .jira-modal-fields, .jira-modal-footer { padding: 12px; }
+  .jira-modal-fields :is(input, select, textarea) { min-width: 0; max-width: 100%; }
+  .jira-dep-grid { grid-template-columns: minmax(0, 1fr); }
+}

@@ -1,3 +1,5 @@
+import { OpenPath, GithubFile, IdeDialog, takeSnapshot } from '../ide/IdeTools.jsx';
+import ServicePanel, { useServiceWidth } from './ServicePanel.jsx';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ui } from '../../i18n/locale.js';
 import { useUiLocale } from '../../i18n/useUiLocale.js';
@@ -131,6 +133,7 @@ function FileTreeNode({
  */
 export default function IdeServiceView({
   canvasId,
+  agoraToken,
   ideStore,
   runtimeStore,
   theme = 'light',
@@ -144,8 +147,24 @@ export default function IdeServiceView({
   const fieldId = useId();
   const ideState = useSyncExternalStore(ideStore.subscribe, ideStore.getSnapshot, ideStore.getSnapshot);
 
+  const [layoutRef, width] = useServiceWidth();
+  const compact = width < 800;
+  const [drawer, setDrawer] = useState('');
+  useEffect(() => { setDrawer(''); }, [compact]);
+  const [collapsed, setCollapsed] = useState(false);
+  const panelOpen = compact ? drawer === 'files' : !collapsed;
+  const selectPanel = tab => {
+    if (compact) setDrawer('files');
+    else setCollapsed(panelOpen && sidebarTab === tab);
+    setSidebarTab(tab);
+  };
   const [sidebarTab, setSidebarTab] = useState('explorer'); // 'explorer' | 'staging'
   const [expandedDirs, setExpandedDirs] = useState(() => new Set(['/']));
+  const [root, setRoot] = useState('/');
+  const [tool, setTool] = useState('');
+  const [recipient, setRecipient] = useState('');
+  const [selection, setSelection] = useState(null);
+  const [snapshot, setSnapshot] = useState(null);
   const [openTabs, setOpenTabs] = useState([]);
   const [activePath, setActivePath] = useState('');
   const [loadingPath, setLoadingPath] = useState('');
@@ -166,6 +185,36 @@ export default function IdeServiceView({
   const openTabsRef = useRef(openTabs);
   openTabsRef.current = openTabs;
 
+  useEffect(() => {
+    if (!ideState.connected) {
+      setRecipient('');
+      setSelection(null);
+      setSnapshot(null);
+      return;
+    }
+    return () => ideStore.sendContext({type:'ide_context_close'});
+  }, [ideStore, ideState.connected]);
+
+  useEffect(() => {
+    if (!ideState.connected) return;
+    if (!recipient) { ideStore.sendContext({type:'ide_context_set'}); return; }
+    const timer = setTimeout(() => ideStore.sendContext({
+      type:'ide_context_set', recipient, active:openTabs.includes(activePath) ? activePath : null,
+      files:openTabs, selection:selection?.path===activePath ? selection.range : null,
+      excerpt:selection?.path===activePath ? selection.excerpt : null,
+    }), 100);
+    return () => clearTimeout(timer);
+  }, [recipient, selection, activePath, openTabs, ideStore, ideState.connected]);
+
+  useEffect(() => {
+    const handle = e => {
+      if (e.key.toLowerCase() !== 'p' || !(e.ctrlKey || e.metaKey) || e.altKey || tool) return;
+      e.preventDefault();e.stopPropagation();setDrawer('');setTool('file');
+    };
+    window.addEventListener('keydown',handle,true);
+    return () => window.removeEventListener('keydown',handle,true);
+  }, [tool]);
+
   // Live 1-second tick for staging auto-save countdowns.
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -175,9 +224,9 @@ export default function IdeServiceView({
   // Load workspace root directory & staging list on mount/connect.
   useEffect(() => {
     if (!ideState.connected) return;
-    ideStore.listDirectory('/', { force: false }).catch(err => setError(err.message));
+    ideStore.listDirectory(root, { force: true }).catch(err => setError(err.message));
     ideStore.refreshStagingList().catch(() => {});
-  }, [ideStore, ideState.connected]);
+  }, [ideStore, ideState.connected, root]);
 
   const handleOpenFile = useCallback(async path => {
     setError('');
@@ -186,9 +235,16 @@ export default function IdeServiceView({
     setDiskSnapshot(null);
     setLoadingPath(path);
     try {
-      await ideStore.openFile(path);
+      const existing = openTabsRef.current.includes(path);
+      if (!existing && openTabsRef.current.length >= 64) throw Error('최대 64개 파일을 열 수 있습니다.');
+      if (!existing || !ideStore.getSession(path)) {
+        if (existing) ideStore.releaseFile(path);
+        await ideStore.openFile(path);
+      }
       setOpenTabs(cur => (cur.includes(path) ? cur : [...cur, path]));
       setActivePath(path);
+      setDrawer('');
+      return true;
     } catch (err) {
       setError(err.message);
     } finally {
@@ -260,6 +316,7 @@ export default function IdeServiceView({
     setError('');
     try {
       await ideStore.unstageFile(path, { save: saveFirst });
+      ideStore.releaseFile(path);
       setNotice(ui(saveFirst ? '{name} 저장 후 스테이징에서 내렸습니다.' : '{name} 파일을 스테이징 영역에서 내렸습니다.', { name: baseName(path) }));
       setOpenTabs(cur => cur.filter(p => p !== path));
       if (activePath === path) setActivePath('');
@@ -376,31 +433,68 @@ export default function IdeServiceView({
     () => Object.values(ideState.stagedSummary || {}).sort((a, b) => a.path.localeCompare(b.path)),
     [ideState.stagedSummary],
   );
-  const rootEntries = ideState.directories['/'] || [];
+  const rootEntries = ideState.directories[root] || [];
   const terminalObjectItem = useMemo(() => ({ fontSize: 13 }), []);
   const ideTerminalId = `mgmt-terminal-ide-${canvasId}`;
 
   return (
-    <div className="ide-service-layout" data-testid="ide-service-view">
+    <div ref={layoutRef} className="ide-service-layout" data-testid="ide-service-view">
+      {['file','folder'].includes(tool) && <OpenPath root={root} folder={tool==='folder'} store={ideStore}
+        openFolder={path=>{setRoot(path);setExpandedDirs(new Set([path]));setCollapsed(false);setSidebarTab('explorer');if(compact)setDrawer('files')}}
+        openFile={handleOpenFile} close={()=>setTool('')}/>}
+      {tool==='git' && activeSession && <GithubFile key={activePath} canvasId={canvasId} agoraToken={agoraToken}
+        path={activePath} session={activeSession} canWrite={canWrite} close={()=>setTool('')}/>}
+      {tool==='share' && <IdeDialog title={ui('MCP · IDE 공유')} close={()=>setTool('')}>
+        {recipient ? <>
+          <p>{ui('계정 #{id}에 열린 파일 경로, 선택 범위와 선택 텍스트를 공유하고 있습니다.',{id:recipient})}</p>
+          <button onClick={()=>{setRecipient('');setSelection(null);setSnapshot(null);setTool('')}}>{ui('공유 중지 및 캡처 삭제')}</button>
+          <button onClick={async()=>{
+            setTool('');
+            try {
+              const image=await takeSnapshot();
+              setSnapshot({image,recipient,path:activePath});
+            } catch(err){setError(err.message)}
+          }}>{ui('화면 한 장 캡처 후 검토')}</button>
+        </> : <form onSubmit={e=>{e.preventDefault();setRecipient(e.currentTarget.elements.targetId.value);setTool('')}}>
+          <label>{ui('같은 그룹의 에이전트 또는 봇 사용자 ID')}<input name="targetId" required pattern="[1-9][0-9]{0,9}" inputMode="numeric"/></label>
+          <p>{ui('입력한 계정에만 열린 파일 경로와 커서·선택 위치, 선택 텍스트(최대 2,000자)를 공유합니다. IDE를 닫으면 공유가 종료됩니다. 화면은 별도 확인 후 전달합니다.')}</p>
+          <button className="primary" disabled={!ideState.connected}>{ui('공유 시작')}</button>
+        </form>}
+      </IdeDialog>}
+      {snapshot && <IdeDialog title={ui('화면 공유 확인')} close={()=>setSnapshot(null)}>
+        <p>{ui('계정 #{id}에서 60초간 조회할 수 있습니다. 비밀 정보가 보이지 않는지 확인하세요.',{id:snapshot.recipient})}</p>
+        <img alt={ui('전송할 캡처')} src={'data:image/jpeg;base64,'+snapshot.image}/>
+        <button className="primary" disabled={!recipient||snapshot.recipient!==recipient||activePath!==snapshot.path} onClick={()=>{
+          if(ideStore.sendContext({type:'ide_context_image',image:snapshot.image}))setNotice('캡처 전송 요청 · 60초 후 만료');
+          else setError('캡처를 전송할 수 없습니다.');
+          setSnapshot(null);
+        }}>{ui('이 화면 공유')}</button>
+      </IdeDialog>}
       {/* Left Activity Rail */}
       <div className="ide-activity-rail">
         <button
           type="button"
-          className={sidebarTab === 'explorer' ? 'is-active' : ''}
+          aria-expanded={panelOpen && sidebarTab === 'explorer'}
+          className={panelOpen && sidebarTab === 'explorer' ? 'is-active' : ''}
           title={ui('파일 탐색기 (/workspace)')}
-          onClick={() => setSidebarTab('explorer')}
+          onClick={() => selectPanel('explorer')}
         >
           <Icon name="folder" size={18} />
         </button>
         <button
           type="button"
-          className={sidebarTab === 'staging' ? 'is-active' : ''}
+          aria-expanded={panelOpen && sidebarTab === 'staging'}
+          className={panelOpen && sidebarTab === 'staging' ? 'is-active' : ''}
           title={ui('스테이징 영역 (실시간 공동 편집 버퍼)')}
-          onClick={() => setSidebarTab('staging')}
+          onClick={() => selectPanel('staging')}
         >
           <Icon name="layers" size={18} />
           {stagedList.length > 0 && <span className="ide-rail-badge">{stagedList.length}</span>}
         </button>
+        <button title={ui('폴더 열기')} onClick={()=>setTool('folder')}><Icon name="folder" size={16}/>+</button>
+        <button title={ui('파일 열기 (Ctrl+P)')} onClick={()=>setTool('file')}><Icon name="document" size={17}/></button>
+        <button title={ui('GitHub 커밋 및 이력')} disabled={!activeSession} onClick={()=>setTool('git')}>Git</button>
+        <button title={recipient?'MCP 공유 중 · '+recipient:'MCP 공유'} className={recipient?'is-sharing':''} onClick={()=>setTool('share')}>MCP</button>
         <button
           type="button"
           className={bottomOpen ? 'is-active' : ''}
@@ -422,18 +516,19 @@ export default function IdeServiceView({
       </div>
 
       {/* Sidebar: Explorer OR Staging Area */}
-      <aside className="ide-sidebar" aria-label={ui(sidebarTab === 'explorer' ? 'VM 파일 탐색기' : '스테이징 영역')}>
+      <ServicePanel compact={compact} open={panelOpen}
+        onDismiss={() => setDrawer('')} className="ide-sidebar" label={ui(sidebarTab === 'explorer' ? 'VM 파일 탐색기' : '스테이징 영역')}>
         {sidebarTab === 'explorer' ? (
           <>
             <header className="ide-sidebar-header">
-              <strong>/workspace</strong>
+              <strong title={'/workspace'+root}>{root==='/'?'/workspace':root}</strong>
               <div className="ide-sidebar-actions">
                 {canWrite && (
                   <>
-                    <button type="button" title={ui('새 파일')} onClick={() => { setCreateModal({ dir: '/', kind: 'file' }); setCreateName(''); }}>
+                    <button type="button" title={ui('새 파일')} onClick={() => { setCreateModal({ dir: root, kind: 'file' }); setCreateName(''); }}>
                       <Icon name="plus" size={13} />
                     </button>
-                    <button type="button" title={ui('새 폴더')} onClick={() => { setCreateModal({ dir: '/', kind: 'folder' }); setCreateName(''); }}>
+                    <button type="button" title={ui('새 폴더')} onClick={() => { setCreateModal({ dir: root, kind: 'folder' }); setCreateName(''); }}>
                       <Icon name="folder" size={13} />
                     </button>
                   </>
@@ -486,11 +581,11 @@ export default function IdeServiceView({
             )}
 
             <div className="ide-tree-scroll">
-              {ideState.loadingDirs['/'] && !rootEntries.length && (
+              {ideState.loadingDirs[root] && !rootEntries.length && (
                 <div className="ide-tree-empty">{ui('VM 워크스페이스를 불러오고 있습니다…')}</div>
               )}
-              {!ideState.loadingDirs['/'] && !rootEntries.length && (
-                <div className="ide-tree-empty">{ui('/workspace가 비어 있습니다. 새 파일을 만들어 시작하세요.')}</div>
+              {!ideState.loadingDirs[root] && !rootEntries.length && (
+                <div className="ide-tree-empty">{'폴더가 비어 있습니다.'}</div>
               )}
               {rootEntries.map(entry => (
                 <FileTreeNode
@@ -591,7 +686,7 @@ export default function IdeServiceView({
             </div>
           </>
         )}
-      </aside>
+      </ServicePanel>
 
       {/* Main Editor + Bottom Terminal Column */}
       <div className="ide-main-column">
@@ -608,7 +703,7 @@ export default function IdeServiceView({
                 role="tab"
                 aria-selected={active}
                 className={`ide-tab${active ? ' is-active' : ''}`}
-                onClick={() => setActivePath(tabPath)}
+                onClick={() => handleOpenFile(tabPath)}
               >
                 <span className="ide-file-dot" style={{ backgroundColor: fileBadgeColor(tabPath) }} />
                 <span className="ide-tab-label" title={tabPath}>{baseName(tabPath)}</span>
@@ -626,7 +721,7 @@ export default function IdeServiceView({
         {activePath && activeFile && (
           <div className="ide-editor-toolbar">
             <div className="ide-breadcrumb">
-              <code>/workspace{activePath}</code>
+              <code title={'/workspace' + activePath}>{compact ? activePath.split('/').at(-1) : '/workspace' + activePath}</code>
               <span className="ide-lang-pill">{activeLanguage}</span>
               <span className={`ide-status-chip${activeFile.dirty ? ' is-dirty' : ' is-clean'}`}>
                 {activeFile.dirty ? ui('스테이징 · 미저장') : ui('스테이징 · 저장됨')}
@@ -651,7 +746,7 @@ export default function IdeServiceView({
                 onClick={handleToggleDiskDiff}
                 title={ui('스테이징 버퍼와 실제 VM 디스크(/workspace) 내용 비교')}
               >
-                {ui(showDiskDiff ? '에디터로' : '디스크와 비교')}
+                {ui(showDiskDiff ? '에디터로' : compact ? '비교' : '디스크와 비교')}
               </button>
               {isRunnableLanguage(activeLanguage) && canExecute && (
                 <button type="button" className="ide-small-btn" disabled={running} onClick={handleRunActiveFile}>
@@ -667,7 +762,7 @@ export default function IdeServiceView({
                     disabled={activeFile.saving}
                     onClick={() => handleSave(activePath)}
                   >
-                    {ui(activeFile.saving ? '저장 중…' : 'VM 저장 (Ctrl+S)')}
+                    {ui(activeFile.saving ? '저장 중…' : compact ? '저장' : 'VM 저장 (Ctrl+S)')}
                   </button>
                   <button
                     type="button"
@@ -726,14 +821,22 @@ export default function IdeServiceView({
                 awareness={activeFile.awareness}
                 onSave={() => { if (canWrite) void handleSave(activePath); }}
                 onRun={() => { if (canExecute) void handleRunActiveFile(); }}
-                onCursorChange={cursor => ideStore.sendAwareness(activePath, cursor)}
+                onCursorChange={(cursor, readSelection) => {
+                  ideStore.sendAwareness(activePath, cursor);
+                  const excerpt = recipient && readSelection ? Array.from(readSelection()).slice(0,2000).join('') : null;
+                  if (recipient) setSelection({path:activePath, range:cursor, excerpt});
+                }}
               />
             )
           ) : (
             <div className="ide-welcome-screen">
               <div className="ide-welcome-icon"><Icon name="code" size={32} /></div>
               <h3>{ui('FreLog VM Studio IDE')}</h3>
+              {activePath && !activeSession && <button className="ide-small-btn" onClick={()=>handleOpenFile(activePath)}>{ui('파일 다시 열기 ·')} {baseName(activePath)}</button>}
               <p>{ui('왼쪽 파일 탐색기에서 /workspace 파일을 열어 실시간 공동 편집을 시작하세요.')}</p>
+              {compact && <button type="button" className="ide-small-btn is-primary" onClick={() => selectPanel('explorer')}>
+                <Icon name="folder" size={14} />{ui('파일 탐색기 (/workspace)')}
+              </button>}
               <ul>
                 <li>{ui('파일 열기 시 뮤텍스 동시성 락으로 VM에서 1회만 스테이징 영역에 적재됩니다.')}</li>
                 <li>{ui('여러 참여자가 동시에 편집할 때 경량 Yjs CRDT로 실시간 동기화됩니다.')}</li>

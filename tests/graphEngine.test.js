@@ -212,3 +212,24 @@ test('Canvas graph object creation is frameless, WebGPU-eligible, and validated 
     },
   }), {}, 'default'), /수식 그래프/);
 });
+
+test('WebGPU curve programs skip CPU sampling and retain hover and fallback geometry', () => {
+  const compiled = compileGraphExpressions(['a=2', 'y=a*sin(x)+x^2', 'x=3y'].map((latex, id) => ({
+    id: String(id), latex, visible: true,
+  })));
+  const gpu = buildGraphGeometry2D(compiled, DEFAULT_GRAPH_VIEW, 500, 400, false, true);
+  assert.deepEqual(gpu.gpuCurves.map(c => c.flipped), [false, true]);
+  assert.equal(gpu.curveSegments.length, 0);
+  assert.deepEqual(gpu.hitCurves[0].sample(1, 0), [1, 2 * Math.sin(1) + 1]);
+  assert.deepEqual(gpu.hitCurves[1].sample(0, 2), [6, 2]);
+  assert.ok(gpu.fallback().curveSegments.length > 0);
+});
+
+test('complex and oversized expressions stay on the CPU alongside accelerated curves', () => {
+  const compiled = compileGraphExpressions(['y=cos(x)', 'y={x<0:-x,x}', 'y=x+[1,2]', 'y=x' + '+1'.repeat(100)]
+    .map((latex, id) => ({ id: String(id), latex, visible: true })));
+  const mixed = buildGraphGeometry2D(compiled, DEFAULT_GRAPH_VIEW, 500, 400, false, true);
+  assert.equal(mixed.gpuCurves.length, 1);
+  assert.ok(mixed.curveSegments.length > 0);
+  assert.equal(mixed.fallback().gpuCurves.length, 0);
+});

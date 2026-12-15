@@ -911,11 +911,67 @@
 }
 
 @media (max-width: 960px) {
-  .channel-service-members {
-    display: none;
-  }
   .channel-service-sidebar {
     width: 220px;
     flex-basis: 220px;
   }
+}
+
+.channel-service-main { container: chat / inline-size; }
+.channel-main-title { flex: 1; }
+.channel-main-actions { flex: none; }
+.channel-composer-dock .mention-composer-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.channel-composer-dock .mention-input-wrap { min-width: 0; flex: 1; }
+.channel-composer-dock .mention-composer textarea {
+  display: block;
+  max-height: 24dvh;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+.channel-composer-dock .chat-attach-button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--ink-strong);
+  cursor: pointer;
+}
+.channel-composer-dock .mention-compose-actions span { display: none; }
+.channel-composer-dock .mention-compose-actions button {
+  min-height: 36px;
+  white-space: nowrap;
+  background: var(--studio-accent);
+  font-size: 12px;
+}
+.channel-voice-stage { overflow: auto; }
+.channel-voice-stage-controls { flex-wrap: wrap; max-width: 100%; }
+@container chat (max-width: 670px) {
+  .channel-main-header { gap: 8px; padding: 0 12px; }
+  .channel-main-pill, .channel-main-actions .channel-header-btn span { display: none; }
+  .channel-message-search { width: 132px; }
+  .channel-header-btn { min-width: 34px; min-height: 34px; }
+}
+@container chat (max-width: 510px) {
+  .channel-main-header { flex-wrap: wrap; height: auto; padding: 8px 10px; }
+  .channel-main-actions { display: contents; }
+  .channel-message-search { order: 1; width: 100%; }
+  .channel-main-header > .channel-header-btn span { display: none; }
+  .channel-main-title { gap: 4px; }
+  .channel-composer-dock { padding: 10px; }
+  .channel-voice-stage { padding: 12px; }
+  .channel-voice-stage-controls { padding: 8px; gap: 6px; }
+  .channel-empty-welcome { padding: 24px 12px; }
+}
+.channel-voice-grid {
+  min-height: 150px;
+  align-content: safe center;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
 }

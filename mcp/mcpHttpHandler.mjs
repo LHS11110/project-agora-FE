@@ -57,7 +57,7 @@ function writeCors(req, res, allowedOrigins) {
     res.setHeader('Vary', 'Origin');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, Mcp-Session-Id, Authorization, X-Agora-Canvas-Id');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, Mcp-Session-Id, Authorization, X-Agora-Canvas-Id, X-Agora-User-Token');
   res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id');
 }
 
@@ -84,6 +84,26 @@ tools.push({
     },
   },
 });
+
+for (const image of [false, true]) {
+  tools.push({
+    name: image ? 'canvas_ide_capture' : 'canvas_ide_context',
+    description: image ? 'Read a screenshot explicitly shared with this account within 60 seconds. Never starts a capture.'
+      : 'List IDE tabs, active paths and selections shared with this account. Positions are 1-based, end exclusive.',
+    inputSchema: { type: 'object', additionalProperties: false, required: image ? ['userId'] : [],
+      properties: { userId: { type: 'string', pattern: '^[1-9][0-9]{0,9}$' } } },
+  });
+}
+
+for (const image of [false, true]) {
+  tools.push({
+    name: image ? 'canvas_capture' : 'canvas_context',
+    description: image ? 'Read a screenshot explicitly shared with this account within 60 seconds. Never starts a capture.'
+      : 'Read the issuer’s shared canvas viewport, pointer, selected object IDs and code or notebook ranges. Positions are 1-based, end exclusive.',
+    inputSchema: { type: 'object', additionalProperties: false, required: image ? ['userId'] : [],
+      properties: { userId: { type: 'string', pattern: '^[1-9][0-9]{0,9}$' } } },
+  });
+}
 
 for (const send of [false, true]) {
   tools.push({
@@ -121,8 +141,9 @@ export function createMcpHttpHandler({ allowedOrigins = [], apiBaseUrl = process
     if (req.method !== 'POST') return send(405);
     const token = /^Bearer (.+)$/i.exec(req.headers.authorization || '')?.[1];
     const canvasId = req.headers['x-agora-canvas-id'];
-    if (!serviceToken.test(token || '') || !/^[1-9]\d*$/.test(canvasId || '')) return send(401, { error: 'Canvas credentials required' });
-    const dispatch = dispatcher({ apiBaseUrl, canvasId, token, password: null });
+    const userToken = req.headers['x-agora-user-token'];
+    if (!userToken || !serviceToken.test(token || '') || !/^[1-9]\d*$/.test(canvasId || '')) return send(401, { error: 'Canvas credentials required' });
+    const dispatch = dispatcher({ apiBaseUrl, canvasId, token, userToken, password: null });
     try {
       const body = await readJsonBody(req);
       if (Array.isArray(body)) {

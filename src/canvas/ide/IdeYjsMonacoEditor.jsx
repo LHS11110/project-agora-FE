@@ -113,7 +113,7 @@ export default function IdeYjsMonacoEditor({
             startCol: sel.startColumn,
             endLine: sel.endLineNumber,
             endCol: sel.endColumn,
-          });
+          }, () => model.getValueInRange(sel));
         }));
 
         editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
@@ -265,6 +265,12 @@ export default function IdeYjsMonacoEditor({
           aria-label={ui('코드 편집')}
           readOnly={readOnly}
           value={fallbackValue}
+          onSelect={e=>{
+            const input=e.currentTarget;
+            const pos=index=>input.value.slice(0,index).split('\n');
+            const a=pos(input.selectionStart), b=pos(input.selectionEnd);
+            onCursorChange?.({startLine:a.length,startCol:a.at(-1).length+1,endLine:b.length,endCol:b.at(-1).length+1}, () => input.value.slice(input.selectionStart,input.selectionEnd));
+          }}
           onChange={e => {
             setFallbackValue(e.target.value);
             session?.applyLocalText(e.target.value);

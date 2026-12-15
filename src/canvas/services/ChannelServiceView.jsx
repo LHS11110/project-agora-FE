@@ -1,3 +1,4 @@
+import ServicePanel, { useServiceWidth } from './ServicePanel.jsx';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ui, intlLocale } from '../../i18n/locale.js';
 import { useUiLocale } from '../../i18n/useUiLocale.js';
@@ -101,10 +102,17 @@ export default function ChannelServiceView({
   const pendingRef = useRef([]);
   const dragDepth = useRef(0);
 
+  const [layoutRef, width] = useServiceWidth();
+  const compact = width < 800;
+  const [drawer, setDrawer] = useState('');
+  useEffect(() => { setDrawer(''); }, [compact]);
   const [pane, setPane] = useState(() => (voice?.state.active ? 'voice' : 'text'));
   const [channelQuery, setChannelQuery] = useState('');
   const [messageQuery, setMessageQuery] = useState('');
+  const rosterOverlay = width < 1140;
+  useEffect(() => { if (!rosterOverlay) setDrawer(''); }, [rosterOverlay]);
   const [showMembers, setShowMembers] = useState(true);
+  const membersVisible = rosterOverlay ? drawer === 'members' : showMembers;
   const [copiedId, setCopiedId] = useState(null);
   const [pendingMedia, setPendingMedia] = useState([]);
   const [mediaNotice, setMediaNotice] = useState('');
@@ -279,9 +287,10 @@ export default function ChannelServiceView({
   const voiceParticipantCount = (voiceState?.participants?.length || 0) + (voiceState?.active ? 1 : 0);
 
   return (
-    <div className="channel-service-layout" data-testid="channel-service-view">
+    <div ref={layoutRef} className="channel-service-layout" data-testid="channel-service-view">
       {/* Left Discord-style server/channel sidebar */}
-      <aside className="channel-service-sidebar" aria-label={ui('채널 목록')}>
+      <ServicePanel compact={compact} open={!compact || drawer === 'channels'}
+        onDismiss={() => setDrawer('')} className="channel-service-sidebar" label={ui('채널 목록')}>
         <div className="channel-sidebar-header">
           <div className="channel-sidebar-server">
             <span className="channel-server-badge">{(canvasName || 'A').slice(0, 1).toUpperCase()}</span>
@@ -315,12 +324,16 @@ export default function ChannelServiceView({
                 canManage={channels.canManage}
                 groupAccess={channels.groupAccess}
                 onSelect={id => {
+                  setDrawer('');
                   channels.selectText(id);
                   setPane('text');
                 }}
                 onCreate={(type, name, categoryId, accessGroups) => {
                   const ok = channels.create(type, name, categoryId, accessGroups);
-                  if (ok) setPane(type === 'voice' ? 'voice' : 'text');
+                  if (ok) {
+                    setDrawer('');
+                    setPane(type === 'voice' ? 'voice' : 'text');
+                  }
                   return ok;
                 }}
                 onRename={channels.rename}
@@ -343,13 +356,17 @@ export default function ChannelServiceView({
                 canManage={channels.canManage}
                 groupAccess={channels.groupAccess}
                 onSelect={id => {
+                  setDrawer('');
                   if (voiceState?.active) voiceCall?.join(id);
                   else voiceCall?.setChannel(id);
                   setPane('voice');
                 }}
                 onCreate={(type, name, categoryId, accessGroups) => {
                   const ok = channels.create(type, name, categoryId, accessGroups);
-                  if (ok) setPane(type === 'voice' ? 'voice' : 'text');
+                  if (ok) {
+                    setDrawer('');
+                    setPane(type === 'voice' ? 'voice' : 'text');
+                  }
                   return ok;
                 }}
                 onRename={channels.rename}
@@ -369,7 +386,7 @@ export default function ChannelServiceView({
         <div className="channel-user-dock">
           {voiceState?.active && (
             <div className="channel-voice-status-bar">
-              <button type="button" className="channel-voice-status-info" onClick={() => setPane('voice')}>
+              <button type="button" className="channel-voice-status-info" onClick={() => { setDrawer(''); setPane('voice'); }}>
                 <span className="channel-voice-connected-label">
                   <i aria-hidden="true" />
                   {ui(voiceState.reconnecting ? '통화 재연결 중…' : '음성 연결됨')}
@@ -414,6 +431,7 @@ export default function ChannelServiceView({
                 onClick={() => {
                   if (voiceState?.active) voiceCall?.mute();
                   else {
+                    setDrawer('');
                     setPane('voice');
                     voiceCall?.join(voiceState?.channel || 'general');
                   }
@@ -430,13 +448,13 @@ export default function ChannelServiceView({
               >
                 <Icon name={voiceState?.deafened ? 'volumeOff' : 'volume'} size={15} />
               </button>
-              <button type="button" title={ui('캔버스 설정')} onClick={onOpenSettings}>
+              <button type="button" title={ui('캔버스 설정')} onClick={() => { setDrawer(''); onOpenSettings?.(); }}>
                 <Icon name="settings" size={15} />
               </button>
             </div>
           </div>
         </div>
-      </aside>
+      </ServicePanel>
 
       {/* Center Main Area: Text Chat OR Voice/Screen Stage */}
       <main
@@ -470,6 +488,8 @@ export default function ChannelServiceView({
         }}
       >
         <header className="channel-main-header">
+          {compact && <button type="button" className="channel-header-btn" aria-label={ui('채널 목록')}
+            onClick={() => setDrawer('channels')}><Icon name="chat" size={17} /><span>{ui('채널 목록')}</span></button>}
           <div className="channel-main-title">
             <Icon name={pane === 'voice' ? 'volume' : 'hash'} size={18} />
             <h2>{pane === 'voice' ? (activeVoiceChannel?.name || ui('일반 통화')) : (activeTextChannel?.name || ui('일반 채팅'))}</h2>
@@ -497,6 +517,7 @@ export default function ChannelServiceView({
             <button
               type="button"
               className="channel-header-btn"
+              aria-label={ui(pane === 'text' ? '통화 스테이지' : '채팅으로')}
               onClick={() => setPane(pane === 'text' ? 'voice' : 'text')}
             >
               <Icon name={pane === 'text' ? 'microphone' : 'chat'} size={14} />
@@ -513,9 +534,9 @@ export default function ChannelServiceView({
             </button>
             <button
               type="button"
-              className={`channel-header-btn${showMembers ? ' is-active' : ''}`}
-              aria-pressed={showMembers}
-              onClick={() => setShowMembers(v => !v)}
+              className={`channel-header-btn${membersVisible ? ' is-active' : ''}`}
+              aria-pressed={membersVisible}
+              onClick={() => rosterOverlay ? setDrawer('members') : setShowMembers(v => !v)}
               title={ui('멤버 목록')}
             >
               <Icon name="user" size={14} />
@@ -845,12 +866,12 @@ export default function ChannelServiceView({
       </main>
 
       {/* Right Member Roster */}
-      {showMembers && (
-        <aside className="channel-service-members" aria-label={ui('참여자 목록')}>
+        <ServicePanel compact={rosterOverlay} right open={rosterOverlay ? drawer === 'members' : showMembers}
+          onDismiss={() => setDrawer('')} className="channel-service-members" label={ui('참여자 목록')}>
           <div className="channel-members-header">
             <strong>{ui('멤버')}</strong>
             {settings?.can_manage && (
-              <button type="button" onClick={onOpenParticipants} title={ui('참여자 관리')}>
+              <button type="button" onClick={() => { setDrawer(''); onOpenParticipants?.(); }} title={ui('참여자 관리')}>
                 <Icon name="settings" size={13} />
               </button>
             )}
@@ -902,8 +923,7 @@ export default function ChannelServiceView({
               </section>
             )}
           </div>
-        </aside>
-      )}
+        </ServicePanel>
     </div>
   );
 }

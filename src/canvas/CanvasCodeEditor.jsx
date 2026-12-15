@@ -1,3 +1,4 @@
+import { canvasEditors } from "./mcp/canvasContext.js";
 import { ui } from '../i18n/locale.js';
 import { useUiLocale } from '../i18n/useUiLocale.js';
 import { useEditingBoundary } from './useEditingBoundary.js';
@@ -65,6 +66,7 @@ export default function CanvasCodeEditor({ value = '', language = 'javascript', 
         ariaLabel: ui('공동 편집 코드 에디터'),
       });
       editorRef.current = editor;
+      canvasEditors.set(hostRef.current, editor);
       const monacoTextarea = editor.getDomNode()?.querySelector('textarea.inputarea');
       if (monacoTextarea) {
         monacoTextarea.id = `${editorId}-monaco`;

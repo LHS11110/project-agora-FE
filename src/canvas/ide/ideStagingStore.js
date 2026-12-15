@@ -962,6 +962,7 @@ export function createIdeStagingStore({ sendRaw, canWrite = () => false, onVisua
   };
 
   return {
+    sendContext: frame => sendRaw?.(frame),
     subscribe: fn => {
       listeners.add(fn);
       return () => listeners.delete(fn);

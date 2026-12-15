@@ -1,0 +1,163 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #0e1625;
+  color: #eef3ff;
+  font:
+    14px/1.6 system-ui,
+    sans-serif;
+}
+header,
+nav,
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+header {
+  padding: 15px 4vw;
+  border-bottom: 1px solid #273547;
+  letter-spacing: 1px;
+}
+header b,
+.row h1,
+.row h2 {
+  margin-right: auto;
+}
+header span,
+small,
+p {
+  color: #aabbd1;
+}
+main {
+  margin: 24px auto;
+  width: min(92vw, 1480px);
+}
+h1 {
+  font-size: 24px;
+  letter-spacing: -0.7px;
+}
+#login {
+  max-width: 460px;
+  margin: 14vh auto;
+  padding: 32px;
+  background: #172438;
+  border-radius: 16px;
+}
+input,
+select,
+button {
+  padding: 9px 12px;
+  border: 1px solid #39485d;
+  border-radius: 7px;
+  background: #19283d;
+  color: inherit;
+  font: inherit;
+  max-width: 100%;
+}
+input {
+  background: #0b1421;
+  min-width: 0;
+  margin: 4px;
+}
+button {
+  cursor: pointer;
+  white-space: nowrap;
+}
+button:hover,
+button[aria-pressed='true'],
+form button {
+  background: #56e1be;
+  color: #082d31;
+  border-color: #56e1be;
+}
+#cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 12px;
+}
+article {
+  padding: 18px;
+  background: #172438;
+  border: 1px solid #2b3950;
+  border-radius: 12px;
+}
+article strong {
+  display: block;
+  font-size: 23px;
+  margin: 6px 0;
+  font-variant-numeric: tabular-nums;
+}
+progress {
+  width: 100%;
+  accent-color: #5de8c7;
+}
+nav {
+  margin: 26px 0 14px;
+  gap: 6px;
+}
+#view,
+.scroll {
+  overflow: auto;
+}
+table {
+  width: 100%;
+  white-space: nowrap;
+  border-collapse: collapse;
+  font-size: 13px;
+  text-align: left;
+  background: #111d2f;
+}
+th,
+td {
+  border-bottom: 1px solid #26344b;
+  padding: 10px 13px;
+  font-variant-numeric: tabular-nums;
+}
+th {
+  color: #aabbd1;
+  font-weight: 500;
+  background: #1b2a40;
+}
+tr:hover {
+  background: #192c42;
+}
+td button {
+  padding: 4px 10px;
+  margin: 0 2px;
+}
+#error,
+#warnings,
+.danger {
+  color: #ffb18a;
+}
+#error {
+  text-align: center;
+}
+dialog {
+  width: min(760px, 94vw);
+  border: 1px solid #485e78;
+  border-radius: 14px;
+  background: #152336;
+  color: inherit;
+  padding: 20px;
+}
+dialog::backdrop {
+  background: #010815ae;
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: #acf1df;
+}
+dialog label {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+dialog button {
+  margin-right: 6px;
+}

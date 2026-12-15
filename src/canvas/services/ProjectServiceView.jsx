@@ -1,3 +1,4 @@
+import ServicePanel, { useServiceWidth } from './ServicePanel.jsx';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { ui } from '../../i18n/locale.js';
 import { useUiLocale } from '../../i18n/useUiLocale.js';
@@ -517,6 +518,10 @@ export default function ProjectServiceView({
     [records],
   );
 
+  const [layoutRef, width] = useServiceWidth();
+  const compact = width < 800;
+  const [drawer, setDrawer] = useState('');
+  useEffect(() => { setDrawer(''); }, [compact]);
   const [selectedBoardId, setSelectedBoardId] = useState(initialBoardId || boards[0]?.id || '');
   const [nav, setNav] = useState('dashboard');
   const [scheduleMode, setScheduleMode] = useState('timeline');
@@ -620,6 +625,8 @@ export default function ProjectServiceView({
     const createdId = onCreateBoardOnCanvas?.(title);
     if (createdId) {
       setSelectedBoardId(createdId);
+      setDrawer('');
+      setNav('dashboard');
       setNewBoardTitle('');
       setCreatingBoard(false);
     }
@@ -697,9 +704,10 @@ export default function ProjectServiceView({
   };
 
   return (
-    <div className="jira-service-layout" data-testid="project-service-view">
+    <div ref={layoutRef} className="jira-service-layout" data-testid="project-service-view">
       {/* Left Jira-inspired Project Sidebar */}
-      <aside className="jira-sidebar" aria-label={ui('프로젝트 탐색')}>
+      <ServicePanel compact={compact} open={!compact || drawer === 'projects'}
+        onDismiss={() => setDrawer('')} className="jira-sidebar" label={ui('프로젝트 탐색')}>
         <div className="jira-sidebar-board-section">
           <div className="jira-sidebar-heading">
             <span>{ui('프로젝트 보드')}</span>
@@ -736,7 +744,11 @@ export default function ProjectServiceView({
               const selected = board.id === activeBoardId;
               return (
                 <div key={board.id} className={`jira-board-item${selected ? ' is-active' : ''}`}>
-                  <button type="button" className="jira-board-select" onClick={() => setSelectedBoardId(board.id)}>
+                  <button type="button" className="jira-board-select" onClick={() => {
+                    setSelectedBoardId(board.id);
+                    if (nav === 'groups' || nav === 'users') setNav('dashboard');
+                    setDrawer('');
+                  }}>
                     <span className="jira-board-avatar">{(board.title || 'P').slice(0, 1).toUpperCase()}</span>
                     <span className="jira-board-name">{board.title}</span>
                     <small>{count}</small>
@@ -766,7 +778,7 @@ export default function ProjectServiceView({
               type="button"
               className={`jira-nav-item${nav === item.id ? ' is-active' : ''}`}
               aria-current={nav === item.id ? 'page' : undefined}
-              onClick={() => setNav(item.id)}
+              onClick={() => { setNav(item.id); setDrawer(''); }}
             >
               <Icon name={item.icon} size={15} />
               <span>{ui(item.label)}</span>
@@ -784,10 +796,18 @@ export default function ProjectServiceView({
             </button>
           )}
         </div>
-      </aside>
+      </ServicePanel>
 
       {/* Main Content */}
       <main className="jira-main">
+        {compact && (
+          <button type="button" className="jira-mobile-nav" onClick={() => setDrawer('projects')}>
+            <Icon name="table" size={16} />
+            <span>{activeBoard?.title || ui('프로젝트 보드')}</span>
+            <strong>{ui(NAV_ITEMS.find(item => item.id === nav)?.label || '프로젝트')}</strong>
+            <Icon name="chevron" size={14} />
+          </button>
+        )}
         {error && <div className="jira-error-banner" role="alert">{error}</div>}
 
         {/* Group Management View (uses existing canvas GroupManagement + GroupPermissions) */}

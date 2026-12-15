@@ -1,0 +1,14 @@
+[
+  {
+    "project": "agora-backend",
+    "service": "spring",
+    "files": ["../project-agora-BE/docker-compose.backend.yml", "../project-agora-BE/docker-compose.runtime.yml"],
+    "envFile": "/etc/agora/backend.env"
+  },
+  {
+    "project": "agora-broker",
+    "service": "broker",
+    "files": ["../project-agora-Wall/docker-compose.broker.yml"],
+    "envFile": "/etc/agora/broker.env"
+  }
+]

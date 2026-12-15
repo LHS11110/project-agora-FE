@@ -1,3 +1,4 @@
+import { compileCurve } from './graphCompute.js';
 /**
  * 2D & 3D mathematical geometry sampler and mesh builder for the WebGPU graph renderer.
  *
@@ -80,7 +81,8 @@ function extractPointsFromValue(val, out) {
 
 // ---------- 2D Geometry Sampling ----------
 
-export function buildGraphGeometry2D(compiled, view, pixelWidth = 520, pixelHeight = 400, isDark = false) {
+export function buildGraphGeometry2D(compiled, view, pixelWidth = 520, pixelHeight = 400, isDark = false, accelerate = false) {
+  const gpuCurves = [];
   const { xMin, xMax, yMin, yMax } = view;
   const xSpan = Math.max(1e-9, xMax - xMin);
   const ySpan = Math.max(1e-9, yMax - yMin);
@@ -205,6 +207,17 @@ export function buildGraphGeometry2D(compiled, view, pixelWidth = 520, pixelHeig
     const width = Number(entry.item.lineWidth) || 2.4;
     const dash = dashCodeFor(entry.item.style);
     const fillAlpha = Math.max(0.08, Math.min(0.45, Number(entry.item.opacity) || 0.22));
+
+    const code = accelerate && Math.abs(xMin) * 1e-6 < xSpan / sampleCount
+      && Math.abs(yMin) * 1e-6 < ySpan / sampleCount && compileCurve(entry, env);
+    if (code) {
+      const flipped = entry.plotKind === 'explicit_x';
+      gpuCurves.push({ code, rgb, width, dash, flipped });
+      hitCurves.push({ id: entry.id, color: entry.item.color,
+        sample: (x, y) => flipped ? [evalScalarOrArray(entry.ast, env, { y }), y]
+          : [x, evalScalarOrArray(entry.ast, env, { x })] });
+      continue;
+    }
 
     if (entry.plotKind === 'explicit_y') {
       const branches = new Map();
@@ -388,6 +401,8 @@ export function buildGraphGeometry2D(compiled, view, pixelWidth = 520, pixelHeig
 
   return {
     mode: '2d',
+    gpuCurves, sampleCount,
+    fallback: gpuCurves.length ? () => buildGraphGeometry2D(compiled, view, pixelWidth, pixelHeight, isDark) : null,
     gridSegments: new Float32Array(gridSegs),
     fillTriangles: new Float32Array(fillTris),
     curveSegments: new Float32Array(curveSegs),

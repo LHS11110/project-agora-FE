@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Agora · 운영 관리</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/admin.js"></script>
+  </head>
+  <body>
+    <header>
+      <b>AGORA <span> / 운영 관리</span></b
+      ><small>LOCAL · 127.0.0.1</small><button hidden id="exit">잠금</button>
+    </header>
+    <main>
+      <form id="login">
+        <h1>관리자 인증</h1>
+        <p>서버를 시작한 터미널에서 발급한 인증 키를 입력하세요.</p>
+        <input
+          type="password"
+          id="key"
+          required
+          autocomplete="off"
+          placeholder="인증 키"
+          aria-label="인증 키"
+        /><button>연결</button>
+      </form>
+      <p role="alert" id="error"></p>
+      <section hidden id="app">
+        <div class="row">
+          <h1>인프라 현황</h1>
+          <small id="stamp"></small><button id="refresh">새로고침</button>
+        </div>
+        <div id="cards"></div>
+        <p id="warnings"></p>
+        <nav id="tabs"></nav>
+        <div id="view"></div>
+      </section>
+    </main>
+    <dialog id="detail">
+      <div class="row">
+        <h2 id="title"></h2>
+        <button id="close">닫기</button>
+      </div>
+      <div id="content"></div>
+    </dialog>
+  </body>
+</html>

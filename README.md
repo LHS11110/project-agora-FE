@@ -18,6 +18,10 @@ python3 scripts/setup-projects.py --tls-dir /path/to/certificates
 
 [에이전트·봇 계정 발급과 CLI 연결](docs/CANVAS_MCP.md)에서 캔버스별 토큰, 그룹 권한 및 stdio·HTTP 설정을 확인하세요.
 
+## IDE 및 운영 콘솔
+
+[파일과 GitHub 관리, 사용자별 MCP 공유, VM 수명 및 운영 콘솔](docs/IDE_OPERATIONS.md)
+
 ## Kubernetes
 
 [컨테이너 배포와 MCP 제어](docs/KUBERNETES.md)

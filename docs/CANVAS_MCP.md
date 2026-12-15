@@ -53,3 +53,5 @@ Content-Type: application/json
 기존 값 1, 3, 5, 7과 호환하기 위해 비트 0~2는 읽기·쓰기·실행 허용, 3~6은 객체 생성·삭제·채팅·에이전트 생성 제한, 7~8은 이름·설명 변경 허용입니다. 9~63은 확장용으로 남겨 두었습니다. 전체 마스크를 직접 전달할 때는 0x로 시작하는 16자리 16진수 문자열을 사용하세요.
 
 컨테이너 배포와 복제본 관리는 [Kubernetes 설정과 canvas_kubernetes 사용법](KUBERNETES.md)을 참고하세요.
+
+[사용자별 IDE 선택 영역과 화면 공유](IDE_OPERATIONS.md)에서 `canvas_ide_context` 및 `canvas_ide_capture` 사용법을 확인하세요.
