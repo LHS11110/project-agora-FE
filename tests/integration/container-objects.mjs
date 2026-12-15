@@ -26,12 +26,12 @@ function kubernetes(body){
  return deployment;
 }
 // A small stand-in for the container service in the canvas VM.
-const vm={containers:{},images:{}};
+const vm={containers:{},images:{}};let hold=false;
 function containers(body){
  requests.push(body);
  switch(body.operation){
   case 'status':{
-   for(const state of Object.values(vm.containers))if(state.job?.status==='pulling'){state.job={status:'starting'};}else if(state.job?.status==='starting'){state.status='running';state.job={status:'done'};vm.images['python:3.12-slim']={status:'ready',reference:'docker.io/library/python:3.12-slim',size:45_000_000};}
+   for(const state of Object.values(vm.containers))if(state.job?.status==='pulling'&&!hold){state.job={status:'starting'};}else if(state.job?.status==='starting'){state.status='running';state.job={status:'done'};vm.images['python:3.12-slim']={status:'ready',reference:'docker.io/library/python:3.12-slim',size:45_000_000};}
    return {vm:'running',containers:Object.fromEntries(body.containers.map(id=>[id,vm.containers[id]||{status:'missing'}])),images:Object.fromEntries(body.images.map(ref=>[ref,vm.images[ref]||{status:'missing',reference:'docker.io/library/'+ref}]))};
   }
   case 'start':vm.containers[body.objectId]={status:'missing',image:'docker.io/library/python:3.12-slim',job:{status:'pulling'}};return {container:body.objectId,job:{status:'queued'}};
@@ -140,7 +140,24 @@ try{
  await page.screenshot({path:`${shots}/container-objects-running.png`});
  await box.getByRole('button',{name:'중지',exact:true}).click();
  await page.waitForFunction(()=>window.frelogCanvas.read().items?.box?.containerState?.status==='exited',{},{timeout:20000});
+
+ // A start can be called off while its image is fetched, and the object says so at once.
+ hold=true;
+ const startAgain=box.getByRole('button',{name:'시작',exact:true});await startAgain.waitFor();await startAgain.click();
+ await page.waitForFunction(()=>window.frelogCanvas.read().items?.box?.containerState?.job==='pulling',{},{timeout:20000});
+ await box.getByRole('button',{name:'취소',exact:true}).click();
+ await page.waitForFunction(()=>{const s=window.frelogCanvas.read().items?.box?.containerState;return s&&!s.job;},{},{timeout:3000});
+ await startAgain.waitFor();hold=false;
+ // Deleting the object names its container to the server, which stops it; undoing within a moment does not.
+ await page.keyboard.press('Escape');await page.mouse.click(720,760);
+ const at=await box.boundingBox();await page.mouse.click(at.x+90,at.y+14);await page.locator('[data-item-id="box"].selected').waitFor();
+ await page.keyboard.press('Delete');await page.waitForFunction(()=>!window.frelogCanvas.read().items.box);
+ await page.keyboard.press('Control+z');await page.waitForFunction(()=>window.frelogCanvas.read().items.box);
+ await page.waitForTimeout(5800);assert.equal(requests.filter(r=>r.operation==='prune').length,0);
+ await page.mouse.click(720,760);await page.mouse.click(at.x+90,at.y+14);await page.locator('[data-item-id="box"].selected').waitFor();
+ await page.keyboard.press('Delete');await page.waitForFunction(()=>!window.frelogCanvas.read().items.box);
+ await page.waitForTimeout(5800);assert.deepEqual(requests.filter(r=>r.operation==='prune').map(r=>r.containers),[['box']]);
  assert.ok(requests.filter(r=>r.operation==='status').every(r=>!('passwordGrant' in r)||r.passwordGrant==null));
  assert.deepEqual(errors,[]);
- console.log('PASS container objects: empty container, connect image, start with environment, exec, logs, stop, shared state');
+ console.log('PASS container objects: empty container, connect image, start with environment, exec, logs, stop, cancel, deletion, shared state');
 }finally{await browser.close();}

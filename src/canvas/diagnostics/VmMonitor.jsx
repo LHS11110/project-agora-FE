@@ -5,7 +5,7 @@ import { ui } from '../../i18n/locale.js';
 import { useUiLocale } from '../../i18n/useUiLocale.js';
 import MetricChart from './MetricChart.jsx';
 import {
-  VM_PHASE_LABELS, createVmMonitor, formatBytes, formatCount, formatDuration, formatPercent, formatRate, latest, vmPhase,
+  VM_PHASE_LABELS, createVmMonitor, formatBytes, formatCount, formatDuration, formatPercent, formatRate, latest, lifetimeText, vmPhase,
 } from './vmMetrics.js';
 import './vm-monitor.css';
 
@@ -63,6 +63,12 @@ function Notice({ state }) {
   return null;
 }
 
+/** How long the VM will stay on. */
+function Lifetime({ state }) {
+  const text = state.vm === 'running' ? lifetimeText(state.lifecycle) : null;
+  return text && <p className="vm-notice" data-vm-lifetime><Icon name="clock" size={12} /> {text}</p>;
+}
+
 /** Compact view in the monitoring panel: four sparklines and the VM's state. */
 export function VmMonitorSection({ request, canExecute }) {
   useUiLocale();
@@ -82,6 +88,7 @@ export function VmMonitorSection({ request, canExecute }) {
   return <section className="vm-section" aria-label={ui('가상 머신 리소스')}>
     <Header state={state} title={ui('가상 머신')} />
     <Notice state={state} />
+    <Lifetime state={state} />
     <div className="vm-cards">
       {cards.map(([title, lines, value, max, format]) => <div className="vm-card" key={title}>
         <span className="vm-card-label">{ui(title)}</span><strong>{state.vm === 'running' && series.t.length ? value : '—'}</strong>
@@ -300,6 +307,7 @@ function VmMonitorWindow({ monitor, onClose }) {
     <nav className="vm-tabs" role="tablist">{TABS.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>{ui(label)}</button>)}</nav>
     <div className="vm-body" role="tabpanel">
       <Notice state={state} />
+      <Lifetime state={state} />
       {state.vm === 'running' && !state.series.t.length && !state.guestError && <p className="vm-notice">{ui('첫 측정값을 기다리는 중…')}</p>}
       <Body state={state} />
     </div>

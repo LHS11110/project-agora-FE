@@ -7,6 +7,12 @@ import { hasNetwork, isNetworkObject, sharedNetworkState } from './networkModel.
 
 const BUSY_POLL_MS = 3000, RUNNING_POLL_MS = 15000, IDLE_POLL_MS = 60000, KICK_MS = 400, NETWORK_SETTLE_MS = 700;
 const MAX_STATUS_IDS = 200;
+// How long a failure stays on an object that nothing else happened to.
+const ERROR_MS = 10 * 60_000;
+// Undoing a deletion within this time leaves the container running.
+const PRUNE_MS = 5000;
+// A drawing the VM could not take is sent again, but not at once.
+const NETWORK_RETRY_MS = 30_000;
 
 /**
  * Runs container and image actions and mirrors the VM's view of them into the
@@ -14,8 +20,8 @@ const MAX_STATUS_IDS = 200;
  *
  * Polling happens only while this participant may execute, the page is
  * visible and the canvas has container objects; it speeds up while an image
- * downloads or builds. A running container's poll also counts as VM activity,
- * so the VM stays up while someone watches it.
+ * downloads or builds. It does not keep the VM up; running containers do, whether
+ * or not anyone watches (the hypervisor asks the VM about them).
  *
  * The network drawn around containers (switches, routers, load balancers and
  * ACLs joined by connectors) is sent to the VM shortly after it changes; the VM
@@ -28,12 +34,20 @@ export function createContainerController({ getItems, request, saveState, canExe
   const references = new Map();
   const listeners = new Set();
   let timer = null, running = false, polling = null, disposed = false, lastError = '';
-  let networkTimer = null, appliedKey = null, applying = null, networkError = '';
+  // Objects acted on: a status asked for before the action ended is older than its result.
+  const stamps = new Map(), acting = new Map();
+  // Containers that may have lost their object, and those the server was already asked about.
+  const gone = new Set(), asked = new Set();
+  let known = null, pruneTimer = null;
+  let networkTimer = null, appliedKey = null, applying = null, networkError = '', networkFailed = null;
 
   const notify = () => { for (const listener of listeners) listener(); };
   // A failed request never reached the VM, so its status cannot clear the error;
   // the error stays until the object's state really changes or someone acts again.
-  const keepsFailure = (previous, next) => previous?.job === 'error' && !next?.job && (previous.status || 'missing') === (next?.status || 'missing');
+  const keepsFailure = (previous, next) => previous?.job === 'error' && !next?.job && (previous.status || 'missing') === (next?.status || 'missing')
+    && !(now() - previous.updatedAt > ERROR_MS);
+  const touch = id => stamps.set(id, (stamps.get(id) || 0) + 1);
+  const stampOf = id => (acting.get(id) ? NaN : stamps.get(id) || 0);
   const withoutError = state => { if (!state) return {}; const { error: _error, job: _job, ...rest } = state; return rest; };
   const entries = () => nodes.update(getItems());
 
@@ -68,14 +82,19 @@ export function createContainerController({ getItems, request, saveState, canExe
     // Set before the first await: a poll that ends at once must still clear it.
     const run = statusOnce();
     polling = run;
-    try { await run; } finally {
+    let late = false;
+    try { late = await run; } finally {
       if (polling === run) polling = null;
       notify();
-      schedule();
+      if (late) kick(); else schedule();
+      // Drawn while the page was hidden, or refused for a passing reason.
+      if (running && networkTimer === null && networkUnsent()) networkTimer = setTimeout(() => { void applyNetwork(); }, NETWORK_SETTLE_MS);
     }
   }
 
+  /** Resolves to true when an object was acted on meanwhile, so its state is still to be read. */
   async function statusOnce() {
+    let late = false;
     try {
       if (!canExecute() || !visible()) return;
       const current = entries();
@@ -89,12 +108,14 @@ export function createContainerController({ getItems, request, saveState, canExe
         const reference = validateImage(item) ? '' : await referenceOf(id, item);
         if (reference) imageRefs.push([id, reference]);
       }
+      const before = new Map([...containers, ...images].map(([id]) => [id, stampOf(id)]));
+      const changed = id => { const same = before.get(id) === stampOf(id); if (!same) late = true; return !same; };
       const result = await request({ operation: 'status', containers: containers.map(([id]) => id), images: [...new Set(imageRefs.map(([, reference]) => reference))], ...(network ? { network: true } : {}) });
       lastError = '';
       const items = getItems();
       for (const [id] of containers) {
         const item = items[id];
-        if (!isContainer(item)) continue;
+        if (!isContainer(item) || changed(id)) continue;
         const previous = item.containerState || null;
         let next = sharedContainerState(result?.containers?.[id], result?.vm);
         // Nothing in the VM for this object: it is an empty (or never started) container.
@@ -105,7 +126,9 @@ export function createContainerController({ getItems, request, saveState, canExe
       }
       for (const [id, reference] of imageRefs) {
         const item = items[id];
-        if (!isContainerImage(item)) continue;
+        if (!isContainerImage(item) || changed(id)) continue;
+        // Given another image while the VM was asked about the previous one.
+        if (references.get(id)?.key !== JSON.stringify(imageSpec(item))) { late = true; continue; }
         const previous = item.imageState || null;
         const next = sharedImageState(result?.images?.[reference], result?.vm, previous);
         if (!next || keepsFailure(previous, next)) continue;
@@ -122,9 +145,45 @@ export function createContainerController({ getItems, request, saveState, canExe
           if (!sameSharedState(next, previous)) saveState(id, 'networkState', next);
         }
       }
+      // Running without an object here: deleted while nobody could tell the VM, or not visible to this participant.
+      const unlisted = (Array.isArray(result?.unlisted) ? result.unlisted : []).filter(id => !asked.has(id));
+      if (unlisted.length) schedulePrune(unlisted);
     } catch (error) {
       lastError = error?.message || String(error);
     }
+    return late;
+  }
+
+  /** A container whose object was deleted has no controls left, and would keep the VM up for good. */
+  function schedulePrune(ids) {
+    for (const id of ids) gone.add(String(id));
+    clearTimeout(pruneTimer);
+    if (disposed) return;
+    pruneTimer = setTimeout(() => {
+      pruneTimer = null;
+      const items = getItems(), ids = [...gone].filter(id => !items[id]).slice(0, MAX_STATUS_IDS);
+      gone.clear();
+      if (!ids.length || !canExecute()) return;
+      for (const id of ids) asked.add(id);
+      // The server stops only those that the canvas itself no longer has.
+      Promise.resolve(request({ operation: 'prune', containers: ids })).catch(() => {});
+    }, PRUNE_MS);
+  }
+
+  /** Looks at once at objects that appeared (pasted, or brought back by an undo). */
+  function membersChanged() {
+    const next = new Map(entries().map(([id, item]) => [id, isContainer(item)]));
+    const previous = known;
+    known = next;
+    if (!previous) return false;
+    for (const [id, container] of previous) {
+      if (next.has(id)) continue;
+      references.delete(id); stamps.delete(id);
+      if (container) schedulePrune([id]);
+    }
+    const appeared = [...next.keys()].filter(id => !previous.has(id));
+    for (const id of appeared) asked.delete(id);
+    return appeared.length > 0;
   }
 
   const kick = () => schedule(KICK_MS);
@@ -133,6 +192,13 @@ export function createContainerController({ getItems, request, saveState, canExe
     const built = getNetwork();
     const basis = getBasis();
     return { topology: built?.topology || null, key: built?.key || '', basis: Number.isSafeInteger(basis) && basis >= 0 ? basis : undefined };
+  }
+
+  function networkUnsent() {
+    if (applying || !canExecute() || !visible()) return false;
+    const { topology, key } = drawnNetwork();
+    if (!topology || key === appliedKey || (appliedKey === null && !hasNetwork(topology))) return false;
+    return !(networkFailed?.key === key && now() - networkFailed.at < NETWORK_RETRY_MS);
   }
 
   /** Sends the drawn network once it stops changing. Nothing is sent before a network was ever drawn. */
@@ -146,10 +212,10 @@ export function createContainerController({ getItems, request, saveState, canExe
     applying = run;
     try {
       const result = await run;
-      appliedKey = key; networkError = '';
+      appliedKey = key; networkError = ''; networkFailed = null;
       return result;
     } catch (error) {
-      networkError = error?.message || String(error);
+      networkError = error?.message || String(error); networkFailed = { key, at: now() };
       return null;
     } finally {
       if (applying === run) applying = null;
@@ -178,16 +244,22 @@ export function createContainerController({ getItems, request, saveState, canExe
     return { id: ids[0], item: image };
   }
 
-  async function act(id, field, optimistic, body) {
-    const previous = getItems()[String(id)]?.[field] || null;
-    if (optimistic) saveState(String(id), field, { ...withoutError(previous), ...optimistic });
+  async function act(id, field, optimistic, body, settled = null) {
+    const key = String(id), stateOf = () => getItems()[key]?.[field] || null;
+    const previous = stateOf();
+    // The last action decides what the object shows; an earlier one may end after it.
+    touch(key); acting.set(key, (acting.get(key) || 0) + 1);
+    const turn = stamps.get(key), last = () => stamps.get(key) === turn;
+    saveState(key, field, { ...withoutError(previous), ...optimistic });
     try {
-      return await request({ objectId: String(id), ...body });
+      const result = await request({ objectId: key, ...body });
+      if (last() && settled) saveState(key, field, settled(withoutError(stateOf() || previous)));
+      return result;
     } catch (error) {
-      const current = getItems()[String(id)]?.[field] || null;
-      saveState(String(id), field, { status: 'missing', ...withoutError(current || previous), job: 'error', error: error?.message || String(error) });
+      if (last()) saveState(key, field, { status: 'missing', ...withoutError(stateOf() || previous), job: 'error', error: error?.message || String(error) });
       throw error;
     } finally {
+      if (acting.get(key) > 1) acting.set(key, acting.get(key) - 1); else acting.delete(key);
       kick();
     }
   }
@@ -207,12 +279,15 @@ export function createContainerController({ getItems, request, saveState, canExe
       if (network.topology) appliedKey = key;
       return result;
     },
-    stop(id) { containerItem(id); return act(id, 'containerState', null, { operation: 'stop' }); },
+    /** Also calls off a start that is still obtaining its image. */
+    stop(id) {
+      containerItem(id);
+      return act(id, 'containerState', { job: 'stopping' }, { operation: 'stop' },
+        state => ({ ...state, status: ['running', 'paused'].includes(state.status) ? 'exited' : state.status || 'missing' }));
+    },
     async remove(id) {
       containerItem(id);
-      const result = await act(id, 'containerState', null, { operation: 'remove' });
-      saveState(String(id), 'containerState', null);
-      return result;
+      return act(id, 'containerState', { job: 'removing' }, { operation: 'remove' }, () => null);
     },
     logs(id, tail = 200) { containerItem(id); return request({ objectId: String(id), operation: 'logs', tail }); },
     exec(id, command) {
@@ -229,13 +304,11 @@ export function createContainerController({ getItems, request, saveState, canExe
     async removeImage(id) {
       const item = imageItem(id), invalid = validateImage(item);
       if (invalid) throw new Error(invalid);
-      const result = await act(id, 'imageState', null, { operation: 'image_remove', image: imageSpec(item) });
-      saveState(String(id), 'imageState', { status: 'missing' });
-      return result;
+      return act(id, 'imageState', { job: 'removing' }, { operation: 'image_remove', image: imageSpec(item) }, () => ({ status: 'missing' }));
     },
     /** The drawn network changed: send it to the VM once it settles. */
     networkChanged() {
-      clearTimeout(networkTimer);
+      clearTimeout(networkTimer); networkTimer = null;
       if (disposed || !running) return;
       networkTimer = setTimeout(() => { void applyNetwork(); }, NETWORK_SETTLE_MS);
     },
@@ -248,10 +321,14 @@ export function createContainerController({ getItems, request, saveState, canExe
       return request({ objectId: String(id), operation: 'network_status' });
     },
     poll,
-    resume() { disposed = false; running = true; schedule(0); },
-    dispose() { disposed = true; running = false; clearTimeout(timer); clearTimeout(networkTimer); listeners.clear(); },
+    resume() { disposed = false; running = true; known = null; asked.clear(); gone.clear(); schedule(0); },
+    dispose() { disposed = true; running = false; clearTimeout(timer); clearTimeout(networkTimer); networkTimer = null; clearTimeout(pruneTimer); listeners.clear(); },
     /** Visible again, or the item set changed: look sooner rather than at the slow interval. */
-    refresh() { if (running && !polling && !timer && entries().length) schedule(KICK_MS); },
+    refresh({ now: atOnce = false } = {}) {
+      if (!running) return;
+      const appeared = membersChanged();
+      if (!polling && entries().length && (atOnce || appeared || !timer)) schedule(KICK_MS);
+    },
     now,
   };
 }

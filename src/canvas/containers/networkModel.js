@@ -210,6 +210,15 @@ export function buildTopology(entries) {
   for (const key of ['switches', 'routers', 'balancers', 'acls']) {
     if (topology[key].length > MAX_NODES) { topology[key].length = MAX_NODES; issues.set('*', ['네트워크 객체가 너무 많습니다.']); }
   }
+  if (topology.containers.length > MAX_NODES) { topology.containers.length = MAX_NODES; issues.set('*', ['네트워크 객체가 너무 많습니다.']); }
+  // The VM refuses a drawing that refers to something left out of it.
+  if (issues.has('*')) {
+    const kept = key => new Set(topology[key].map(node => node.id));
+    const switches = kept('switches'), acls = kept('acls'), members = kept('containers'), ends = new Set([...members, ...kept('routers'), ...kept('balancers')]);
+    // A link without its ACL would be open: it is left out as well.
+    topology.links = topology.links.filter(link => ends.has(link.node) && switches.has(link.switch) && (!link.acl || acls.has(link.acl)));
+    for (const balancer of topology.balancers) balancer.backends = balancer.backends.filter(id => members.has(id));
+  }
   if (topology.links.length > MAX_LINKS) { topology.links.length = MAX_LINKS; issues.set('*', ['네트워크 연결이 너무 많습니다.']); }
 
   const views = new Map();

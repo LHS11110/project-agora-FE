@@ -8,6 +8,7 @@ const browser = await chromium.launch({
   executablePath: '/usr/bin/google-chrome',
   args: [
     '--no-sandbox',
+    ...(process.env.REQUIRE_GPU === '1' ? ['--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : []),
     ...(process.env.AGORA_E2E_HOST_RESOLVER ? [`--host-resolver-rules=${process.env.AGORA_E2E_HOST_RESOLVER}`] : []),
   ],
 });
@@ -29,6 +30,10 @@ const receipts = new Map();
 const errors = [];
 
 function applyOperation(op) {
+  if (op.action === 'translate') {
+    for (const id of op.ids) store[id] = { ...store[id], x: store[id].x + op.dx, y: store[id].y + op.dy };
+    return;
+  }
   if (op.action === 'delete') {
     delete store[op.id];
     return;
@@ -52,6 +57,7 @@ async function createClientContext() {
     viewport: { width: 1520, height: 980 },
     ignoreHTTPSErrors: process.env.AGORA_E2E_INSECURE_LOCAL_TLS === '1',
   });
+  if (process.env.REQUIRE_GPU === '1') await ctx.addInitScript(() => { for (const type of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) { const read = type.prototype.getParameter; type.prototype.getParameter = function (name) { return name === 37446 ? 'Test GPU' : read.call(this, name); }; } });
   await ctx.addInitScript(({ user, token }) => {
     sessionStorage.setItem('frelog.home-intro.v1', 'seen');
     ((t)=>{const f=window.fetch;window.fetch=function(input){return String(input?.url??input).includes('/api/auth/session/refresh')?Promise.resolve(new Response(JSON.stringify({accessToken:t}),{status:200,headers:{'Content-Type':'application/json'}})):f.apply(this,arguments);};})(token);
@@ -109,7 +115,7 @@ async function createClientContext() {
         const touched = {};
         for (const op of data.operations) {
           applyOperation(op);
-          touched[op.id] = op.action === 'delete' ? null : store[op.id];
+          for (const id of op.ids || [op.id]) touched[id] = op.action === 'delete' ? null : store[id];
         }
         revision += 1;
         const commit = {
@@ -161,12 +167,43 @@ try {
   await pageA.waitForFunction(() => document.querySelectorAll('[data-item-id="noteCard"]').length === 0);
   await pageB.waitForFunction(() => document.querySelectorAll('[data-item-id="noteCard"]').length === 0);
 
-  // Clicking empty stage coordinates of hidden noteCard must NOT select it on A or B
+  // A hidden object can be selected by a click, shows its preview to whoever selected it, and goes with the selection
+  const ghost = '[data-item-id="noteCard"].selected.canvas-object-hidden-preview', empty = { x: noteCenter.x, y: noteCenter.y + 330 };
   await pageA.mouse.click(noteCenter.x, noteCenter.y);
-  await pageB.mouse.click(noteCenter.x, noteCenter.y);
-  await pageA.waitForTimeout(150);
-  assert.equal(await pageA.locator('[data-item-id="noteCard"].selected').count(), 0);
-  assert.equal(await pageB.locator('[data-item-id="noteCard"].selected').count(), 0);
+  await pageA.locator(ghost).waitFor();
+  assert.ok(Number(await pageA.locator(ghost).evaluate(el => getComputedStyle(el).opacity)) < 0.5);
+  assert.equal(await pageB.locator('[data-item-id="noteCard"]').count(), 0, 'nobody else sees it');
+  await pageA.locator('.canvas-floating-context-bar').waitFor();
+  if (process.env.AGORA_E2E_SCREENSHOTS) await pageA.screenshot({ path: `${process.env.AGORA_E2E_SCREENSHOTS}/hidden-selected.png` });
+  await pageA.mouse.click(empty.x, empty.y);
+  await pageA.waitForFunction(() => document.querySelectorAll('[data-item-id="noteCard"]').length === 0);
+  // ... by dragging around it, together with a visible one
+  const boxAt = await itemScreenCenter(pageA, 'box1');
+  await pageA.mouse.move(boxAt.x - 160, boxAt.y - 110); await pageA.mouse.down();
+  await pageA.mouse.move(noteCenter.x, noteCenter.y + 60, { steps: 4 }); await pageA.mouse.move(noteCenter.x + 180, noteCenter.y + 110, { steps: 4 }); await pageA.mouse.up();
+  await pageA.locator(ghost).waitFor(); await pageA.locator('[data-item-id="box1"].selected').waitFor();
+  await pageA.mouse.click(empty.x, empty.y);
+  await pageA.waitForFunction(() => document.querySelectorAll('[data-item-id="noteCard"]').length === 0);
+  // ... and moved and deleted like any other, with undo
+  await pageA.mouse.click(noteCenter.x, noteCenter.y); await pageA.locator(ghost).waitFor();
+  const beforeX = store.noteCard.x;
+  await pageA.keyboard.press('ArrowRight'); await pageA.waitForTimeout(400);
+  assert.ok(store.noteCard.x > beforeX, 'the arrow keys move it');
+  await pageA.keyboard.press('Delete'); await pageA.waitForFunction(() => !window.frelogCanvas.read().items.noteCard);
+  await pageA.keyboard.press('Control+z'); await pageA.waitForFunction(() => window.frelogCanvas.read().items.noteCard);
+  await pageA.mouse.click(empty.x, empty.y); await pageA.waitForTimeout(150);
+  // A visible object wins over a hidden one that covers it; Alt reaches the hidden one
+  for (const page of [pageB]) {
+    const at = await itemScreenCenter(page, 'box1');
+    store.cover = { ...structuredClone(store.noteCard), x: store.box1.x, y: store.box1.y, width: store.box1.width, height: store.box1.height, depth: 3 };
+    revision += 1; for (const peer of sockets) peer.send(JSON.stringify({ type: 'canvas_commit', items: { cover: store.cover }, revision, client_id: 'other', author_id: 8, request_count: 1 }));
+    await page.waitForFunction(() => window.frelogCanvas.read().items.cover);
+    await page.mouse.click(at.x, at.y); await page.locator('[data-item-id="box1"].selected').waitFor();
+    assert.equal(await page.locator('[data-item-id="cover"]').count(), 0);
+    await page.keyboard.down('Alt'); await page.mouse.click(at.x, at.y); await page.keyboard.up('Alt');
+    await page.locator('[data-item-id="cover"].selected.canvas-object-hidden-preview').waitFor();
+    await page.keyboard.press('Delete'); await page.waitForFunction(() => !window.frelogCanvas.read().items.cover);
+  }
 
   // Hidden Objects Manager appears in Inspector even with nothing selected
   const hiddenMgr = pageA.getByRole('region', { name: '숨겨진 객체' });
@@ -201,13 +238,14 @@ try {
   if (await previewInMgr.count() && (await previewInMgr.getAttribute('aria-checked')) === 'true') {
     await previewInMgr.click();
   }
-  await pageA.waitForFunction(() => document.querySelectorAll('[data-item-id="box1"]').length === 0);
+  await pageA.waitForFunction(() => document.querySelectorAll('[data-item-id="box1"]:not(.canvas-object-hidden-preview)').length === 0);
   await pageB.waitForFunction(() => document.querySelectorAll('[data-item-id="box1"]').length === 0);
 
-  // Clicking hidden `box1` coordinates on stage must NOT select it on A or B
+  // An object waiting for its reveal can be selected too
   await pageB.mouse.click(boxCenter.x, boxCenter.y);
-  await pageB.waitForTimeout(120);
-  assert.equal(await pageB.locator('[data-item-id="box1"].selected').count(), 0);
+  await pageB.locator('[data-item-id="box1"].selected.canvas-object-hidden-preview').waitFor();
+  await pageB.mouse.click(empty.x, empty.y);
+  await pageB.waitForFunction(() => document.querySelectorAll('[data-item-id="box1"]').length === 0);
 
   // Tune timing inside Object Animation panel (box1 remains editable in Inspector)
   const animDelayInput = pageA.getByLabel('시작 지연 (초)');
@@ -237,7 +275,7 @@ try {
 
   // Clicking "애니메이션 정지" returns `box1` back to hidden
   await pageA.getByRole('button', { name: '애니메이션 정지', exact: true }).click();
-  await pageA.waitForFunction(() => document.querySelectorAll('[data-item-id="box1"]').length === 0);
+  await pageA.waitForFunction(() => document.querySelectorAll('[data-item-id="box1"]:not(.canvas-object-hidden-preview)').length === 0);
   await pageB.waitForFunction(() => document.querySelectorAll('[data-item-id="box1"]').length === 0);
 
   // 4. One-click "지금 애니메이션으로 표시" on a hidden object with effect='none' (noteCard)
@@ -256,7 +294,7 @@ try {
   // 5. Frame presentation step (`Space`) reveals hidden+revealAfterAnimation `animBox` inside `frame1`
   await clickItem(pageA, 'animBox');
   await pageA.getByRole('region', { name: '객체 표시 / 숨김' }).getByRole('checkbox', { name: '애니메이션 재생 후 표시' }).check();
-  await pageA.waitForFunction(() => document.querySelectorAll('[data-item-id="animBox"]').length === 0);
+  await pageA.waitForFunction(() => document.querySelectorAll('[data-item-id="animBox"]:not(.canvas-object-hidden-preview)').length === 0);
   await pageA.mouse.click(noteCenter.x - 180, noteCenter.y); // deselect
   await pageA.getByRole('button', { name: '프레임 내부 보기' }).click();
   await pageA.locator('.portfolio-viewer').waitFor();

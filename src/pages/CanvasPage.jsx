@@ -1,3 +1,4 @@
+import CanvasContextShare from "../canvas/mcp/CanvasContextShare.jsx";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {LiveContentContext,createLiveContentRegistry} from '../canvas/content/LiveContentContext.js';
 import ItemSubset from '../canvas/ItemSubset.js';
@@ -9,6 +10,7 @@ import { isChessShape } from '../canvas/chessShapes.js';
 import usePersonalAnchors from '../canvas/usePersonalAnchors.js';
 import ScreenShareViewer from '../canvas/voice/ScreenShareViewer.jsx';
 import { newFrame, validFrame, validFrameField, createFrameStore, animationGroups, isColorDark } from '../canvas/portfolio/frameModel.js';
+import { createFrameControls } from '../canvas/portfolio/frameControl.js';
 import { groupMember } from '../canvas/userGroups/userGroupModel.js';
 import { AnimationContext, createAnimationStore } from '../canvas/portfolio/animationStore.js';
 import { PORTFOLIO_ID, newPortfolio, defaultAnimation, hasAnimation, validAnimation } from '../canvas/portfolio/portfolioModel.js';
@@ -20,7 +22,7 @@ import { ProjectContext, createProjectStore } from '../canvas/projects/projectSt
 import { validProject, validateProjectLinks, newIssue, newProject, removeProject } from '../canvas/projects/projectModel.js';
 import { createIdeStagingStore } from '../canvas/ide/ideStagingStore.js';
 import { newIdeObject } from '../canvas/ide/ideModel.js';
-import { WORKSPACE_SERVICES, serviceFromLocation, serviceUrl } from '../canvas/services/workspaceServices.js';
+import { serviceFromLocation, serviceUrl } from '../canvas/services/workspaceServices.js';
 import WorkspaceServiceSwitcher from '../canvas/services/WorkspaceServiceSwitcher.jsx';
 const ChannelServiceView = lazy(() => import('../canvas/services/ChannelServiceView.jsx'));
 const ProjectServiceView = lazy(() => import('../canvas/services/ProjectServiceView.jsx'));
@@ -63,15 +65,15 @@ import { createGpuObjectStore } from '../canvas/gpuObjects/gpuObjectStore.js';
 import { useGpuObjects } from '../canvas/gpuObjects/useGpuObjects.js';
 import SceneViewModel from '../canvas/SceneViewModel.js';
 import { itemCount, changeItems } from '../canvas/itemSnapshots.js';
-import { overviewScale } from '../canvas/sceneRepresentation.js';
+import { isOverviewProxy, overviewScale } from '../canvas/sceneRepresentation.js';
 import { useCanvasCamera } from '../canvas/useCanvasCamera.js';
 import { isRasterContent as isRasterText } from '../canvas/plainTextRaster.js';
 import { buildDepthLayers, itemDepth } from '../canvas/itemDepth.js';
-import { hitTestFrameBorder, hitTestVector, needsVectorDom } from '../canvas/vectorHitTest.js';
+import { hitTestFrameBorder, hitTestVector, hitTestWithHidden, needsVectorDom } from '../canvas/vectorHitTest.js';
 import { buildDepthRenderGroups } from '../canvas/depthRenderGroups.js';
 import { LiveMoveSender } from '../canvas/sync/liveMove.js';
 import { useWarmCapture } from '../canvas/gpuObjects/useWarmCapture.js';
-import { ENTRY_MAX_MS, entryCaptureProgress, entryReady, entryTargets, waitingForCapture } from '../canvas/gpuObjects/entryCapture.js';
+import { ENTRY_MAX_MS, entryCaptureProgress, entryReady, ROOM_STEP, ROOM_STEP_MS, viewFirst, waitingDom } from '../canvas/gpuObjects/entryCapture.js';
 import { GpuShellContext } from '../canvas/gpuObjects/GpuShellContext.js';
 import { renderWindow, containsViewport } from '../canvas/renderWindow.js';
 import { handleObjectDoubleClick } from '../canvas/objectDoubleClick.js';
@@ -90,6 +92,7 @@ import { createContainerController } from '../canvas/containers/containerControl
 import { createContainerLinks } from '../canvas/containers/containerModel.js';
 import { createNetworkIndex } from '../canvas/containers/networkModel.js';
 import { useObjectClipboard } from '../canvas/clipboard/useObjectClipboard.js';
+import { CONNECT_PROMPT } from '../canvas/connectors/connectorDraft.js';
 import { MAX_BEND_POINTS, connectorBendPatch, resizeConnectorControls } from '../canvas/connectors/controlPoints.js';
 import { isContentMode, isTextContent } from '../canvas/content/contentPresentation.js';
 import { applyTextColor, colorRangesFromDoc, TEXT_COLOR_MARK } from '../canvas/content/textColors.js';
@@ -190,7 +193,7 @@ import { useCanvasServerChangeQueue } from '../canvas/useCanvasServerChangeQueue
 import { connectorGeometry } from '../components/connectorGeometry.js';
 import FloatingContextToolbar from '../components/canvas/FloatingContextToolbar.jsx';
 import ConnectorCreationPreview from '../components/canvas/ConnectorCreationPreview.jsx';
-import { hasAdvancedStyle, isHideableObject, readObjectStyle, readObjectVisibility, writeObjectVisibilityPatch } from '../canvas/styling/objectStyleModel.js';
+import { hasAdvancedStyle, isHideableObject, isObjectHidden, readObjectStyle, readObjectVisibility, writeObjectVisibilityPatch } from '../canvas/styling/objectStyleModel.js';
 import { BlurBudgetContext } from '../canvas/styling/BlurBudgetContext.js';
 import {
   VisibilityContext,
@@ -198,7 +201,7 @@ import {
   isObjectInvisibleAtTime,
   nextRevealBoundaryDelay,
   shouldOmitFromScene,
-  shouldUseVisibilityDom,
+  shouldUseVisibilityDom, showsWhenSelected,
 } from '../canvas/portfolio/animationReveal.js';
 import { extractStyleBundle, applyStyleBundlePatch, saveCopiedStyle, loadCopiedStyle } from '../canvas/styling/styleClipboard.js';
 import { computeAutoLayoutPatches } from '../canvas/styling/autoLayout.js';
@@ -246,7 +249,7 @@ function CanvasWorkspace() {
   const liveContentIds=useSyncExternalStore(liveContent.subscribe,liveContent.getSnapshot,liveContent.getSnapshot);
   const { token, user } = useAuth();
   const [portfolioViewing, setPortfolioViewing] = useState(false), [portfolioIndex, setPortfolioIndex] = useState(0), [portfolioSettings, setPortfolioSettings] = useState(false), [portfolioLocked, setPortfolioLocked] = useState(false);
-  const frameStore = useMemo(() => createFrameStore(), []), framePages = useSyncExternalStore(frameStore.subscribe, frameStore.getSnapshot, frameStore.getSnapshot);
+  const frameStore = useMemo(() => createFrameStore(), []), framePages = useSyncExternalStore(frameStore.subscribe, frameStore.getPages, frameStore.getPages), allFrames = useSyncExternalStore(frameStore.subscribe, frameStore.getSnapshot, frameStore.getSnapshot);
   const currentFrameRef = useRef(null), presentationPendingRef = useRef(null), presentationBusy = useRef(0), seenCursor = useRef(''), [presentationSending, setPresentationSending] = useState(false);
   const portfolioCamera = useRef(null), autoPortfolioOpened = useRef(false), portfolioViewingRef = useRef(false); portfolioViewingRef.current = portfolioViewing;
   const [watchState, setWatchState] = useState({ users: [], self_id: null, watching_id: null }); const watchingRef = useRef(false); watchingRef.current = Boolean(watchState.watching_id);
@@ -299,7 +302,7 @@ function CanvasWorkspace() {
   useEffect(() => { setKubeId(null); }, [canvasId]);
   useEffect(() => {
     containerController.resume();
-    const visible = () => { if (document.visibilityState === 'visible') containerController.refresh(); };
+    const visible = () => { if (document.visibilityState === 'visible') containerController.refresh({ now: true }); };
     document.addEventListener('visibilitychange', visible);
     return () => { document.removeEventListener('visibilitychange', visible); containerController.dispose(); };
   }, [containerController]);
@@ -526,7 +529,7 @@ function CanvasWorkspace() {
   const [shapeStrokeEnabled, setShapeStrokeEnabled] = useState(true);
   const [shapeBorderWidth, setShapeBorderWidth] = useState(2.5);
   const [connectorVisualStyle, setConnectorVisualStyle] = useState('standard');
-  const [connectionStartId, setConnectionStartId] = useState(null);
+  const [pendingConnectionId, setConnectionStartId] = useState(null);
   const [selectedItemId, setSelectedItemId] = useState(null);
   const [selectedItemIds, setSelectedItemIds] = useState([]);
   const [personalAnchors, setPersonalAnchors] = usePersonalAnchors(canvasId, user);
@@ -601,6 +604,12 @@ function CanvasWorkspace() {
     accessRef, itemsRef, peerMeshRef, wsRef, rtcWsRef, collaborativeDocsRef, collaborativeBaseDocsRef, setToast, setDirtyItems, reconnectRequestRef, motionRef, onItemsPublished: (draft, ids) => { webAssetStore.update(draft, ids); projectStore.update(draft, ids); frameStore.update(draft, ids); animationStore.update(draft, ids); },
   });
   remoteLiveMoveRef.current = { receive: receiveLiveMove, drop: dropLiveMove };
+  // The object a connection starts at, only while it is being connected: another tool
+  // or its deletion ends that, however it came about.
+  const connectionStartId = activeTool === 'connect' && pendingConnectionId != null && items[pendingConnectionId] ? pendingConnectionId : null;
+  useEffect(() => { if (connectionStartId == null) setToast(current => (current === CONNECT_PROMPT ? '' : current)); }, [connectionStartId]);
+  const connectorStyle = useMemo(() => ({ visualStyle: connectorVisualStyle, color: connectorColor, strokeWidth: connectorWidth, headSize: connectorHeadSize, startHead: connectorStartHead, endHead: connectorEndHead }),
+    [connectorVisualStyle, connectorColor, connectorWidth, connectorHeadSize, connectorStartHead, connectorEndHead]);
   projectStore.actions = {
     admin: () => accessRef.current?.is_admin === true,
     settings: () => settingsRef.current,
@@ -721,7 +730,7 @@ function CanvasWorkspace() {
   const runAnimations = (ids, action = 'play') => { const changes = {}, runId = createId(); for (const id of [...new Set(ids)]) { const item = itemsRef.current[id]; if (!item || ['portfolio', 'frame', 'channel'].includes(item.kind)) continue; if (!portfolioWritable(item)) throw Error('선택 객체의 쓰기 권한과 잠금 상태를 확인해주세요.'); const config = item.animation || defaultAnimation(); const vis = readObjectVisibility(item); if (action === 'play' && config.effect === 'none' && !vis.revealAfterAnimation) continue; const effectiveConfig = action === 'play' && config.effect === 'none' && vis.revealAfterAnimation ? ensureRevealAnimationConfig(item) : config; changes[id] = { ...item, ...(effectiveConfig !== config ? { animation: effectiveConfig } : {}), animationPlayback: { runId, action, startedAt: 0, config: effectiveConfig } }; } if (action === 'stop' && portfolioViewingRef.current && currentFrameRef.current && itemsRef.current[currentFrameRef.current]?.kind === 'frame') { const meta = itemsRef.current[PORTFOLIO_ID]; if (meta && portfolioWritable(meta)) changes[PORTFOLIO_ID] = { ...meta, portfolioCursor: { runId, previousRunId: meta.portfolioCursor?.runId || '', frameId: currentFrameRef.current, step: meta.portfolioCursor?.frameId === currentFrameRef.current ? meta.portfolioCursor.step : 0, startedAt: 0 } }; } if (!Object.keys(changes).length && action === 'play') throw Error('재생할 객체에 애니메이션 효과를 먼저 지정해주세요.'); return Object.keys(changes).length ? patchItems(changes) : false; };
   const frameMeta = () => itemsRef.current[PORTFOLIO_ID] || { ...newPortfolio(permission), title: ui('포트폴리오') };
   const showPortfolioPage = (index, publish = true) => {
-    const page = frameStore.getSnapshot()[index], rect = boardRef.current?.getBoundingClientRect(); if (!page || !rect) return;
+    const page = frameStore.getPages()[index], rect = boardRef.current?.getBoundingClientRect(); if (!page || !rect) return;
     const frame = page.frameId && itemsRef.current[page.frameId];
     const bounds = frame ? [{ minX: frame.x, minY: frame.y, maxX: frame.x + frame.width, maxY: frame.y + frame.height }] : page.objectIds.flatMap(id => { const item = itemsRef.current[id]; return item && item.kind !== 'portfolio' ? [objectBounds(item, itemsRef.current, boardSize.width, boardSize.height)] : []; });
     if (!bounds.length) { setToast(ui('이 장면에서 볼 수 있는 객체가 없습니다.')); return; }
@@ -740,13 +749,13 @@ function CanvasWorkspace() {
   const advancePresentation = () => {
     try {
       if (presentationPendingRef.current || Date.now() < presentationBusy.current) return;
-      const page = frameStore.getSnapshot().find(p => p.frameId === currentFrameRef.current) || presentationPages[portfolioIndex]; if (!page) return;
+      const page = frameStore.getPages().find(p => p.frameId === currentFrameRef.current) || presentationPages[portfolioIndex]; if (!page) return;
       if (!page.frameId) { if (portfolioIndex < presentationPages.length - 1) showPortfolioPage(portfolioIndex + 1); return; }
       if (!portfolioWritable(itemsRef.current[page.frameId])) return;
       const meta = frameMeta(); if (itemsRef.current[PORTFOLIO_ID] && !portfolioWritable(meta)) return;
       const cursor = meta.portfolioCursor, step = cursor?.frameId === page.frameId ? cursor.step : 0, groups = animationGroups(page, itemsRef.current);
       if (cursor?.startedAt === 0) return;
-      if (step >= groups.length) { const next = frameStore.getSnapshot().findIndex(p => p.frameId === page.nextFrameId); if (next >= 0) showPortfolioPage(next); else setToast(ui('마지막 프레임입니다.')); return; }
+      if (step >= groups.length) { const next = frameStore.getPages().findIndex(p => p.frameId === page.nextFrameId); if (next >= 0) showPortfolioPage(next); else setToast(ui('마지막 프레임입니다.')); return; }
       const runId = createId(), changes = {}; for (const id of groups[step].ids) { const item = itemsRef.current[id]; if (!portfolioWritable(item)) throw Error('선택 객체의 쓰기 권한과 잠금 상태를 확인해주세요.'); changes[id] = { ...item, animationPlayback: { runId, action: 'play', startedAt: 0, config: { ...item.animation, loop: false } } }; }
       changes[PORTFOLIO_ID] = { ...meta, portfolioCursor: { runId, previousRunId: cursor?.runId || '', frameId: page.frameId, step: step + 1, startedAt: 0 } };
       presentationPendingRef.current = runId; setPresentationSending(true); if (!patchItems(changes)) { presentationPendingRef.current = null; setPresentationSending(false); } setTimeout(() => { if (presentationPendingRef.current === runId) { presentationPendingRef.current = null; setPresentationSending(false); } }, 5000);
@@ -1649,9 +1658,22 @@ function CanvasWorkspace() {
     handle=scheduleIdle(prepare);
     return () => { active = false; controller.abort(); cancelIdle(handle); };
   }, [visibleEntries, spatialRevision, token, cameraMoving]);
+  // Recomputed when the selection or the items change, not on every render (a large
+  // selection made this a join of every selected id per frame).
+  const selectedObjectIdsRef = useRef([]);
+  const selectedObjectIds = useMemo(() => {
+    const next = selectedItemIds.filter(id => Boolean(items[id])), previous = selectedObjectIdsRef.current;
+    if (previous.length === next.length && next.every((id, i) => id === previous[i])) return previous;
+    return (selectedObjectIdsRef.current = next);
+  }, [selectedItemIds, items]);
+  const selectedObjectIdSet = useMemo(() => (selectedObjectIds.length ? new Set(selectedObjectIds) : EMPTY_ID_SET), [selectedObjectIds]);
+  const domSelection = useMemo(() => (selectedObjectIdSet.size > 0 && selectedObjectIdSet.size <= 64 ? selectedObjectIdSet : EMPTY_ID_SET), [selectedObjectIdSet]);
   const previewHiddenEffective = Boolean(previewHiddenObjects && !portfolioViewing && !watchState.watching_id);
+  // While editing, hidden objects can be selected, and selected ones show their preview.
+  const hiddenSelectable = !portfolioViewing && !watchState.watching_id;
+  const shownHidden = hiddenSelectable ? domSelection : EMPTY_ID_SET;
   const revealNow = useMemo(() => Date.now(), [items, revealTick, previewHiddenEffective]);
-  const visibilityContextValue = useMemo(() => ({ previewHidden: previewHiddenEffective }), [previewHiddenEffective]);
+  const visibilityContextValue = useMemo(() => ({ previewHidden: previewHiddenEffective, previewSelected: hiddenSelectable }), [previewHiddenEffective, hiddenSelectable]);
   const visibilitySubset = useRef(null), styleSubset = useRef(null);
   if (!visibilitySubset.current) visibilitySubset.current = new ItemSubset(item => readObjectVisibility(item).hidden);
   if (!styleSubset.current) styleSubset.current = new ItemSubset(item => item.kind !== 'stroke' && hasAdvancedStyle(item));
@@ -1669,45 +1691,42 @@ function CanvasWorkspace() {
   }, [boardSize, spatialIndex, items, spatialRevision, previewHiddenEffective, revealNow]);
   const stageEntries = useMemo(() => {
     if (!hiddenCandidates.length || previewHiddenEffective) return visibleEntries;
-    let omitted = false;
-    for (let i = 0; i < visibleEntries.length; i++) {
-      const item = visibleEntries[i]?.item;
-      if (!item || shouldOmitFromScene(item, { previewHidden: previewHiddenEffective, now: revealNow })) {
-        omitted = true;
-        break;
-      }
-    }
-    return omitted
-      ? visibleEntries.filter(({ item }) => item && !shouldOmitFromScene(item, { previewHidden: previewHiddenEffective, now: revealNow }))
-      : visibleEntries;
-  }, [visibleEntries, previewHiddenEffective, revealNow, hiddenCandidates]);
+    const shown = ({ id, item }) => item && (!shouldOmitFromScene(item, { now: revealNow }) || shownHidden.has(String(id)));
+    return visibleEntries.every(shown) ? visibleEntries : visibleEntries.filter(shown);
+  }, [visibleEntries, previewHiddenEffective, revealNow, hiddenCandidates, shownHidden]);
   const portfolioEntries = useMemo(() => { if (!portfolioViewing) return stageEntries; const ids = new Set(presentationPage?.objectIds || []); return stageEntries.filter(entry => ids.has(entry.id)); }, [stageEntries, portfolioViewing, presentationPage]);
   const pendingEntrance = useMemo(() => portfolioViewing ? new Set(animationGroups(presentationPage, items).slice(cursor?.frameId === presentationPage?.frameId ? cursor?.step || 0 : 0).flatMap(g => g.ids).filter(id => ['fade', 'slide-up', 'slide-left', 'zoom'].includes(items[id]?.animation?.effect)
     // An entrance that is already playing (the presenter's starts before its commit) is no longer pending.
     && items[id]?.animationPlayback?.action !== 'play')) : null, [portfolioViewing, presentationPage, cursor, items]);
   const usesOverview = useMemo(() => portfolioEntries.some(({ item }) => Boolean(item.runtimeRole) || !['shape', 'stroke', 'connector'].includes(item.kind)), [portfolioEntries, items[selectedItemId]?.renderMode]);
   const representationScale = usesOverview ? overviewScale(zoomingActive ? (camera.detailScale ?? camera.scale) : Math.min(camera.scale, camera.detailScale ?? camera.scale)) : 1;
-  // Recomputed when the selection or the items change, not on every render (a large
-  // selection made this a join of every selected id per frame).
-  const selectedObjectIdsRef = useRef([]);
-  const selectedObjectIds = useMemo(() => {
-    const next = selectedItemIds.filter(id => Boolean(items[id])), previous = selectedObjectIdsRef.current;
-    if (previous.length === next.length && next.every((id, i) => id === previous[i])) return previous;
-    return (selectedObjectIdsRef.current = next);
-  }, [selectedItemIds, items]);
-  const selectedObjectIdSet = useMemo(() => (selectedObjectIds.length ? new Set(selectedObjectIds) : EMPTY_ID_SET), [selectedObjectIds]);
-  const domSelection = useMemo(() => (selectedObjectIdSet.size > 0 && selectedObjectIdSet.size <= 64 ? selectedObjectIdSet : EMPTY_ID_SET), [selectedObjectIdSet]);
   // Large selections are drawn as one box, not as an outline per object.
   const outlinedSelection = selectedObjectIdSet.size > OUTLINE_SELECTION_LIMIT ? EMPTY_ID_SET : selectedObjectIdSet;
   // Objects whose DOM has been captured are drawn by the GPU until they are used.
   const gpuStore = useMemo(() => createGpuObjectStore(), []);
   gpuStoreRef.current = gpuStore;
+  const frameEditsRef = useRef(null);
+  frameEditsRef.current = { setLocked: updateItemLocked, setHidden: updateItemHidden };
+  const frameControls = useMemo(() => createFrameControls({
+    getItems: () => itemsRef.current, query: area => spatialIndexRef.current?.query(area) || [], controller: containerController,
+    canWrite: canWriteItem, canExecute: canExecuteItem, isHidden: isObjectHidden, canHide: isHideableObject,
+    setLocked: (...args) => frameEditsRef.current.setLocked(...args), setHidden: (...args) => frameEditsRef.current.setHidden(...args),
+    // The GPU draws the frame from a picture of it, which no longer holds.
+    onChange: id => gpuStore.invalidate(id), notify: text => setToast(text),
+  }), [gpuStore, containerController, canWriteItem, canExecuteItem]);
+  runtimeStore.frames = frameControls;
+  // After the spatial index has taken the same items.
+  useEffect(() => { frameControls.update(items); }, [items, spatialIndex, frameControls]);
   const gpuObjects = useSyncExternalStore(gpuStore.subscribe, gpuStore.getSnapshot, gpuStore.getSnapshot);
   // With a GPU, it draws every object (SceneViewModel `only`). DOM shows only what the
   // GPU cannot: an object being edited, live content, a playing animation, and a
   // capture that failed or has not reached the screen after an edit.
   // Presentations too: animations are played by the GPU (gpuAnimation.js).
   const gpuOnly = gpuStore.enabled;
+  // What the pointer can meet on the GPU: also the last picture of an object being captured again.
+  const drawnByGpu = gpuStore.drawn;
+  // What a connection can start or end at: never something unseen, nor another connection.
+  const connectable = item => item.kind !== 'connector' && (previewHiddenEffective || !isObjectInvisibleAtTime(item, Date.now()));
   gpuStore.keepStale = gpuOnly;
   const peerListRef = useRef(peerList); peerListRef.current = peerList;
   motionRef.current = gpuOnly ? {
@@ -1745,13 +1764,14 @@ function CanvasWorkspace() {
   const visibilityDomIds = useMemo(() => {
     let ids = null;
     for (const [id, item] of hiddenCandidates) {
-      if (item && shouldUseVisibilityDom(item, { previewHidden: previewHiddenEffective, now: revealNow })) {
+      if (item && (shouldUseVisibilityDom(item, { previewHidden: previewHiddenEffective, now: revealNow })
+          || shownHidden.has(String(id)) && showsWhenSelected(item, revealNow))) {
         if (!ids) ids = new Set();
         ids.add(String(id));
       }
     }
     return ids || EMPTY_ID_SET;
-  }, [hiddenCandidates, previewHiddenEffective, revealNow]);
+  }, [hiddenCandidates, previewHiddenEffective, revealNow, shownHidden]);
   const sceneModelRef = useRef(null); if (!sceneModelRef.current) sceneModelRef.current = new SceneViewModel();
   // GPU-only: objects whose DOM is what shows.
   // GPU-only: an entrance the GPU can play waits as an undrawn GPU object (its group's
@@ -1769,8 +1789,8 @@ function CanvasWorkspace() {
   }, [gpuOnly, pendingEntrance, items]);
   useEffect(() => { if (gpuEntrance) moveGroups.pose('present:unseen', gpuEntrance, UNSEEN_POSE); else moveGroups.delete('present:unseen'); }, [gpuEntrance, moveGroups]);
   useEffect(() => () => moveGroups.delete('present:unseen'), [moveGroups]);
-  const paintIds = useMemo(() => new Set([...liveContentIds, ...visibilityDomIds, ...(domEntrance || []), editingId, connectionStartId].filter(id => id != null).map(String)),
-    [liveContentIds, visibilityDomIds, domEntrance, editingId, connectionStartId]);
+  const paintIds = useMemo(() => new Set([...liveContentIds, ...visibilityDomIds, ...(domEntrance || []), editingId].filter(id => id != null).map(String)),
+    [liveContentIds, visibilityDomIds, domEntrance, editingId]);
   // GPU-only: an object just edited keeps its DOM until its new capture is on screen.
   const [editedIds, setEditedIds] = useState(EMPTY_ID_SET);
   const editedAtRef = useRef(new Map()), lastEditingRef = useRef(null);
@@ -1794,8 +1814,9 @@ function CanvasWorkspace() {
   const pointerPositionRef = useRef(null), locatePointer = useCallback(event => pointerPositionRef.current(event), []);
   // Captures depend on these; a change captures everything again (and re-runs the entry wait below).
   const gpuResetKey = `${canvasId}:${theme}:${getLocale()}:${boardSize.width}x${boardSize.height}:${canWriteCanvas}`;
+  const surroundingsRef = useRef(null);
   const hoveredDomId = useGpuObjects({ store: gpuStore, sceneRef, boardRef, active: gpuActive && (gpuOnly || activeTool === 'select'), gpuOnly, items, domIds: inUseIds, world: boardSize, camera, spatialIndex, hitOrder: sceneModelRef.current?.hitOrder, pointerPosition: locatePointer, runtimeStore, editorsByItem,
-    resetKey: gpuResetKey });
+    resetKey: gpuResetKey, inView: () => spatialIndex.query(visibleBounds), surroundings: surroundingsRef });
   // Objects out of view (GPU-only: every object) are captured out of sight (useWarmCapture.js).
   // Otherwise selected or edited objects are looked up by DOM: never give them a hidden twin.
   // A capture that failed or was refused leaves the object to its DOM.
@@ -1803,26 +1824,35 @@ function CanvasWorkspace() {
     const ids = [...gpuStore.refused, ...gpuStore.failed].filter(([id, item]) => items[id] === item).map(([id]) => String(id));
     return ids.length ? new Set(ids) : EMPTY_ID_SET;
   }, [gpuObjects, items, gpuStore]);
-  // The loading screen stays until the objects have their GPU pictures (entryCapture.js).
+  // The loading screen gives way once kept captures have been looked up (entryCapture.js).
   const [entered, setEntered] = useState(false);
-  // New theme, locale or permission: every capture is redone, so wait for them again.
-  const enteredKeyRef = useRef(gpuResetKey);
-  if (enteredKeyRef.current !== gpuResetKey) { enteredKeyRef.current = gpuResetKey; if (entered) setEntered(false); }
+  const enteredKeyRef = useRef(canvasId);
+  if (enteredKeyRef.current !== canvasId) { enteredKeyRef.current = canvasId; if (entered) setEntered(false); }
   // After entry, an object in view without any capture shows its DOM until it has one (entryCapture.js).
   const waitingRef = useRef(EMPTY_ID_SET);
-  const waitingIds = useMemo(() => {
-    if (!gpuOnly || !entered) return EMPTY_ID_SET;
-    if (cameraMoving) return waitingRef.current;
+  const [waitingRoom, setWaitingRoom] = useState(0);
+  const preparedKey = sceneWindow.key, preparedRef = useRef(sceneWindow.bounds); preparedRef.current = sceneWindow.bounds;
+  const waiting = useMemo(() => {
+    if (!gpuOnly || !entered) return { ids: waitingRef.current = EMPTY_ID_SET, more: false, limit: 0 };
     const previous = waitingRef.current;
-    const ids = waitingForCapture(spatialIndex.query(visibleBounds), { store: gpuStore, previous, omit: item => shouldOmitFromScene(item, { previewHidden: previewHiddenEffective, now: Date.now() }) });
-    return waitingRef.current = ids.length === previous.size && ids.every(id => previous.has(id)) ? previous : ids.length ? new Set(ids) : EMPTY_ID_SET;
-    // `spatialIndex` is updated in place: `items` says when it changed.
-  }, [gpuOnly, entered, cameraMoving, items, spatialIndex, visibleBounds, gpuStore, gpuObjects, previewHiddenEffective]);
+    const { ids, more, limit } = waitingDom(viewFirst(spatialIndex, visibleBounds, preparedRef.current), { store: gpuStore, room: waitingRoom, previous, moving: cameraMoving,
+      tiny: item => isOverviewProxy(item, boardSize, camera.scale), omit: item => shouldOmitFromScene(item, { previewHidden: previewHiddenEffective, now: Date.now() }) });
+    waitingRef.current = ids.length === previous.size && ids.every(id => previous.has(id)) ? previous : ids.length ? new Set(ids) : EMPTY_ID_SET;
+    return { ids: waitingRef.current, more, limit };
+    // `spatialIndex` is updated in place: `items` says when it changed. `preparedKey` stands for its bounds.
+  }, [gpuOnly, entered, cameraMoving, items, spatialIndex, visibleBounds, preparedKey, boardSize, camera.scale, gpuStore, gpuObjects, previewHiddenEffective, waitingRoom]);
+  const waitingIds = waiting.ids;
+  useEffect(() => {
+    if (!waiting.more) { if (!waiting.ids.size) setWaitingRoom(0); return undefined; }
+    const timer = setTimeout(() => setWaitingRoom(waiting.limit + ROOM_STEP), ROOM_STEP_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
   const handoverIds = useMemo(() => (editedIds.size || failedIds.size || waitingIds.size ? new Set([...editedIds, ...failedIds, ...waitingIds]) : EMPTY_ID_SET), [editedIds, failedIds, waitingIds]);
   const sceneDomIds = useMemo(() => {
     if (gpuOnly) {
-      if (!paintIds.size && !handoverIds.size && !domSelection.size && hoveredDomId == null) return EMPTY_ID_SET;
-      return new Set([...paintIds, ...handoverIds, ...domSelection, hoveredDomId].filter(id => id != null).map(String));
+      if (!paintIds.size && !handoverIds.size && !domSelection.size && hoveredDomId == null && connectionStartId == null) return EMPTY_ID_SET;
+      // The object a connection starts at keeps its GPU picture: its shell only outlines it.
+      return new Set([...paintIds, ...handoverIds, ...domSelection, hoveredDomId, connectionStartId].filter(id => id != null).map(String));
     }
     if (hoveredDomId == null && !liveContentIds.length && !domSelection.size && !styledDomIds.size && !visibilityDomIds.size && !domEntrance?.size && editingId == null && connectionStartId == null) {
       return EMPTY_ID_SET;
@@ -1831,14 +1861,14 @@ function CanvasWorkspace() {
   }, [gpuOnly, paintIds, handoverIds, hoveredDomId, domSelection, styledDomIds, visibilityDomIds, domEntrance, editingId, connectionStartId, liveContentIds]);
   const sceneIds = useMemo(() => (gpuOnly ? new Set([...paintIds, ...handoverIds])
     : new Set([...visibleEntries.map(entry => String(entry.id)), ...selectedObjectIdSet, ...(editingId == null ? [] : [String(editingId)])])), [gpuOnly, paintIds, handoverIds, visibleEntries, selectedObjectIdSet, editingId]);
-  const warmIds = useWarmCapture({ store: gpuStore, items, active: gpuActive && (gpuOnly || activeTool === 'select'), sceneIds, keepDom: gpuOnly ? sceneIds : sceneDomIds, boardRef, gpuOnly, eager: !entered,
+  const warmIds = useWarmCapture({ store: gpuStore, items, active: gpuActive && (gpuOnly || activeTool === 'select'), sceneIds, keepDom: gpuOnly ? sceneIds : sceneDomIds, boardRef, gpuOnly,
     omit: item => shouldOmitFromScene(item, { previewHidden: previewHiddenEffective, now: Date.now() }),
     center: () => ({ x: (viewportSize.width / 2 - camera.x) / (camera.scale * boardSize.width), y: (viewportSize.height / 2 - camera.y) / (camera.scale * boardSize.height) }) });
   const warmTuples = useMemo(() => warmIds.map(id => [id, items[id], objectBounds(items[id], items, boardSize.width, boardSize.height), null]), [warmIds, items, boardSize]);
   const entryStartRef = useRef(null);
   const entryProgress = useMemo(() => {
     if (entered || !hostStatus.editable || !gpuOnly) return null;
-    return entryCaptureProgress(entryTargets(items, () => spatialIndex.query(visibleBounds)), { store: gpuStore, keepDom: sceneIds,
+    return entryCaptureProgress(spatialIndex.query(visibleBounds), { store: gpuStore, keepDom: sceneIds,
       omit: item => shouldOmitFromScene(item, { previewHidden: previewHiddenEffective, now: Date.now() }) });
   }, [entered, hostStatus.editable, gpuOnly, items, spatialIndex, visibleBounds, gpuStore, gpuObjects, sceneIds, previewHiddenEffective]);
   useEffect(() => {
@@ -1846,14 +1876,15 @@ function CanvasWorkspace() {
     if (!hostStatus.editable) return undefined;
     entryStartRef.current ??= performance.now();
     const waitedMs = performance.now() - entryStartRef.current;
-    if (entryReady({ editable: true, gpuOnly, progress: entryProgress, waitedMs })) { setEntered(true); return undefined; }
+    if (entryReady({ editable: true, gpuOnly, progress: entryProgress, restored: gpuStore.restored, waitedMs })) { setEntered(true); return undefined; }
     const timer = setTimeout(() => setEntered(true), ENTRY_MAX_MS - waitedMs);
     return () => clearTimeout(timer);
-  }, [entered, hostStatus.editable, gpuOnly, entryProgress]);
+  }, [entered, hostStatus.editable, gpuOnly, entryProgress, gpuStore]);
   const entering = !hostStatus.editable || !entered;
   // For measurements (docs/benchmarks): which objects are stand-ins, and what is captured.
   useEffect(() => { const board = boardRef.current; if (board) board.__agoraDiagnostics = { scene: sceneModelRef.current, gpu: gpuStore, waiting: waitingRef }; }, [gpuStore]);
   const gpuOnlySets = useMemo(() => (gpuOnly ? { paint: paintIds, handover: handoverIds } : null), [gpuOnly, paintIds, handoverIds]);
+  sceneModelRef.current.theme = theme;
   const sceneModel = sceneModelRef.current.update(portfolioEntries, items, boardSize, representationScale, sceneDomIds, outlinedSelection, spatialIndex.stats.boundsCalculated, spatialIndex, 'high', gpuActive ? gpuStore : null, gpuOnlySets);
   useEffect(() => {
     if (outlinedSelection === selectedObjectIdSet) { moveVectors.setSelection(null); return; }
@@ -2119,7 +2150,7 @@ function CanvasWorkspace() {
   const sendSettings = (field, value, participant) => { requestSettings(field, value, participant).catch(() => {}); };
 
     const { cancelStageGesture, pointerPosition, startPan, cancelPanInertia, centeredItemPosition, hideCursor, sendCursorPosition, startZoomHold, stopZoomHold, cancelZoomHold, clickZoom, startDrawing, moveDrawing, stopDrawing } = useCanvasStageInteractions({
-      canCreateProject: accessRef.current?.is_admin === true, presentation: portfolioViewing && Boolean(presentationPage?.frameId), canWriteItem, canWriteCanvas, isItemSelectable: (item) => previewHiddenEffective || !isObjectInvisibleAtTime(item),
+      canCreateProject: accessRef.current?.is_admin === true, presentation: portfolioViewing && Boolean(presentationPage?.frameId), canWriteItem, canWriteCanvas, isItemSelectable: (item) => hiddenSelectable || !isObjectInvisibleAtTime(item),
       boardRef, camera, setCamera, activeTool, eraserRef, eraserCursorRef, itemsRef, boardSize, eraserWidth, eraserMode,
       addItem, setToast, setItems, patchItems, refreshSpatialIndex, spatialIndexRef,
       sendStrokeFrameChanges, pendingItemChangesRef, strokeSaveFlushRef,
@@ -2314,11 +2345,7 @@ function CanvasWorkspace() {
       boardRef,
       clearPeerItemGeometryBroadcast,
       connectionStartId,
-      connectorColor,
-      connectorVisualStyle,
-      connectorEndHead,
-      connectorStartHead, connectorHeadSize,
-      connectorWidth,
+      connectorStyle,
       dragRef,
       itemsRef,
       markItemDirty,
@@ -2442,7 +2469,8 @@ function CanvasWorkspace() {
         const remainingIds = [];
         const deletableIds = [];
         for (const id of selectedObjectIds) {
-          if (!previewHiddenEffective && itemsRef.current[id] && isObjectInvisibleAtTime(itemsRef.current[id])) {
+          // A hidden object is deleted only when its preview shows that it is selected.
+          if (!previewHiddenEffective && !shownHidden.has(String(id)) && itemsRef.current[id] && isObjectInvisibleAtTime(itemsRef.current[id])) {
             remainingIds.push(id);
             continue;
           }
@@ -2504,7 +2532,7 @@ function CanvasWorkspace() {
       window.addEventListener('keyup', onKeyUp);
       window.addEventListener('blur', clearSpacePanning);
       return () => { document.removeEventListener('keydown', onDeleteKeyDown, true); window.removeEventListener('keydown', onKeyDown); window.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', clearSpacePanning); };
-    }, [connectionStartId, deleteItems, editingId, finishEditing, previewHiddenEffective, saveCollaborativeItem, selectItems, selectedObjectIds, selectedItemId]);
+    }, [connectionStartId, deleteItems, editingId, finishEditing, previewHiddenEffective, shownHidden, saveCollaborativeItem, selectItems, selectedObjectIds, selectedItemId]);
     useEffect(() => {
       const onBeforeUnload = (event) => {
         const session = hostSessionRef.current;
@@ -2646,6 +2674,7 @@ function CanvasWorkspace() {
     if (!networkIndex.current) networkIndex.current = createNetworkIndex();
     const network = useMemo(() => networkIndex.current.update(items), [items]);
     networkRef.current = network;
+    surroundingsRef.current = useMemo(() => ({ links: containerLinks, views: network.views }), [containerLinks, network]);
     hostRevisionRef.current = () => hostSessionRef.current?.revision;
     useEffect(() => { containerController.networkChanged(); }, [network.key, containerController, containerExecute]);
     const legacyNotebooks = useRef(null);
@@ -3116,15 +3145,19 @@ function CanvasWorkspace() {
 
     return <LiveContentContext.Provider value={liveContent}><WebAssetsContext.Provider value={webAssetStore}><AnimationContext.Provider value={animationStore}><ProjectContext.Provider value={projectStore}><div className={`canvas-app-page${portfolioViewing ? ' portfolio-view' : ''}`} data-active-service={activeService} data-presentation-settings={portfolioSettings} style={portfolioViewing && presentationPage?.frame ? { '--frame-screen-left': `${presentationPage.frame.x * boardSize.width * camera.scale + camera.x}px`, '--frame-screen-top': `${presentationPage.frame.y * boardSize.height * camera.scale + camera.y}px`, '--frame-screen-width': `${presentationPage.frame.width * boardSize.width * camera.scale}px`, '--frame-screen-height': `${presentationPage.frame.height * boardSize.height * camera.scale}px`, '--frame-view-fill': presentationPage.frame.fill || '#fff', '--frame-content-color': isColorDark(presentationPage.frame.fill || '#fff') ? '#f0f1f5' : '#1e2029', '--frame-content-muted': isColorDark(presentationPage.frame.fill || '#fff') ? '#a3a4bb' : '#5f6377' } : undefined} data-frame-view={Boolean(portfolioViewing && presentationPage?.frameId)} data-theme={theme} data-info-collapsed={chrome.collapsed.info}>
       <div style={{ display: 'contents' }} inert={entering && !error ? '' : undefined}>
-        <header className={`canvas-topbar${chrome.collapsed.info ? ' is-collapsed' : ''}`}>
+        <header inert={activeService !== 'canvas' && !error ? '' : undefined} className={`canvas-topbar${chrome.collapsed.info ? ' is-collapsed' : ''}`}>
           <ChromeToggle label={ui("캔버스 정보")} collapsed={chrome.collapsed.info} onToggle={() => chrome.toggle('info')} controls="canvas-info-content" />
           {chrome.collapsed.info && <span className="canvas-chrome-label">{ui("캔버스 정보")}</span>}
           <div id="canvas-info-content" className="canvas-info-content" hidden={chrome.collapsed.info}>
             <div className="canvas-title-group"><div className="canvas-title-copy"><h1 title={canvas?.canvas_name}>{canvas?.canvas_name || ui('캔버스 {id}', { id: canvasId })}</h1></div><WorkspaceServiceSwitcher activeService={activeService} onSelect={switchService} badges={serviceBadges} compact /></div>
-            <div className="canvas-header-right"><div className="canvas-top-right"><LanguageSwitcher />{!chrome.collapsed.info && <button type="button" className={`canvas-monitor-trigger${showMonitoring ? ' is-active' : ''}`} title={ui(showMonitoring ? '모니터링 닫기' : '모니터링')} aria-label={ui(showMonitoring ? '모니터링 닫기' : '모니터링')} aria-pressed={showMonitoring} onClick={toggleMonitoring}><Icon name="chart" size={16} /><span>{ui('모니터링')}</span></button>}{!chrome.collapsed.info && <button type="button" className={`canvas-voice-trigger${voice.state.active ? ' is-active' : ''}`} title={ui(voice.state.active ? '통화 중' : '음성 통화')} aria-label={ui(voice.state.active ? '통화 중' : '음성 통화')} aria-expanded={!panelLayout.handle('chat').collapsed && communicationTab === 'voice'} aria-controls="canvas-communication-panel" onClick={() => { const panel = panelLayout.handle('chat'); if (!panel.collapsed && communicationTab === 'voice') panel.onToggle(); else { setCommunicationTab('voice'); if (panel.collapsed) panel.onToggle(); } }}><Icon name="microphone" size={16} /><span>{ui(voice.state.active ? '통화 중' : '음성 통화')}</span>{voice.state.active && <i aria-hidden="true" />}</button>}<span className={`connection-pill ${connection}`} role="status" aria-live="polite" title={connection === 'connecting' ? ui("다시 연결하는 중입니다. 캔버스 편집은 계속할 수 있고 변경 사항은 연결 후 저장됩니다.") : connection === 'connected' ? ui("서버에 연결되어 변경 사항을 동기화하고 있습니다.") : ui("서버 연결이 해제되었습니다.")}><i />{connection === 'connected' ? ui("연결됨") : connection === 'connecting' ? ui("연결 중") : ui("연결 해제")}</span><CanvasPresenceStack watch={watch} participants={onlineParticipants} token={token} onManage={() => { setShowSettings(false); setShowParticipants(true); }} /><button className="button button-outline canvas-settings-button" onClick={() => { setShowParticipants(false); setShowSettings(true); }}><Icon name="settings" size={17} /><span>{ui("설정")}</span></button></div></div>
+            <div className="canvas-header-right"><div className="canvas-top-right"><LanguageSwitcher />
+            {activeService === 'canvas' && connection === 'connected' && !error && <CanvasContextShare key={canvasId + '-' + user?.user_id}
+              {...{boardRef,itemsRef,selectedItemIds,selectionRef,pointerPosition,sendRaw}}
+              scale={camera.scale} hit={point => hitTestVector(spatialIndex, point, boardSize, camera.scale, vectorHitOrder, representationScale, drawnByGpu)?.id} />}
+            {!chrome.collapsed.info && <button type="button" className={`canvas-monitor-trigger${showMonitoring ? ' is-active' : ''}`} title={ui(showMonitoring ? '모니터링 닫기' : '모니터링')} aria-label={ui(showMonitoring ? '모니터링 닫기' : '모니터링')} aria-pressed={showMonitoring} onClick={toggleMonitoring}><Icon name="chart" size={16} /><span>{ui('모니터링')}</span></button>}{!chrome.collapsed.info && <button type="button" className={`canvas-voice-trigger${voice.state.active ? ' is-active' : ''}`} title={ui(voice.state.active ? '통화 중' : '음성 통화')} aria-label={ui(voice.state.active ? '통화 중' : '음성 통화')} aria-expanded={!panelLayout.handle('chat').collapsed && communicationTab === 'voice'} aria-controls="canvas-communication-panel" onClick={() => { const panel = panelLayout.handle('chat'); if (!panel.collapsed && communicationTab === 'voice') panel.onToggle(); else { setCommunicationTab('voice'); if (panel.collapsed) panel.onToggle(); } }}><Icon name="microphone" size={16} /><span>{ui(voice.state.active ? '통화 중' : '음성 통화')}</span>{voice.state.active && <i aria-hidden="true" />}</button>}<span className={`connection-pill ${connection}`} role="status" aria-live="polite" title={connection === 'connecting' ? ui("다시 연결하는 중입니다. 캔버스 편집은 계속할 수 있고 변경 사항은 연결 후 저장됩니다.") : connection === 'connected' ? ui("서버에 연결되어 변경 사항을 동기화하고 있습니다.") : ui("서버 연결이 해제되었습니다.")}><i />{connection === 'connected' ? ui("연결됨") : connection === 'connecting' ? ui("연결 중") : ui("연결 해제")}</span><CanvasPresenceStack watch={watch} participants={onlineParticipants} token={token} onManage={() => { setShowSettings(false); setShowParticipants(true); }} /><button className="button button-outline canvas-settings-button" onClick={() => { setShowParticipants(false); setShowSettings(true); }}><Icon name="settings" size={17} /><span>{ui("설정")}</span></button></div></div>
           </div>{chrome.collapsed.info && <div className="canvas-folded-language"><LanguageSwitcher /><button type="button" className={`canvas-monitor-trigger${showMonitoring ? ' is-active' : ''}`} title={ui(showMonitoring ? '모니터링 닫기' : '모니터링')} aria-label={ui(showMonitoring ? '모니터링 닫기' : '모니터링')} aria-pressed={showMonitoring} onClick={toggleMonitoring}><Icon name="chart" size={16} /><span>{ui('모니터링')}</span></button><button type="button" className={`canvas-voice-trigger${voice.state.active ? ' is-active' : ''}`} aria-label={ui(voice.state.active ? '통화 중' : '음성 통화')} aria-expanded={!panelLayout.handle('chat').collapsed && communicationTab === 'voice'} aria-controls="canvas-communication-panel" onClick={() => { const panel = panelLayout.handle('chat'); if (!panel.collapsed && communicationTab === 'voice') panel.onToggle(); else { setCommunicationTab('voice'); if (panel.collapsed) panel.onToggle(); } }}><Icon name="microphone" size={16} />{voice.state.active && <i aria-hidden="true" />}</button></div>}
         </header>
-        {error ? <div className="canvas-error-state"><div className="error-art"><Icon name="grid" size={30} /></div><span className="section-kicker">CANVAS CONNECTION</span><h1>{ui("캔버스를 열 수 없어요.")}</h1><p>{error}</p><div><button className="button button-dark" onClick={() => window.location.reload()}>{ui("다시 연결하기")}</button><Link className="button button-outline" to="/search">{ui("캔버스 목록")}</Link></div></div> : <div className="canvas-workspace resizable-workspace" ref={panelLayout.ref} style={panelLayout.style}>
+        {error ? <div className="canvas-error-state"><div className="error-art"><Icon name="grid" size={30} /></div><span className="section-kicker">CANVAS CONNECTION</span><h1>{ui("캔버스를 열 수 없어요.")}</h1><p>{error}</p><div><button className="button button-dark" onClick={() => window.location.reload()}>{ui("다시 연결하기")}</button><Link className="button button-outline" to="/search">{ui("캔버스 목록")}</Link></div></div> : <div className="canvas-workspace resizable-workspace" inert={activeService !== 'canvas' ? '' : undefined} ref={panelLayout.ref} style={panelLayout.style}>
           <ResizablePanel {...toolsHandle}><CanvasToolPanel onOpenAnchors={uiActions.onOpenAnchors} activeTool={activeTool} onSelectTool={uiActions.onSelectTool} color={color} onColorChange={uiActions.onColorChange} onUploadPdf={uiActions.onUploadPdf} onUploadSheet={uiActions.onUploadSheet} onUploadImage={uiActions.onUploadImage} onUploadMedia={uiActions.onUploadMedia} favoriteColors={favoriteColors} onSaveFavorite={uiActions.onSaveFavorite} /></ResizablePanel>
           <CanvasQuickDock anchors={personalAnchors} setAnchors={uiActions.setAnchors} selectedItemIds={selectedItemIds} onNavigateAnchor={uiActions.onNavigateAnchor} allowPageKeys={selectedItemIds.length === 0 && !portfolioViewing} navigationGuard={uiActions.navigationGuard} shortcutGuard={uiActions.shortcutGuard} undoCount={undoCount} onUndo={uiActions.onUndo} canUndo={!watchState.watching_id && hostStatus.editable && editingId == null} canWrite={canWriteCanvas} activeTool={activeTool} onSelectTool={uiActions.onSelectTool} onUploadImage={uiActions.onUploadImage}
             toolsExpanded={!toolsHandle.collapsed} onToggleTools={uiActions.onToggleTools} />
@@ -3134,7 +3167,7 @@ function CanvasWorkspace() {
                 if (!['select', 'connect'].includes(activeTool) || event.button !== 0 || event.target.closest?.('.stage-label, button, input, textarea')) return false;
                 if (activeTool === 'connect') {
                   const frameHit = hitTestFrameBorder(spatialIndex, pointerPosition(event), boardSize, camera.scale);
-                  if (frameHit && (previewHiddenEffective || !isObjectInvisibleAtTime(frameHit.item, Date.now()))) {
+                  if (frameHit && connectable(frameHit.item, frameHit.id)) {
                     if (!capture) return false;
                     objectActions.onPointerDown(event, frameHit.id, frameHit.item);
                     return true;
@@ -3142,9 +3175,14 @@ function CanvasWorkspace() {
                 }
                 const target = event.target.closest?.('.canvas-object');
                 if (capture !== Boolean(target)) return false;
-                const hit = hitTestVector(spatialIndex, pointerPosition(event), boardSize, camera.scale, vectorHitOrder, representationScale, (id, item) => gpuActive && gpuStore.get(id, item));
-                if (!hit || (!previewHiddenEffective && isObjectInvisibleAtTime(hit.item, Date.now()))) return false;
-                if (target) {
+                const now = Date.now(), concealed = item => !previewHiddenEffective && isObjectInvisibleAtTime(item, now);
+                const pick = [spatialIndex, pointerPosition(event), boardSize, camera.scale, vectorHitOrder, representationScale, drawnByGpu];
+                // Objects in the DOM under the pointer are seen: only what lies over them counts.
+                const hit = target && !event.altKey || activeTool !== 'select' || !hiddenSelectable
+                  ? hitTestVector(...pick, { accept: activeTool === 'connect' ? connectable : item => !concealed(item) })
+                  : hitTestWithHidden(...pick, concealed, event.altKey);
+                if (!hit) return false;
+                if (target && !concealed(hit.item)) {
                   const targetId = target.dataset.itemId, below = items[targetId];
                   if (hit.id === targetId || !below || itemDepth(hit.item) < itemDepth(below)) return false;
                   if (itemDepth(hit.item) === itemDepth(below) && (!['shape', 'stroke', 'connector', 'text'].includes(below.kind) || (vectorHitOrder.get(hit.id) || 0) <= (vectorHitOrder.get(targetId) || 0))) return false;
@@ -3168,9 +3206,9 @@ function CanvasWorkspace() {
                 <div className="canvas-world-layer" style={worldLayerOverlayStyle}>
                   <AlignmentGuidesOverlay store={guideStore} width={boardSize.width} height={boardSize.height} />
                   <MoveVectorOverlay store={moveVectors} width={boardSize.width} height={boardSize.height} scale={camera.scale} />
-                  {activeTool === 'connect' && connectionStartId != null && items[connectionStartId] && <ConnectorCreationPreview boardRef={boardRef} itemsRef={itemsRef} startId={connectionStartId} boardSize={boardSize} pointerPosition={pointerPosition} spatialIndex={spatialIndex} vectorHitOrder={vectorHitOrder} cameraScale={camera.scale} representationScale={representationScale} gpuObject={gpuStore.get} />}
-                  {selectedItem && (!isObjectInvisibleAtTime(selectedItem, revealNow) || previewHiddenEffective) && canWriteItem(selectedItem) && !isObjectLocked(selectedItem) && !['connector', 'frame'].includes(selectedItem.kind) && activeTool === 'select' && !editingId && <RotationHandles sceneRef={sceneRef} id={String(primarySelectedItemId)} item={selectedItem} viewSize={boardSize} onPointerDown={startObjectRotation} onPointerMove={moveObject} onPointerUp={stopObjectDrag} />}
-                  {selectionIsSingleGroup && selectedObjectIds.every(id => canWriteItem(items[id]) && !isObjectLocked(items[id]) && (!isObjectInvisibleAtTime(items[id], revealNow) || previewHiddenEffective)) && selectedObjectIds.length > 1 && activeTool === 'select' && !editingId && <GroupRotationHandles sceneRef={sceneRef} ids={selectedObjectIds} items={items} viewSize={boardSize} onPointerDown={startGroupRotation} onPointerMove={moveObject} onPointerUp={stopObjectDrag} />}
+                  {connectionStartId != null && <ConnectorCreationPreview connectorStyle={connectorStyle} connectable={connectable} boardRef={boardRef} itemsRef={itemsRef} startId={connectionStartId} boardSize={boardSize} pointerPosition={pointerPosition} spatialIndex={spatialIndex} vectorHitOrder={vectorHitOrder} cameraScale={camera.scale} representationScale={representationScale} gpuObject={drawnByGpu} />}
+                  {selectedItem && (!isObjectInvisibleAtTime(selectedItem, revealNow) || previewHiddenEffective || hiddenSelectable) && canWriteItem(selectedItem) && !isObjectLocked(selectedItem) && !['connector', 'frame'].includes(selectedItem.kind) && activeTool === 'select' && !editingId && <RotationHandles sceneRef={sceneRef} id={String(primarySelectedItemId)} item={selectedItem} viewSize={boardSize} onPointerDown={startObjectRotation} onPointerMove={moveObject} onPointerUp={stopObjectDrag} />}
+                  {selectionIsSingleGroup && selectedObjectIds.every(id => canWriteItem(items[id]) && !isObjectLocked(items[id]) && (!isObjectInvisibleAtTime(items[id], revealNow) || previewHiddenEffective || shownHidden.has(String(id)))) && selectedObjectIds.length > 1 && activeTool === 'select' && !editingId && <GroupRotationHandles sceneRef={sceneRef} ids={selectedObjectIds} items={items} viewSize={boardSize} onPointerDown={startGroupRotation} onPointerMove={moveObject} onPointerUp={stopObjectDrag} />}
                   {(objectHighlights.size > 0 || highlightPulse) && (
                     <svg className="canvas-object-highlight-layer" width={boardSize.width} height={boardSize.height} aria-hidden="true">
                       {[...new Set([...objectHighlights, ...(highlightPulse ? [highlightPulse.id] : [])])].map(id => {
@@ -3193,7 +3231,7 @@ function CanvasWorkspace() {
               <LaserLayer updaterRef={laserUpdaterRef} activeDrawingRef={laserDrawingRef} width={viewportSize.width} height={viewportSize.height} worldSize={boardSize} camera={camera} />
               <div ref={selectionBoxRef} className="canvas-selection-marquee" style={{ display: 'none', left: 0, top: 0 }} aria-hidden="true" />
               <div ref={creationBoxRef} className="canvas-creation-preview" style={{ display: 'none', left: 0, top: 0 }} aria-hidden="true"><span className="canvas-creation-preview-size" /></div>
-              {selectedObjectIds.length > 0 && (previewHiddenEffective || selectedObjectIds.some((id) => items[id] && !isObjectInvisibleAtTime(items[id], revealNow))) && activeTool === 'select' && editingId == null && !watchState.watching_id && !portfolioViewing && hostStatus.editable && (
+              {selectedObjectIds.length > 0 && (hiddenSelectable || selectedObjectIds.some((id) => items[id] && !isObjectInvisibleAtTime(items[id], revealNow))) && activeTool === 'select' && editingId == null && !watchState.watching_id && !portfolioViewing && hostStatus.editable && (
                 <FloatingContextToolbar
                   selectedIds={selectedObjectIds}
                   items={items}
@@ -3216,7 +3254,7 @@ function CanvasWorkspace() {
               {activeTool === 'anchor' && <div className="draw-cursor-label"><Icon name="anchor" size={13} /> {ui('저장할 위치를 클릭하세요.')}</div>}{activeTool === 'laser' && <div className="draw-cursor-label laser-cursor-label"><Icon name="laser" size={13} />{" " + ui("가리키는 중 · 1.6초 후 사라짐") + ""}</div>}{activeTool === 'pen' && <div className="draw-cursor-label"><Icon name="pen" size={13} />{" " + ui("그리는 중") + ""}</div>}{activeTool === 'eraser' && <div className="draw-cursor-label"><Icon name="eraser" size={13} />{" " + ui("드로잉을 드래그해 지우기") + ""}</div>}{activeTool === 'connect' && <div className="draw-cursor-label"><Icon name="connect" size={13} /> {connectionStartId ? ui("도착 오브젝트 선택") : ui("시작 오브젝트 선택")}</div>}{activeTool === 'link' && !sharePosition && <div className="draw-cursor-label"><Icon name="link" size={13} />{" " + ui("공유 자료를 놓을 위치 선택") + ""}</div>}
             </div>
           </main>
-          <ResizablePanel {...inspectorHandle}><Suspense fallback={null}><CanvasInspectorPanel personalTimer={personalTimerElement} onSaveAnchor={uiActions.onSaveAnchor} portfolioFrames={framePages} portfolioActions={portfolioActions} portfolioViewing={portfolioViewing} spatialIndex={spatialIndex} updateContentSetting={uiActions.updateContentSetting} updateChartItem={uiActions.updateChartItem} onNavigateObject={uiActions.onNavigateObject} onOpenComments={uiActions.onOpenComments} {...{
+          <ResizablePanel {...inspectorHandle}><Suspense fallback={null}><CanvasInspectorPanel personalTimer={personalTimerElement} onSaveAnchor={uiActions.onSaveAnchor} portfolioFrames={allFrames} frameControls={frameControls} canExecuteItem={canExecuteItem} portfolioActions={portfolioActions} portfolioViewing={portfolioViewing} spatialIndex={spatialIndex} updateContentSetting={uiActions.updateContentSetting} updateChartItem={uiActions.updateChartItem} onNavigateObject={uiActions.onNavigateObject} onOpenComments={uiActions.onOpenComments} {...{
             activeTool,
             canvasId,
             canvasParticipants: mentionParticipants,
@@ -3334,10 +3372,9 @@ function CanvasWorkspace() {
               <div className="workspace-service-topbar-left">
                 <div className="workspace-service-title">
                   <strong title={canvas?.canvas_name}>{canvas?.canvas_name || ui('캔버스 {id}', { id: canvasId })}</strong>
-                  <span className="workspace-service-title-badge">
-                    {WORKSPACE_SERVICES.find(s => s.id === activeService)?.shortLabel || activeService}
-                  </span>
                 </div>
+              </div>
+              <div className="workspace-service-topbar-center">
                 <WorkspaceServiceSwitcher activeService={activeService} onSelect={switchService} badges={serviceBadges} />
               </div>
               <div className="workspace-service-topbar-right">
@@ -3357,7 +3394,8 @@ function CanvasWorkspace() {
                 <CanvasPresenceStack watch={watch} participants={onlineParticipants} token={token} onManage={() => { setShowSettings(false); setShowParticipants(true); }} />
                 <button
                   type="button"
-                  className="button button-outline canvas-settings-button"
+                  className="workspace-service-settings-btn"
+                  aria-label={ui('설정')}
                   onClick={() => { setShowParticipants(false); setShowSettings(true); }}
                 >
                   <Icon name="settings" size={17} />
@@ -3416,6 +3454,7 @@ function CanvasWorkspace() {
                 )}
                 {activeService === 'ide' && (
                   <IdeServiceView
+                    agoraToken={token}
                     canvasId={canvasId}
                     ideStore={ideStore}
                     runtimeStore={runtimeStore}
@@ -3473,9 +3512,7 @@ function CanvasWorkspace() {
         {showSettings && <SettingsDialog backgroundColor={backgroundColor} setBackgroundColor={setBackgroundColor} favoriteColors={favoriteColors} saveFavoriteColor={saveFavoriteColor} theme={theme} canvasId={canvasId} image={canvas?.image} token={token} onImageSaved={(image) => setCanvas(current => ({ ...current, image }))} settings={settings} pending={settingsPending} onClose={() => setShowSettings(false)} onUpdate={sendSettings} onRequest={requestSettings} />}
         {showParticipants && <CanvasParticipantsDialog participants={canvasParticipants} token={token} settings={settings} pending={settingsPending} onRequest={requestSettings} onClose={() => setShowParticipants(false)} onAddParticipant={(nickname, tag) => sendSettings('participant_add', null, { nickname, tag_number: tag })} onRemoveParticipant={(person) => sendSettings('participant_remove', null, { nickname: person.nickname, tag_number: person.tag_number })} />}
       </div>
-      {!error && entering && (hostStatus.editable && entryProgress?.total
-        ? <CanvasLoadingStatus overlay message="객체를 미리 그리는 중입니다. ({done}/{total})" values={entryProgress} />
-        : <CanvasLoadingStatus overlay message={hostStatus.editable ? '캔버스를 불러오는 중입니다.' : hostStatus.message} />)}
+      {!error && entering && <CanvasLoadingStatus overlay message={hostStatus.editable ? '캔버스를 불러오는 중입니다.' : hostStatus.message} />}
       {portfolioViewing && presentationPage && <PortfolioViewer portfolio={{ ...items[PORTFOLIO_ID], title: items[PORTFOLIO_ID]?.title || ui('포트폴리오'), portfolioPages: presentationPages }} index={portfolioIndex} onAdvance={advancePresentation} sending={presentationSending} busyUntil={presentationBusy.current} step={cursor?.frameId === presentationPage.frameId ? cursor?.step || 0 : 0} totalSteps={animationGroups(presentationPage, itemsRef.current).length} canAdvance={portfolioWritable(presentationPage.frame || itemsRef.current[PORTFOLIO_ID]) && portfolioWritable(itemsRef.current[PORTFOLIO_ID] || frameMeta())} remainingFrames={(() => { let n = 0, id = presentationPage.nextFrameId; const seen = new Set([presentationPage.frameId]); while (id && !seen.has(id)) { seen.add(id); n++; id = presentationPageById.get(id)?.nextFrameId; } return n; })()} locked={portfolioLocked} onExit={exitPortfolio} />}
     </div></ProjectContext.Provider></AnimationContext.Provider></WebAssetsContext.Provider></LiveContentContext.Provider>;
   }

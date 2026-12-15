@@ -86,6 +86,23 @@ test('GPU-only: DOM shows only for what the GPU cannot draw, and after an edit u
   store.clear();
 });
 
+test('GPU-only: an object used as DOM and left unchanged shows its DOM, never a stand-in, until the GPU has it again', () => {
+  const { state, store, model } = scene();
+  capture(store, 't', text);
+  const used = new Set(['t']);
+  store.setPhase('t', 'dom');
+  state.layer({ dom: used, paint: used });
+  const layer = state.layer({ dom: used, handover: used });
+  assert.equal(model.showsDom('t', text), true);
+  assert.equal(layer.domObjects.length, 1);
+  store.setPhase('t', 'both');
+  const both = state.layer({ dom: used, handover: used });
+  assert.ok(both.vectors.t.__snapshot);
+  store.confirm('t', both.vectors.t.__snapshot);
+  assert.equal(model.showsDom('t', text), false);
+  store.clear();
+});
+
 test('GPU-only: content the GPU cannot draw stays DOM', () => {
   const video = { kind: 'link', mediaType: 'video', url: 'https://example.com/v.mp4', x: 0, y: 0, width: .1, height: .1 };
   const { state, model } = scene(video);

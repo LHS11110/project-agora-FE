@@ -387,7 +387,7 @@ export function useCanvasStageInteractions(options) {
     const start = pointerPosition(event);
     const startClient = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
     const baseIds = event.shiftKey ? selectedItemIds : [];
-    selectionRef.current = { pointerId: event.pointerId, start, startClient, baseIds };
+    selectionRef.current = { pointerId: event.pointerId, start, startClient, baseIds, preview: end => marqueeIds({start, baseIds}, end) };
     sendCursorPosition(event, true);
     setSelectionBox({ left: startClient.x, top: startClient.y, width: 0, height: 0 });
     if (!event.shiftKey) selectItems([]);
@@ -409,6 +409,28 @@ export function useCanvasStageInteractions(options) {
       height: Math.abs(y - selection.startClient.y),
     });
   };
+  const marqueeIds = (selection, end) => {
+    const marquee = {
+      minX: Math.min(selection.start.x, end.x),
+      minY: Math.min(selection.start.y, end.y),
+      maxX: Math.max(selection.start.x, end.x),
+      maxY: Math.max(selection.start.y, end.y),
+    };
+    const candidates = spatialIndexRef?.current?.query(marquee)
+      || Object.entries(itemsRef.current).map(([id, item]) => ({ id, item, bounds: objectBounds(item, itemsRef.current, boardSize.width, boardSize.height) }));
+    const contains = bounds => bounds && bounds.minX >= marquee.minX && bounds.maxX <= marquee.maxX
+      && bounds.minY >= marquee.minY && bounds.maxY <= marquee.maxY;
+    const hits = candidates.filter(({ id, item, bounds }) => item && isItemSelectable(item, id) && ['image', 'link', 'code', 'note', 'table', 'shape', 'text', 'math', 'stroke', 'pdf', 'user-group', 'question', 'value', 'project', 'frame'].includes(item.kind) && contains(bounds)).map(({ id }) => id);
+    const expanded = new Set([...selection.baseIds, ...hits]);
+    const selectedGroups = new Set([...expanded].map((id) => itemsRef.current[id]?.groupId).filter(Boolean));
+    if (selectedGroups.size) {
+      candidates.forEach(({ id, item, bounds }) => {
+        if (!item || !isItemSelectable(item, id) || item?.type === 'chat_room' || !item?.groupId || !selectedGroups.has(item.groupId) || ['stroke', 'connector'].includes(item.kind)) return;
+        if (contains(bounds)) expanded.add(id);
+      });
+    }
+    return [...expanded];
+  };
   const finishMarqueeSelection = (event) => {
     const selection = selectionRef.current;
     if (!selection || selection.pointerId !== event.pointerId) return;
@@ -417,26 +439,7 @@ export function useCanvasStageInteractions(options) {
     setSelectionBox(null);
     if (event.type !== 'pointercancel') {
       const end = pointerPosition(event);
-      const marquee = {
-        minX: Math.min(selection.start.x, end.x),
-        minY: Math.min(selection.start.y, end.y),
-        maxX: Math.max(selection.start.x, end.x),
-        maxY: Math.max(selection.start.y, end.y),
-      };
-      const candidates = spatialIndexRef?.current?.query(marquee)
-        || Object.entries(itemsRef.current).map(([id, item]) => ({ id, item, bounds: objectBounds(item, itemsRef.current, boardSize.width, boardSize.height) }));
-      const contains = bounds => bounds && bounds.minX >= marquee.minX && bounds.maxX <= marquee.maxX
-        && bounds.minY >= marquee.minY && bounds.maxY <= marquee.maxY;
-      const hits = candidates.filter(({ id, item, bounds }) => item && isItemSelectable(item, id) && ['image', 'link', 'code', 'note', 'table', 'shape', 'text', 'math', 'stroke', 'pdf', 'user-group', 'question', 'value', 'project', 'frame'].includes(item.kind) && contains(bounds)).map(({ id }) => id);
-      const expanded = new Set([...selection.baseIds, ...hits]);
-      const selectedGroups = new Set([...expanded].map((id) => itemsRef.current[id]?.groupId).filter(Boolean));
-      if (selectedGroups.size) {
-        candidates.forEach(({ id, item, bounds }) => {
-          if (!item || !isItemSelectable(item, id) || item?.type === 'chat_room' || !item?.groupId || !selectedGroups.has(item.groupId) || ['stroke', 'connector'].includes(item.kind)) return;
-          if (contains(bounds)) expanded.add(id);
-        });
-      }
-      selectItems([...expanded]);
+      selectItems(marqueeIds(selection, end));
     }
     if (boardRef.current?.hasPointerCapture?.(event.pointerId)) boardRef.current.releasePointerCapture(event.pointerId);
   };

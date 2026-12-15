@@ -5,7 +5,9 @@ import ItemSubset from '../ItemSubset.js';
 export const CONTAINER_ROLE = 'container';
 export const IMAGE_ROLE = 'container-image';
 export const DOCKERFILE_REPOSITORY = 'localhost/agora-dockerfile';
-export const ACTIVE_JOBS = new Set(['queued', 'pulling', 'building', 'starting']);
+export const ACTIVE_JOBS = new Set(['queued', 'pulling', 'building', 'starting', 'stopping', 'removing']);
+/** Work that a stop can still call off. */
+export const CANCELLABLE_JOBS = new Set(['queued', 'pulling', 'building', 'starting']);
 const MAX_ENV = 32;
 const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 
@@ -152,7 +154,8 @@ export const isBusy = state => ACTIVE_JOBS.has(state?.job);
 /** One word for an object's state, shown in its header and read by tests. */
 export function containerPhase(state, hasImage) {
   if (isBusy(state)) return state.job;
-  if (state?.job === 'error') return 'error';
+  // A running container is running, whatever was last refused to it.
+  if (state?.job === 'error' && state.status !== 'running') return 'error';
   switch (state?.status) {
     case 'running': return 'running';
     case 'exited': case 'stopped': return 'exited';
@@ -165,7 +168,7 @@ export function containerPhase(state, hasImage) {
 
 export const CONTAINER_PHASE_LABELS = {
   empty: '빈 컨테이너', ready: '시작 대기', queued: '대기 중', pulling: '이미지 내려받는 중', building: '이미지 빌드 중',
-  starting: '시작 중', running: '실행 중', exited: '중지됨', created: '생성됨', paused: '일시 정지됨',
+  starting: '시작 중', stopping: '중지 중', removing: '삭제 중', running: '실행 중', exited: '중지됨', created: '생성됨', paused: '일시 정지됨',
   'vm-stopped': 'VM 중지됨', error: '오류',
 };
 
@@ -176,7 +179,7 @@ export function imagePhase(state) {
 }
 
 export const IMAGE_PHASE_LABELS = {
-  missing: '준비 안 됨', unknown: '확인 필요', queued: '대기 중', pulling: '내려받는 중', building: '빌드 중', ready: '준비됨', error: '오류',
+  missing: '준비 안 됨', unknown: '확인 필요', queued: '대기 중', pulling: '내려받는 중', building: '빌드 중', removing: '삭제 중', ready: '준비됨', error: '오류',
 };
 
 export function formatBytes(bytes) {

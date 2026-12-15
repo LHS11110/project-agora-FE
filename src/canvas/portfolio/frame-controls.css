@@ -1,0 +1,27 @@
+/* Along the frame's top edge, inside it, clear of the handle a selected object is moved by. */
+.frame-control-bar{position:absolute;left:44px;top:7px;display:flex;align-items:center;gap:5px;max-width:calc(100% - 52px);height:27px;box-sizing:border-box;overflow:hidden;white-space:nowrap;font:11px/1 var(--display,system-ui);pointer-events:auto;cursor:default}
+.frame-control-bar button,.frame-control-count{display:inline-flex;align-items:center;gap:4px;flex-shrink:0;height:27px;box-sizing:border-box;padding:0 9px;border:1px solid #ded8eb;border-radius:7px;background:#faf9fd;color:#54466b;font:inherit}
+.frame-control-count{border-color:transparent;background:#eee9f8;color:#67518a}
+.frame-control-count[data-running=true]{background:#e3f4ea;color:#23683f}
+.frame-control-bar button{cursor:pointer}
+.frame-control-bar button:hover:not(:disabled){border-color:#8c6adb}
+.frame-control-bar button:disabled{opacity:.45;cursor:default}
+.portfolio-view .frame-control-bar{display:none}
+.canvas-app-page[data-theme="dark"] .frame-control-bar button{background:#262a38;border-color:#3c4257;color:#dfe2f0}
+.canvas-app-page[data-theme="dark"] .frame-control-count{background:#322b49;color:#cdbdf6}
+.canvas-app-page[data-theme="dark"] .frame-control-count[data-running=true]{background:#1f3a2c;color:#9fe0b9}
+
+.frame-role-controls{display:flex;flex-direction:column;gap:12px}
+.frame-role-controls section{display:flex;flex-direction:column;gap:7px}
+.frame-role-controls legend{padding:0;margin-bottom:8px;font-size:11px;font-weight:600}
+.portfolio-controls .frame-role-controls .portfolio-checkbox{align-items:flex-start;gap:8px}
+.frame-role-controls .portfolio-checkbox span{display:flex;flex-direction:column;gap:2px}
+.frame-role-controls .portfolio-row-actions button{display:inline-flex;align-items:center;gap:5px}
+.frame-container-list{max-height:180px;overflow:auto}
+.portfolio-controls .frame-container-list{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none}
+.portfolio-controls .frame-container-list li{flex-direction:row;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;font-size:11px}
+.frame-container-list span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.frame-container-list small{flex-shrink:0}
+.frame-container-list small[data-phase=running]{color:#23683f}
+.frame-container-list small[data-phase=error]{color:#b15468}
+.canvas-app-page[data-theme="dark"] .frame-container-list small[data-phase=running]{color:#9fe0b9}

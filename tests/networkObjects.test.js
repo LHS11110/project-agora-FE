@@ -4,7 +4,7 @@ import {
   buildTopology, createNetworkIndex, networkPhase, parseAclRules, parseLbPorts, sharedNetworkState, validateSwitchCidr,
 } from '../src/canvas/containers/networkModel.js';
 import { createContainerController } from '../src/canvas/containers/containerController.js';
-import { canUseGpuObject, changesContainerLinks, showsConnectedImages } from '../src/canvas/gpuObjects/gpuObjectStore.js';
+import { canUseGpuObject, showsConnectedImages } from '../src/canvas/gpuObjects/gpuObjectStore.js';
 import { exportManifest, planManifest } from '../src/canvas/asCode/manifest.js';
 import { buildCreatedObject } from '../src/canvas/objectCreation.js';
 import { canvasToolCategories } from '../src/canvas/canvasToolCatalog.js';
@@ -127,6 +127,39 @@ function harness(items, reply = () => ({}), basis = 7) {
   return { controller, requests, saved };
 }
 
+test('a network drawn while the page was hidden, or refused once, is sent later', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const items = Object.fromEntries([['c', container('web')], ['s', sw()], edge('s', 'c')]), index = createNetworkIndex(), sent = [];
+  let hidden = true, broken = false;
+  const controller = createContainerController({
+    getItems: () => items, saveState: () => true, visible: () => !hidden, getNetwork: () => index.update({ ...items }), getBasis: () => 1,
+    request: async body => { if (body.operation !== 'network_apply') return {}; sent.push(body.topology); if (broken) throw new Error('잠시 실패'); return { applied: true }; },
+  });
+  const pass = async ms => { for (let left = ms; left > 0; left -= 100) { t.mock.timers.tick(100); for (let i = 0; i < 12; i++) await Promise.resolve(); } };
+  controller.resume(); controller.networkChanged();
+  await pass(2000);
+  assert.equal(sent.length, 0);
+  hidden = false; broken = true; controller.refresh({ now: true });
+  await pass(5000);
+  assert.equal(sent.length, 1, 'sent once visible, and not over and over while it fails');
+  assert.equal(controller.networkError, '잠시 실패');
+  broken = false;
+  await pass(130_000);
+  assert.equal(sent.length, 2, 'sent again, then left alone');
+  assert.equal(controller.networkError, '');
+  controller.dispose();
+});
+
+test('a drawing over the limits leaves out what refers to dropped objects', () => {
+  const entries = [['sw', sw()]];
+  for (let i = 0; i < 140; i++) { const id = `c${String(i).padStart(3, '0')}`; entries.push([id, container(id)], edge(id, 'sw')); }
+  const { topology, issues } = buildTopology(entries);
+  const known = new Set(topology.containers.map(node => node.id));
+  assert.equal(known.size, 128);
+  assert.ok(topology.links.length === 128 && topology.links.every(link => known.has(link.node)));
+  assert.ok(issues.get('*'));
+});
+
 test('the drawn network is applied once per change, and starts carry it', async () => {
   const items = Object.fromEntries([['c', container('web')], ['img', image()], edge('img', 'c')]);
   const { controller, requests } = harness(items, body => body.operation === 'network_apply' ? { applied: true } : {});
@@ -172,7 +205,6 @@ test('network objects are created from tools, GPU drawn, redrawn with their link
     const sample = { 'network-switch': sw(), 'network-router': router(), 'network-lb': lb(), 'network-acl': acl() }[tool];
     assert.equal(canUseGpuObject(sample), true, tool);
     assert.equal(showsConnectedImages(sample), true, tool);
-    assert.equal(changesContainerLinks(sample), true, tool);
   }
   assert.equal(created['network-router'].routerNat, true);
   assert.equal(created['network-lb'].lbAlgorithm, 'round-robin');

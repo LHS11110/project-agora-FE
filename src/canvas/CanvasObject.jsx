@@ -1,4 +1,6 @@
 import Timer from './CanvasTimer.jsx';
+import { FrameBar } from './portfolio/FrameControls.jsx';
+import { hasFrameControls } from './portfolio/frameModel.js';
 import { canRasterStyle } from './styling/styledShapeRaster.js';
 import {hasAnimation,hasRenderedAnimation} from './portfolio/portfolioModel.js';
 import {useObjectAnimation} from './portfolio/animationStore.js';
@@ -205,7 +207,7 @@ function CanvasObjectView({ presentationHidden=false, mediaWritable, readOnly=fa
   if (item.height) style.height = `${height * 100}%`;
   if (item.kind === 'note') { const filter = noteShadowFilter(item); if (filter) style['--note-shadow-filter'] = filter; }
   const movable = activeTool === 'select' && selected && !item.locked && !readOnly;
-  const { previewHidden } = useVisibilityPreview();
+  const { previewHidden, previewSelected } = useVisibilityPreview();
   const [, setRevealClockTick] = useState(0);
   const reveal = getObjectRevealPhase(item);
   useEffect(() => {
@@ -219,7 +221,7 @@ function CanvasObjectView({ presentationHidden=false, mediaWritable, readOnly=fa
     return () => clearTimeout(timer);
   }, [reveal.hiddenFlag, reveal.revealAfterAnimation, reveal.phase, reveal.revealAt, reveal.completeAt]);
   const hiddenNow = reveal.phase === 'hidden' || reveal.phase === 'delayed';
-  const showHiddenPreview = hiddenNow && previewHidden && !presentation;
+  const showHiddenPreview = hiddenNow && (previewHidden || Boolean(previewSelected && selected && reveal.phase === 'hidden')) && !presentation;
   const domVisiblyHidden = hiddenNow && !showHiddenPreview;
   const styleClasses = [
     advancedStyled && isDomStylable ? 'canvas-object-styled' : '',
@@ -291,6 +293,7 @@ function CanvasObjectView({ presentationHidden=false, mediaWritable, readOnly=fa
   if(item.kind==='frame'){const frameRadius=objectCornerRadius(item, width * viewSize.width, height * viewSize.height);const frameStroke=parsedStyle.stroke;const frameDash=frameStroke.explicit?buildStrokeDashArray(frameStroke):undefined;return withResizeHandles(<div className={`${classes} portfolio-frame-object`} style={{...style,pointerEvents:'none'}} {...handlers}>
     <svg className="portfolio-frame-outline" width="100%" height="100%"><rect x="1" y="1" width="calc(100% - 2px)" height="calc(100% - 2px)" rx={frameRadius} ry={frameRadius} fill="none" style={frameStroke.explicit?{stroke:frameStroke.enabled?frameStroke.color:'none',strokeWidth:frameStroke.width,strokeDasharray:frameDash}:undefined}/><rect className="portfolio-frame-hit" x="1" y="1" width="calc(100% - 2px)" height="calc(100% - 2px)" rx={frameRadius} ry={frameRadius}/></svg>
     <span className="portfolio-frame-caption">{item.title||ui('프레임')}</span>
+    {hasFrameControls(item)&&<FrameBar id={id} item={item} controls={runtimeStore?.frames} canExecute={canExecute} canWrite={!readOnly}/>}
   </div>);}
   if (item.kind === 'shape' && item.runtimeRole==='timer') return withResizeHandles(<div className={classes} style={style} {...handlers}><Timer state={item} onChange={readOnly||item.locked?undefined:contentActions.change}/></div>);
   if (item.kind === 'shape' && item.runtimeRole==='notebook') return withResizeHandles(<div className={`${classes} notebook-object`} style={style} {...handlers}><NotebookObject id={id} item={item} cellItems={notebookCells} store={runtimeStore} selected={selected && activeTool==='select'} readOnly={readOnly||item.locked} canExecute={canExecute} onChange={onQuestionChange}/></div>);

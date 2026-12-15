@@ -1,3 +1,4 @@
+import { hasFrameControls } from '../portfolio/frameModel.js';
 import { objectContentView } from '../objectContentCache.js';
 import { renderValueEqual } from '../canvasRenderEquality.js';
 import { inheritConnectorObjectSize } from '../connectors/objectMetrics.js';
@@ -34,15 +35,25 @@ export function canUseGpuObject(item) {
 }
 /** Contents that respond to a press before the object is selected: these return to
  * the DOM as soon as the pointer is over them. */
-export const isPressable = item => Boolean(item?.runtimeRole) || ['question', 'value', 'project', 'pdf', 'link', 'user-group'].includes(item?.kind)
+export const isPressable = item => Boolean(item?.runtimeRole) || hasFrameControls(item) || ['question', 'value', 'project', 'pdf', 'link', 'user-group'].includes(item?.kind)
   || (['text', 'code'].includes(item?.kind) && Boolean(item.language));
 /** Objects drawn from other canvas items as well as their own. */
 export const hasOutsideContent = item => ['notebook', 'notebook-cell'].includes(item?.runtimeRole);
-/** A container shows the image objects connected to it: connections and images redraw it. */
-// Objects that draw what is connected to them (images, switches, backends): redraw when a connector or a neighbour changes.
+// Objects that draw what is connected to them (images, switches, backends).
 const LINKED_ROLES = ['container', 'network-switch', 'network-router', 'network-lb', 'network-acl'];
 export const showsConnectedImages = item => LINKED_ROLES.includes(item?.runtimeRole);
-export const changesContainerLinks = item => item?.kind === 'connector' || ['container-image', ...LINKED_ROLES].includes(item?.runtimeRole);
+/**
+ * Whether what is connected to `id` still looks the same. `links`: container id to its
+ * image objects (createContainerLinks); `views`: the network around each object
+ * (createNetworkIndex). Moving a connected object changes nothing.
+ */
+export function sameSurroundings(before, after, id) {
+  if (before === after) return true;
+  if (before?.views?.get(id) !== after?.views?.get(id)) return false;
+  const was = before?.links?.get(id) || [], now = after?.links?.get(id) || [];
+  return was === now || was.length === now.length
+    && now.every((link, index) => link.id === was[index].id && renderValueEqual(objectContentView(was[index].item), objectContentView(link.item)));
+}
 
 /**
  * Which canvas objects are currently drawn by the GPU instead of the DOM.
@@ -75,13 +86,13 @@ export function createGpuObjectStore() {
     timer?.unref?.();
     deadlines.set(id, timer);
   };
-  const put = (next, id, { item, snapshot, html, unsubscribe, offscreen }) => {
+  const put = (next, id, { item, snapshot, html, unsubscribe, offscreen, stale = false }) => {
     forget(next, id);
     api.failed.delete(id);
     const key = `gpu${nextKey++}`;
     images.set(key, snapshot);
     bytes += snapshot.bytes;
-    next.set(id, { key, item, html, phase: offscreen ? 'gpu' : 'both', bytes: snapshot.bytes, width: snapshot.width, height: snapshot.height, rotation: snapshot.rotation, itemRotation: Number(item.rotation) || 0, unsubscribe });
+    next.set(id, { key, item, html, phase: offscreen ? 'gpu' : 'both', bytes: snapshot.bytes, width: snapshot.width, height: snapshot.height, rotation: snapshot.rotation, itemRotation: Number(item.rotation) || 0, unsubscribe, ...(stale ? { stale } : {}) });
     for (const old of next.keys()) { if (next.size <= MAX_ENTRIES && bytes <= MAX_BYTES) break; if (old !== id) forget(next, old); }
   };
   const api = {
@@ -104,6 +115,16 @@ export function createGpuObjectStore() {
       }
       return entry;
     },
+    /** The size at which the GPU shows `item` now, if it does: its capture, or the last
+     * one (stretched, see gpuObjectProxy) while a new one is made. */
+    drawn(id, item) {
+      const entry = api.get(id, item);
+      if (entry || !api.keepStale || !item) return entry;
+      const last = api.peek(id);
+      if (!last) return null;
+      const [sx, sy] = stretched(item, last);
+      return { width: last.width * sx, height: last.height * sy };
+    },
     /** `offscreen`: captured out of view (useWarmCapture.js), so no DOM waits for the GPU to take over. */
     set(id, { item, snapshot, html, unsubscribe, offscreen = false }) {
       if (disabled) { unsubscribe?.(); return; }
@@ -111,10 +132,15 @@ export function createGpuObjectStore() {
       write(next => put(next, id, { item, snapshot, html, unsubscribe, offscreen }));
       if (!offscreen) awaitPresentation(id);
     },
-    /** Many offscreen captures at once (kept from an earlier visit, captureCache.js). */
-    setMany(captures) {
+    /** Every capture kept from an earlier visit has been restored (captureCache.js). */
+    restored: false,
+    finishRestoring() { api.restored = true; write(() => {}); },
+    /** Some of those captures at once. `stale`: drawn by another build, shown until captured
+     * again. `offscreen: false`: the object's DOM shows until the GPU takes over. */
+    restore(captures) {
       if (disabled || !captures.length) return;
-      write(next => { for (const { id, ...capture } of captures) put(next, String(id), { ...capture, offscreen: true }); });
+      write(next => { for (const { id, ...capture } of captures) put(next, String(id), { offscreen: true, ...capture }); });
+      for (const { id, offscreen } of captures) if (offscreen === false) awaitPresentation(String(id));
     },
     setPhase(id, phase) {
       id = String(id);
@@ -147,18 +173,22 @@ export function createGpuObjectStore() {
     },
     // `epoch` counts clears: everything has to be captured again.
     epoch: 0,
-    clear() { api.epoch++; api.refused.clear(); api.failed.clear(); if (entries.size) write(next => { for (const id of [...next.keys()]) forget(next, id); }); },
+    clear() { api.epoch++; api.restored = false; api.refused.clear(); api.failed.clear(); if (entries.size) write(next => { for (const id of [...next.keys()]) forget(next, id); }); },
     /** The GPU is gone: every object returns to the DOM for good. */
     disable() { disabled = true; api.clear(); },
   };
   return api;
 }
 
+function stretched(item, entry) {
+  const ratio = (now, before) => (entry.stale && Number(now) > 0 && Number(before) > 0 ? Number(now) / Number(before) : 1);
+  return [ratio(item.width, entry.item?.width), ratio(item.height, entry.item?.height)];
+}
+
 /** The sprite standing in for a captured object, as a scene item. A stale capture
  * (the object changed since) is stretched to the object's current size. */
 export function gpuObjectProxy(item, entry, world) {
-  const was = entry.item, stretch = (now, before) => (entry.stale && Number(now) > 0 && Number(before) > 0 ? Number(now) / Number(before) : 1);
-  const sx = stretch(item.width, was?.width), sy = stretch(item.height, was?.height);
+  const [sx, sy] = stretched(item, entry);
   return {
     kind: 'shape', shapeType: 'rectangle', __snapshot: entry.key,
     x: item.x, y: item.y, width: entry.width * sx / world.width, height: entry.height * sy / world.height,

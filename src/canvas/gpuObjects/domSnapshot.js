@@ -86,6 +86,8 @@ async function inlineUrls(css) {
   return css;
 }
 
+// Work done before letting others have the main thread.
+const SLICE_MS = 8;
 const SETTLE_STEP_MS = 90, SETTLE_LIMIT_MS = 2000;
 let probe = null;
 function fingerprint(image) {
@@ -217,6 +219,22 @@ async function copyElement(element, pad, fonts, prefix) {
   return { element, body, rules, width, height, pad, rotation };
 }
 
+const ENCODE_CHARS = 131_072;
+/** `encodeURIComponent(text)`, pausing in between: a batch holds megabytes of fonts. */
+export async function encodeInSlices(text, pause = async () => {}) {
+  const parts = [];
+  let sliceStart = performance.now();
+  for (let at = 0; at < text.length;) {
+    let end = Math.min(text.length, at + ENCODE_CHARS);
+    // Never between the halves of a surrogate pair.
+    if (end < text.length && text.charCodeAt(end - 1) >= 0xd800 && text.charCodeAt(end - 1) <= 0xdbff) end++;
+    parts.push(encodeURIComponent(text.slice(at, end)));
+    at = end;
+    if (at < text.length && performance.now() - sliceStart > SLICE_MS) { await pause(); sliceStart = performance.now(); }
+  }
+  return parts.join('');
+}
+
 /**
  * Capture canvas objects (inside the unscaled world layer) into one picture, so
  * that they share its fonts and its loading cost.
@@ -229,16 +247,19 @@ async function copyElement(element, pad, fonts, prefix) {
  */
 export async function snapshotElements(targets, pause = async () => {}) {
   const fonts = new Map(), copies = [];
+  let sliceStart = performance.now();
   for (const [index, { element, pad }] of targets.entries()) {
     copies.push(await copyElement(element, pad, fonts, `o${index}`).catch(() => null));
-    await pause();
+    if (performance.now() - sliceStart > SLICE_MS) { await pause(); sliceStart = performance.now(); }
   }
+  await pause();
   const faces = await embeddedFonts(fonts);
+  await pause();
   const results = targets.map(() => null), used = copies.filter(Boolean);
   if (faces === null || !used.length) return results;
   let top = 0, width = 0;
   const wrapper = document.createElementNS(XHTML, 'div');
-  const rules = faces + used.map(copy => copy.rules).join('');
+  const rules = used.map(copy => copy.rules).join('');
   if (rules) { const style = document.createElementNS(XHTML, 'style'); style.textContent = rules; wrapper.appendChild(style); }
   for (const copy of used) {
     const area = document.createElementNS(XHTML, 'div');
@@ -252,9 +273,11 @@ export async function snapshotElements(targets, pause = async () => {}) {
   // Control characters are legal in the DOM but not in XML.
   // eslint-disable-next-line no-control-regex
   const markup = new XMLSerializer().serializeToString(wrapper).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '');
-  if (markup.length > MAX_SOURCE) return results;
-  const source = `<svg xmlns="${SVG}" width="${width}" height="${top}" viewBox="0 0 ${width} ${top}"><foreignObject x="0" y="0" width="${width}" height="${top}">${markup}</foreignObject></svg>`;
-  const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
+  // The fonts are by far the largest part: they skip the serializer.
+  const fontStyle = faces ? `<style xmlns="${XHTML}">${/[&<]/.test(faces) ? faces.replace(/&/g, '&amp;').replace(/</g, '&lt;') : faces}</style>` : '';
+  if (fontStyle.length + markup.length > MAX_SOURCE) return results;
+  const source = `<svg xmlns="${SVG}" width="${width}" height="${top}" viewBox="0 0 ${width} ${top}"><foreignObject x="0" y="0" width="${width}" height="${top}">${fontStyle}${markup}</foreignObject></svg>`;
+  const url = `data:image/svg+xml;charset=utf-8,${await encodeInSlices(source, pause)}`;
   // Loading the image parses its markup and fonts on this thread.
   await pause();
   const image = new Image(width, top);

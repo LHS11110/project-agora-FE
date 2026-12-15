@@ -19,7 +19,7 @@ const basics = [
   ['다중 선택', 'Shift+클릭 또는 빈 곳을 드래그해 여러 객체를 고르면 설정 패널에서 공통 속성만 한 번에 바꿉니다.'],
   ['그룹·순서', 'Ctrl/⌘+G로 묶고 Ctrl/⌘+Shift+G로 풉니다. 같은 groupId의 객체는 함께 이동·회전합니다. 맨 앞/맨 뒤 버튼은 depth를 바꿉니다.'],
   ['스타일 복사', 'Ctrl+Alt+C로 선택한 객체의 스타일을 복사하고 Ctrl+Alt+V로 다른 객체에 붙여 넣습니다. 내용은 바뀌지 않습니다.'],
-  ['잠금·숨김', '잠금은 이동·편집·삭제를 막는 실수 방지 기능입니다. 숨긴 객체는 발표·보기 화면에서 감추고, 애니메이션 뒤에 나타나게 할 수 있습니다.'],
+  ['잠금·숨김', '잠금은 이동·편집·삭제를 막는 실수 방지 기능입니다. 숨긴 객체는 발표·보기 화면에서 감추고, 애니메이션 뒤에 나타나게 할 수 있습니다. 편집 중에는 숨긴 객체도 클릭하거나 드래그로 감싸 선택할 수 있고, 선택한 동안 흐리게 보입니다. 보이는 객체 위에 겹쳐 있으면 Alt를 누른 채 클릭하세요.'],
 ];
 
 const kinds = [
@@ -33,12 +33,12 @@ const kinds = [
   ['이미지 · image', '사진 도구 또는 붙여넣기', 'src, filename', '모서리·테두리·필터·그림자를 스타일로 지정할 수 있습니다.'],
   ['동영상·GIF·링크 · link', '동영상·GIF 업로드 또는 링크 도구', 'url, mediaType(video·gif·youtube·link), title', '재생 상태를 참여자와 공유하고, 일반 링크는 미리보기 카드로 표시합니다.'],
   ['PDF · pdf', 'PDF 도구', 'pdfPage', '페이지 넘김을 참여자와 함께 봅니다.'],
-  ['프레임 · frame', '프레임 도구', 'title', '발표 화면 단위입니다. 오토 레이아웃으로 안쪽 객체를 정렬할 수 있습니다.'],
+  ['프레임 · frame', '프레임 도구', 'title, frameRoles(presentation·containers·objects)', '발표 화면 단위입니다. 선택하면 발표, 프레임 안 컨테이너의 일괄 시작·중지, 프레임 안 객체의 일괄 잠금·숨김 중 쓸 기능을 여러 개 고를 수 있습니다. 중심이 프레임 안에 있는 객체가 대상입니다. 오토 레이아웃으로 안쪽 객체를 정렬할 수 있습니다.'],
   ['값 · value', '연속 값·이산 값 도구', 'valueType(real·integer·button·select·text), valueNumber, valueMin, valueMax, valueStep', '슬라이더·버튼·선택 입력을 모든 참여자와 공유하고 코드 입력으로 연결합니다.'],
   ['문제 · question', '문제 객체 도구', 'questionType, questionPrompt, questionOptions, questionMaxScore', '객관식·주관식 문제를 내고 수동으로 채점합니다.'],
   ['타이머', '타이머 도구', 'runtimeRole: "timer", timerDuration', '모든 참여자가 같은 카운트다운을 봅니다.'],
   ['실행 환경 객체', '주피터 노트북·학습용 터미널·실행 객체·코드 객체·실행 결과 객체', 'runtimeRole(notebook·terminal·executor·output)', '캔버스 VM에서 코드를 실행하거나 보드 위에서 학습용 터미널을 배치합니다. 실행 권한이 필요합니다.'],
-  ['컨테이너·이미지 객체', '컨테이너 도구·컨테이너 이미지 도구', 'runtimeRole(container·container-image), containerCommand, containerEnv, imageSource, imageName, dockerfile', '이미지 객체(레지스트리 이름 또는 Dockerfile)를 빈 컨테이너에 연결하면 시작할 때 그 이미지로 환경을 구축합니다. 컨테이너는 캔버스 VM 안의 Podman(Docker 호환)으로 실행되며 실행 권한이 필요합니다.'],
+  ['컨테이너·이미지 객체', '컨테이너 도구·컨테이너 이미지 도구', 'runtimeRole(container·container-image), containerCommand, containerEnv, imageSource, imageName, dockerfile', '이미지 객체(레지스트리 이름 또는 Dockerfile)를 빈 컨테이너에 연결하면 시작할 때 그 이미지로 환경을 구축합니다. 컨테이너는 캔버스 VM 안의 Podman(Docker 호환)으로 실행되며 실행 권한이 필요합니다. 내려받거나 빌드하는 중에는 취소할 수 있습니다. 컨테이너 객체를 캔버스에서 지우면 잠시 뒤 컨테이너도 중지됩니다. 기본 디스크(6 GiB)는 작은 이미지만 담을 수 있으니, 큰 이미지를 쓰려면 실행 환경 설정에서 디스크 용량을 늘리세요.'],
   ['네트워크 객체 (NFV)', '스위치·라우터·로드 밸런서·네트워크 ACL 도구', 'runtimeRole(network-switch·network-router·network-lb·network-acl), networkName, networkCidr, routerNat, lbAlgorithm, lbPorts, lbHealth, aclDefault, aclRules', '연결 객체로 컨테이너·라우터·로드 밸런서를 스위치에 이으면 캔버스 VM 안에 그 네트워크가 만들어집니다. 라우터는 서브넷 사이를 라우팅하고 NAT로 인터넷에 내보내며, 로드 밸런서는 연결된 컨테이너로 요청을 나누고, 스위치와 객체 사이에 둔 ACL은 그 연결의 트래픽을 걸러냅니다. 실행 권한이 필요하며 WebGPU로 그려집니다.'],
   ['관리 터미널 · MCP', '상단 관리 터미널 런처(Ctrl+`)', 'dock(bottom·left·right·top·floating), MCP JSON-RPC 2.0', '원하는 영역에 도킹 가능한 실제 관리용 터미널에서 MCP 서버 및 VM 관리 셸로 캔버스를 제어합니다.'],
   ['프로젝트 · project', '프로젝트 관리 도구', 'project 필드', '이슈·칸반·스크럼·스프린트·로드맵을 캔버스 안에서 관리합니다.'],

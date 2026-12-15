@@ -6,7 +6,7 @@ import {
   containerPhase, validateImage, stripAnsi,
 } from '../src/canvas/containers/containerModel.js';
 import { createContainerController } from '../src/canvas/containers/containerController.js';
-import { canUseGpuObject, changesContainerLinks, showsConnectedImages } from '../src/canvas/gpuObjects/gpuObjectStore.js';
+import { canUseGpuObject, sameSurroundings, showsConnectedImages } from '../src/canvas/gpuObjects/gpuObjectStore.js';
 import { exportManifest, planManifest } from '../src/canvas/asCode/manifest.js';
 import { changeItems, itemSnapshot } from '../src/canvas/itemSnapshots.js';
 
@@ -112,9 +112,13 @@ test('container objects are GPU drawn and redraw when their links change', () =>
   assert.equal(canUseGpuObject(container({ containerState: { status: 'running' } })), true);
   assert.equal(canUseGpuObject(image()), true);
   assert.equal(showsConnectedImages(container()), true);
-  assert.equal(changesContainerLinks({ kind: 'connector' }), true);
-  assert.equal(changesContainerLinks(image()), true);
-  assert.equal(changesContainerLinks({ kind: 'text' }), false);
+  const index = createContainerLinks(), around = items => ({ links: index.update(items) });
+  const items = { box: container(), other: container(), py: image({ x: .1 }), edge: { kind: 'connector', from: 'py', to: 'box' } };
+  const before = around({ ...items, edge: undefined }), linked = around(items);
+  assert.equal(sameSurroundings(before, linked, 'box'), false, 'an image was connected');
+  assert.equal(sameSurroundings(before, linked, 'other'), true, 'not to this one');
+  assert.equal(sameSurroundings(linked, around({ ...items, py: { ...items.py, x: .5 } }), 'box'), true, 'moving the image');
+  assert.equal(sameSurroundings(linked, around({ ...items, py: { ...items.py, imageName: 'other:1' } }), 'box'), false, 'another image');
 });
 
 test('container and image objects survive canvas-as-code and reject misplaced fields', () => {
@@ -138,5 +142,74 @@ test('a poll that ends at once (no access yet) does not block later polls', asyn
   allowed = true;
   await controller.poll();
   assert.equal(requests.length, 1, 'the second poll reaches the VM');
+  controller.dispose();
+});
+
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const deferred = () => { let resolve, reject; const promise = new Promise((ok, no) => { resolve = ok; reject = no; }); return { promise, resolve, reject }; };
+
+test('a status asked for before an action does not undo what the action shows', async () => {
+  const items = { box: container({ containerState: { status: 'running' } }) };
+  const status = deferred(), stop = deferred();
+  let polls = 0;
+  const { controller } = harness(items, body => body.operation === 'stop' ? stop.promise : body.operation === 'status' ? (polls++ ? { vm: 'running', containers: { box: { status: 'exited' } } } : status.promise) : {});
+  const poll = controller.poll(); await tick();
+  const stopping = controller.stop('box'); await tick();
+  assert.equal(containerPhase(items.box.containerState, true), 'stopping');
+  status.resolve({ vm: 'running', containers: { box: { status: 'running' } } }); await poll;
+  assert.equal(items.box.containerState.job, 'stopping', 'the older answer is dropped');
+  stop.resolve({}); await stopping;
+  assert.deepEqual(items.box.containerState, { status: 'exited' });
+  await controller.poll();
+  assert.deepEqual(items.box.containerState, { status: 'exited' });
+  controller.dispose();
+});
+
+test('the last of two overlapping actions decides what the object shows', async () => {
+  const items = { box: container(), py: image(), edge: { kind: 'connector', from: 'py', to: 'box' } };
+  const start = deferred();
+  const { controller } = harness(items, body => body.operation === 'start' ? start.promise : {});
+  const starting = controller.start('box'); await tick();
+  await controller.stop('box');
+  start.reject(new Error('cancelled')); await assert.rejects(starting);
+  assert.deepEqual(items.box.containerState, { status: 'missing' }, 'the called-off start leaves no error');
+  controller.dispose();
+});
+
+test('a stop clears an old failure, and failures expire', async () => {
+  const items = { box: container({ containerState: { status: 'running', job: 'error', error: 'old', updatedAt: Date.now() } }) };
+  assert.equal(containerPhase(items.box.containerState, true), 'running', 'a refused request does not hide that it runs');
+  const { controller } = harness(items, body => body.operation === 'status' ? { vm: 'running', containers: { box: { status: 'running' } } } : {});
+  await controller.poll(); assert.equal(items.box.containerState.error, 'old');
+  items.box = container({ containerState: { ...items.box.containerState, updatedAt: Date.now() - 11 * 60_000 } });
+  await controller.poll(); assert.deepEqual(items.box.containerState, { status: 'running' });
+  controller.dispose();
+});
+
+test('deleting a container object stops its container, unless the deletion is undone', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let items = { box: container(), back: container(), keep: container() };
+  const requests = [], pruned = () => requests.filter(body => body.operation === 'prune');
+  const controller = createContainerController({ getItems: () => items, saveState: () => true, visible: () => true,
+    request: async body => { requests.push(body); return { vm: 'running', containers: {}, ...(body.operation === 'status' ? { unlisted: ['orphan'] } : {}) }; } });
+  controller.resume(); controller.refresh();
+  const all = items; items = { keep: all.keep }; controller.refresh();
+  t.mock.timers.tick(4000); assert.deepEqual(pruned(), []);
+  items = { keep: all.keep, back: all.back }; controller.refresh();
+  t.mock.timers.tick(1500); assert.deepEqual(pruned(), [{ operation: 'prune', containers: ['box'] }]);
+  await controller.poll(); t.mock.timers.tick(5500);
+  assert.deepEqual(pruned()[1], { operation: 'prune', containers: ['orphan'] }, 'one left over from an earlier visit');
+  await controller.poll(); t.mock.timers.tick(5500);
+  assert.equal(pruned().length, 2, 'the server is asked about each only once');
+  controller.dispose();
+});
+
+test('an image changed while its status was read keeps no state of the previous one', async () => {
+  const items = { py: image() }, status = deferred();
+  const { controller, saved } = harness(items, () => status.promise);
+  const poll = controller.poll(); await tick();
+  items.py = image({ imageName: 'node:22' });
+  status.resolve({ vm: 'running', images: { 'python:3.12': { status: 'ready', size: 5 } } }); await poll;
+  assert.equal(saved.length, 0);
   controller.dispose();
 });

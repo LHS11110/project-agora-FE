@@ -3,6 +3,7 @@ import {createPortal} from 'react-dom';
 import {ui} from '../../i18n/locale.js';
 import {useUiLocale} from '../../i18n/useUiLocale.js';
 import {runtimeSettingsApi,selectRuntimeEngine} from './runtimeSettings.js';
+import VmLifetimeSettings from './VmLifetimeSettings.jsx';
 import './runtime-settings.css';
 
 export default function RuntimeSettingsDialog({canvasId,token,user,request,initialLanguage='cpp',isRunning,onClose,canManage=true}) {
@@ -12,11 +13,12 @@ export default function RuntimeSettingsDialog({canvasId,token,user,request,initi
   const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
   const [resource,setResource]=useState('');
   const [disk,setDisk]=useState(6);
+  const [lifetime,setLifetime]=useState(null);
   const alive=useRef(true),generation=useRef(0),closeRef=useRef(null);
   const api=runtimeSettingsApi({request});
   const load=async()=>{
     const id=++generation.current;setLoading(true);setError('');setMessage('');
-    try {const response=await api.load();if(alive.current&&generation.current===id){setSnapshot(response);setDrafts(response.languages);setResource(response.resourceTemplate);setDisk(response.diskGiB??6);if(!response.catalog[language])setLanguage('cpp');}}
+    try {const response=await api.load();if(alive.current&&generation.current===id){setSnapshot(response);setDrafts(response.languages);setResource(response.resourceTemplate);setDisk(response.diskGiB??6);setLifetime(response.lifetime||null);if(!response.catalog[language])setLanguage('cpp');}}
     catch(failure){if(alive.current&&generation.current===id)setError(failure.message);}
     finally{if(alive.current&&generation.current===id)setLoading(false);}
   };
@@ -66,6 +68,15 @@ export default function RuntimeSettingsDialog({canvasId,token,user,request,initi
     }catch(failure){if(alive.current)setError(failure.message);}
     finally{if(alive.current)setSaving(false);}
   };
+  // Changes nothing that runs, so it does not wait for running code.
+  const applyLifetime=async()=>{
+    setSaving(true);setError('');setMessage('');
+    try {
+      const response=await api.lifetime(lifetime,snapshot.revision);
+      if(alive.current){setSnapshot(response);setLifetime(response.lifetime);setMessage('VM 유지 시간을 적용했습니다.');}
+    }catch(failure){if(alive.current)setError(failure.message);}
+    finally{if(alive.current)setSaving(false);}
+  };
   return createPortal(<div className="runtime-settings-overlay" onPointerDown={event=>event.stopPropagation()} onWheel={event=>event.stopPropagation()} onKeyDown={event=>{
     event.stopPropagation();
     if(event.key==='Escape'&&!saving){event.preventDefault();onClose();}
@@ -90,6 +101,7 @@ export default function RuntimeSettingsDialog({canvasId,token,user,request,initi
         <p>{ui('서버 자원이 부족하면 실행이 제한될 수 있습니다.')}</p>
         <button type="button" disabled={!canManage||saving||resource===snapshot.resourceTemplate} onClick={applyResources}>{ui('VM 템플릿 적용')}</button>
       </section>}
+      {snapshot.lifetime&&lifetime&&<VmLifetimeSettings value={lifetime} saved={snapshot.lifetime} choices={snapshot.idleMinuteChoices} disabled={saving||!canManage} onChange={next=>{setLifetime(next);setMessage('');setError('');}} onApply={applyLifetime}/>}
       {snapshot.diskSizesGiB&&<section className="runtime-resource-settings" aria-label={ui('VM 디스크')}>
         <h3>{ui('VM 디스크')}</h3>
         <label>{ui('디스크 용량')}<select id={`${fieldId}-disk`} name="runtime-disk" aria-label={ui('디스크 용량')} value={disk} disabled={saving||!canManage} onChange={event=>{setDisk(Number(event.target.value));setMessage('');setError('');}}>{snapshot.diskSizesGiB.map(size=><option key={size} value={size} disabled={size<snapshot.diskGiB}>{size} GiB</option>)}</select></label>

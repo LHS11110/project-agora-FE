@@ -19,16 +19,15 @@ import { changedItemIds } from '../itemSnapshots.js';
 
 // Two capture batches (useGpuObjects.js runs two at a time, up to 32 objects each).
 export const WARM_BATCH = 48;
-// While the loading screen waits for every capture (`eager`, entryCapture.js) nobody
-// interacts: both captures run full.
-export const EAGER_BATCH = 64;
+// GPU-only: keep both captures full, so a canvas opened for the first time is captured soon.
+const ONLY_BATCH = 64;
 // An object that is not captured within BATCH_TIMEOUT_MS (still loading, or capture
 // paused by gestures) gives way; it is tried again later. Failures are the store's
 // (`failed`). Once only stragglers remain mounted the host is filled up again, instead
 // of the whole pipeline waiting for its slowest object.
-const QUIET_MS = 1200, POLL_MS = 900, EAGER_POLL_MS = 150, BATCH_TIMEOUT_MS = 12_000, SKIP_MS = 30_000, VIEW_FIRST_MS = 20_000;
+const QUIET_MS = 1200, POLL_MS = 900, BATCH_TIMEOUT_MS = 12_000, SKIP_MS = 30_000, VIEW_FIRST_MS = 20_000;
 // GPU-only: objects in view wait on this host, so it starts sooner and checks more often.
-const ONLY_QUIET_MS = 300, ONLY_POLL_MS = 250;
+const ONLY_QUIET_MS = 300, ONLY_POLL_MS = 150;
 const INPUTS = ['wheel', 'pointerdown', 'pointermove', 'keydown', 'touchmove'];
 
 /** Ids to capture next, nearest to `center` first. `items`: an item map, or a Map of candidates. */
@@ -69,10 +68,10 @@ export class WarmCandidates {
   }
 }
 
-export function useWarmCapture({ store, items, active, sceneIds, keepDom, omit, boardRef, center, gpuOnly = false, eager = false }) {
+export function useWarmCapture({ store, items, active, sceneIds, keepDom, omit, boardRef, center, gpuOnly = false }) {
   const [batch, setBatch] = useState([]);
   const latest = useRef(null);
-  latest.current = { store, items, active, sceneIds, keepDom, omit, center, gpuOnly, eager };
+  latest.current = { store, items, active, sceneIds, keepDom, omit, center, gpuOnly };
   const skipped = useRef(new Map());
   const candidates = useRef(null); if (!candidates.current) candidates.current = new WarmCandidates();
   useEffect(() => {
@@ -92,7 +91,7 @@ export function useWarmCapture({ store, items, active, sceneIds, keepDom, omit, 
         .some(element => { const id = element.dataset.itemId, item = all[id]; return canUseGpuObject(item) && !dom?.has(id) && !captured(id, item); });
       const skip = skipped.current;
       const isSkipped = (id, item) => { const until = skip.get(id); return Boolean(until && until.item === item && until.at > now); };
-      const limit = latest.current.eager ? EAGER_BATCH : WARM_BATCH;
+      const limit = latest.current.gpuOnly ? ONLY_BATCH : WARM_BATCH;
       const left = current.filter(id => all[id] && !captured(id, all[id]) && !inView.has(id));
       const keep = left.filter(id => now - (mountedAt.get(id) ?? now) < BATCH_TIMEOUT_MS);
       for (const id of left) if (!keep.includes(id)) skip.set(id, { item: all[id], at: now + SKIP_MS });
@@ -100,7 +99,8 @@ export function useWarmCapture({ store, items, active, sceneIds, keepDom, omit, 
       if (keep.length > limit / 4) { schedule(); return; }
       for (const [id, until] of skip) if (until.at <= now || all[id] !== until.item) skip.delete(id);
       let next = keep;
-      if (on && gpu.enabled && !document.hidden && quiet()) {
+      // Captures kept from an earlier visit come back first (captureCache.js).
+      if (on && gpu.enabled && gpu.restored && !document.hidden && quiet()) {
         const waiting = !latest.current.gpuOnly && viewPending();
         waitingSince = waiting ? waitingSince ?? now : null;
         if (!waiting || now - waitingSince > VIEW_FIRST_MS) {
@@ -114,7 +114,7 @@ export function useWarmCapture({ store, items, active, sceneIds, keepDom, omit, 
       if (next.length !== current.length || next.some((id, index) => id !== current[index])) { current = next; setBatch(next); }
       schedule();
     };
-    const schedule = () => { if (!disposed && timer === null) timer = setTimeout(tick, latest.current.eager ? EAGER_POLL_MS : latest.current.gpuOnly ? ONLY_POLL_MS : POLL_MS); };
+    const schedule = () => { if (!disposed && timer === null) timer = setTimeout(tick, latest.current.gpuOnly ? ONLY_POLL_MS : POLL_MS); };
     schedule();
     return () => { disposed = true; clearTimeout(timer); for (const type of INPUTS) window.removeEventListener(type, input, { capture: true }); };
   }, [boardRef]);

@@ -122,3 +122,75 @@ Remote object: B adds a note while A views the whole canvas.
 | after | DOM from 0.23 s, then its capture, presented in place (`dom:both` at 7.9 s); never a stand-in |
 
 Untested in the browser: switching theme or locale after entry, which re-runs the gate.
+
+## Follow-up (2026-12-15): open at once, capture in the background
+
+### Symptom and causes
+
+Opening a canvas took tens of seconds behind "객체를 미리 그리는 중입니다".
+
+1. The entry gate waited for every capturable object of the canvas (`entryTargets`), up to 60 s.
+2. Kept captures were scoped by build (`__AGORA_BUILD__`), so every deploy made every
+   visitor capture everything again.
+3. Runtime objects are never kept, so even a plain reload waited for all of them.
+4. Kept captures were decoded all at once, which held the main thread for over a second.
+
+### Changes
+
+- The gate (`entryReady`) waits only until the view's kept captures are back, at most
+  `ENTRY_MAX_MS` (300 ms) after the server copy is there. `entryTargets` is gone.
+- Objects without a capture, in view or near it, show their DOM
+  (`waitingForCapture`, in view first; see the second pass). While the camera moves the set only grows.
+- Captures by another build are restored as stale: on screen at once, captured again later.
+- Captures are restored one batch at a time, those in view first. Warm capture starts after that.
+- A theme, locale or permission change no longer brings the loading screen back.
+
+### Measurement
+
+`scripts/benchmark-canvas-entry-browser.mjs`: 384 mixed objects (336 captured), 1800×1100,
+headless Chrome on SwiftShader (no GPU on this host: compare, don't read as absolute).
+Raw data: `canvas-entry-2026-12-15.json`.
+
+| visit | server copy there (after) | canvas opens, before | canvas opens, after | stand-ins at open |
+|---|---|---|---|---|
+| first | 3.3 s | 24.6 s | 3.3 s | 0 |
+| reload | 1.0 s | 14.7 s | 1.5 s | 0 |
+| after a deploy | 1.3 s | 21.7 s | 1.9 s | 0 |
+
+### Second pass: stand-ins and long tasks
+
+What the first pass left, and what was done about it:
+
+- **Stand-ins on a quick pan.** DOM was mounted for the view and 30 % around it, while the scene
+  is prepared for more (`renderWindow`). It is now mounted for the whole prepared area
+  (`waitingDom`): those in view at once, the others 24 at a time every 50 ms, all at once while
+  the camera moves. The limit is 480 objects instead of 160.
+- **Light stand-ins in the dark theme.** The theme is now part of their raster key and palette.
+  Captures still running when the theme or language changed were also stored as the new
+  theme's, and kept for later visits: they are dropped (`store.epoch`).
+- **Long tasks.** Unicode ranges of hundreds of font faces were parsed for every batch: parsed
+  once now. Fonts skip the XML serializer, markup is encoded in slices, copying yields every
+  8 ms, and pruning kept captures no longer reads their markup (a new database; the old one is deleted).
+- Timers, formulas, values, questions and charts are kept too, shown at once and captured again.
+
+Builds alternated on one host, panning a full screen right after opening (two runs before,
+three after; same raw data file, `limits`):
+
+| | before | after |
+|---|---|---|
+| first: long tasks after opening | 2.2–2.3 s in 25–26 | 1.0–1.1 s in 12–15 |
+| reload: long tasks | 1.1–1.4 s in 15–20 | 0.3–0.5 s in 3–8 |
+| after a deploy: long tasks | 4.0–4.9 s in 39–55 | 0.7–1.0 s in 11–16 |
+| stand-ins while panning, peak | 0–6 | 0 |
+| zoom out to 10 % at once, first visit | 176 for over 6 s | at most 131, for 0–3 frames |
+
+The time until the canvas opens did not change beyond the noise between runs.
+
+### Costs
+
+- Capturing everything still takes about 20 s here, in the background. A few long tasks remain
+  (up to 0.3 s each here): the browser parses a batch's SVG and fonts in one go.
+- Zooming out on a first visit to more than 480 objects without a capture still shows stand-ins
+  for the rest until they are captured, in the colours of the theme. Seen with 960 objects; on
+  this host the theme switch then takes 2–4 s to repaint all of them.
+- Not measured on a machine with a GPU.

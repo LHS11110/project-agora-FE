@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { changedItemIds } from '../itemSnapshots.js';
 import { objectShadow } from '../objectShadow.js';
 import { hasHardwareWebGPU } from '../wgpu/webgpuSupport.js';
@@ -6,8 +6,8 @@ import { hasHardwareWebGL } from '../gpuCapability.js';
 import { hitTestVector } from '../vectorHitTest.js';
 import { canSnapshot, snapshotElements, snapshotObstacle } from './domSnapshot.js';
 import { GPU_LOST_EVENT } from './gpuLostEvent.js';
-import { canUseGpuObject, changesContainerLinks, hasOutsideContent, isPressable, showsConnectedImages } from './gpuObjectStore.js';
-import { captureScope, contentKey, keepCaptures, restoreCaptures } from './captureCache.js';
+import { canUseGpuObject, hasOutsideContent, isPressable, sameSurroundings, showsConnectedImages } from './gpuObjectStore.js';
+import { contentKey, keepCaptures, restoreCaptures } from './captureCache.js';
 
 const STABLE_MS = 700, REMOTE_STABLE_MS = 4000, TICK_MS = 250, MAX_CAPTURES = 2, BATCH_OBJECTS = 32, BATCH_ELEMENTS = 400, QUIET_MS = 1200, RETRY_MS = 15_000, HOVER_MS = 60;
 // These load previews or pages after mounting; give them time to finish.
@@ -33,48 +33,57 @@ function paddingFor(item) {
  * viewer sees (`domIds`: being edited, live) or an invisible shell (`.gpu-shell`)
  * carrying handles and controls over the GPU picture; a shell is never captured, and
  * a hovered object keeps its picture.
+ * `surroundings`: a ref to what is connected to each object (sameSurroundings).
  */
-export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds, world, camera, spatialIndex, hitOrder, pointerPosition, runtimeStore, editorsByItem, resetKey, gpuOnly = false }) {
+export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds, world, camera, spatialIndex, hitOrder, pointerPosition, runtimeStore, editorsByItem, resetKey, inView: entriesInView, gpuOnly = false, surroundings = null }) {
   const latest = useRef(null);
-  latest.current = { active, items, domIds, world, camera, spatialIndex, hitOrder, pointerPosition, runtimeStore, editorsByItem, gpuOnly, scope: captureScope(resetKey) };
+  latest.current = { active, items, domIds, world, camera, spatialIndex, hitOrder, pointerPosition, runtimeStore, editorsByItem, gpuOnly, scope: resetKey };
   const [hovered, setHovered] = useState(null);
   latest.current.hovered = hovered;
   const wake = useRef(() => {});
 
-  useEffect(() => { store.clear(); wake.current(); return () => store.clear(); }, [store, resetKey]);
+  const restored = useRef(null);
+  // Before the next paint: what replaces the captures is committed with it.
+  useLayoutEffect(() => { store.clear(); wake.current(); return () => { store.clear(); restored.current = null; }; }, [store, resetKey]);
   useEffect(() => { if (active) wake.current(); }, [active]);
   // Captures kept from an earlier visit (captureCache.js), once the objects are known.
-  const restored = useRef(null);
   useEffect(() => {
     if (!store.enabled || restored.current === resetKey || !items || !Object.keys(items).length) return;
     restored.current = resetKey;
-    const epoch = store.epoch, scope = captureScope(resetKey), asked = items;
-    restoreCaptures(scope, asked).then(found => {
-      if (store.epoch !== epoch || !store.enabled || !found.size) return;
+    const epoch = store.epoch, scope = resetKey, asked = items;
+    const wanted = () => store.epoch === epoch && store.enabled;
+    const inView = new Set((entriesInView?.() || []).map(entry => String(entry.id)));
+    restoreCaptures(scope, asked, { inView, wanted, onBatch: found => {
       const current = latest.current.items, captures = [];
-      for (const [id, { snapshot, html }] of found) {
+      // Objects already showing their DOM hand over to the GPU once it has drawn them.
+      const shown = new Set([...(sceneRef.current?.querySelectorAll('.canvas-depth-layer .canvas-object[data-item-id]:not(.gpu-shell)') || [])].map(element => element.dataset.itemId));
+      for (const [id, { snapshot, html, stale }] of found) {
         const item = current[id];
         if (!item || store.get(id, item) || (item !== asked[id] && contentKey(item) !== contentKey(asked[id]))) continue;
-        captures.push({ id, item, snapshot, html });
+        // Their DOM is newer than a picture by another build.
+        if (stale && shown.has(id)) continue;
+        captures.push({ id, item, snapshot, html, stale, offscreen: !shown.has(id) });
       }
-      store.setMany(captures);
-    });
-  }, [items, resetKey, store]);
-  const previousItems = useRef(items);
+      store.restore(captures);
+    } }).then(() => { if (wanted()) store.finishRestoring(); });
+    // `entriesInView` only orders the work: the view when the objects arrived is enough.
+  }, [items, resetKey, store, sceneRef]);
+  const previousItems = useRef(items), previousSurroundings = useRef(null);
   useEffect(() => {
     const before = previousItems.current;
     previousItems.current = items;
+    const around = surroundings?.current || null, aroundBefore = previousSurroundings.current;
+    previousSurroundings.current = around;
     if (before === items) return;
     const changed = changedItemIds(before, items);
     const outside = !changed || changed.some(id => [before?.[id], items?.[id]].some(item => item && hasOutsideContent(item)));
-    const linked = !changed || changed.some(id => [before?.[id], items?.[id]].some(item => item && changesContainerLinks(item)));
     for (const [id, entry] of store.getSnapshot()) {
       const item = items[id];
       if (!item) store.remove(id);
-      else if ((outside && hasOutsideContent(item)) || (linked && showsConnectedImages(item)) || ((!changed || changed.includes(id)) && !store.get(id, item))) store.invalidate(id);
+      else if ((outside && hasOutsideContent(item)) || (showsConnectedImages(item) && !sameSurroundings(aroundBefore, around, id)) || ((!changed || changed.includes(id)) && !store.get(id, item))) store.invalidate(id);
     }
     wake.current();
-  }, [items, store]);
+  }, [items, store, surroundings]);
   // An object in use is DOM; its capture waits to be reused.
   useEffect(() => {
     for (const id of [...domIds, gpuOnly ? null : hovered].filter(Boolean)) store.setPhase(id, 'dom');
@@ -106,12 +115,15 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
       while (!disposed && gesturing() && await new Promise(resolve => setTimeout(resolve, 200, true)));
     };
     const capture = async (batch, startedAt) => {
+      // A capture begun before everything was cleared (another theme or language) shows
+      // the old look: neither the store nor the kept captures may take it for the new one.
+      const { scope } = latest.current, epoch = store.epoch;
       for (const target of batch) target.html = visibleHtml(target.element);
       let snapshots = [];
       try { snapshots = await snapshotElements(batch.map(({ element, item }) => ({ element, pad: paddingFor(item) })), idle); } catch { /* stay DOM */ }
       // Swapping the DOM for a picture re-renders the scene: not in mid-gesture.
       while (!disposed && gesturing()) await new Promise(resolve => setTimeout(resolve, 300));
-      if (disposed) return;
+      if (disposed || store.epoch !== epoch) return;
       const kept = [];
       batch.forEach(({ id, element, item, html }, index) => {
         const snapshot = snapshots[index];
@@ -124,7 +136,7 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
         const still = latest.current.active && latest.current.items[id] === item && element.isConnected && touched.get(element) <= startedAt && visibleHtml(element) === html && !blocked(id, element);
         if (still) { store.set(id, { item, snapshot, html, offscreen: Boolean(element.closest('.canvas-capture-host')), unsubscribe: latest.current.runtimeStore?.subscribe?.(id, () => store.invalidate(id)) }); kept.push({ id, item, snapshot, html }); }
       });
-      if (kept.length) keepCaptures(latest.current.scope, kept);
+      if (kept.length) keepCaptures(scope, kept);
       // The markup is kept (or not wanted): only the decoded image is needed from here.
       for (const snapshot of snapshots) if (snapshot) snapshot.source = undefined;
     };
@@ -203,8 +215,8 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
       const target = event.target.closest?.('.canvas-object')?.dataset.itemId;
       if (target && target === id) return id;
       const { spatialIndex: index, pointerPosition: position, world: size, camera: view, hitOrder: order } = latest.current;
-      const hit = hitTestVector(index, position(event), size, view.scale, order, view.scale, (hitId, item) => store.get(hitId, item));
-      return hit && isPressable(hit.item) && store.get(hit.id, current[hit.id]) ? String(hit.id) : null;
+      const hit = hitTestVector(index, position(event), size, view.scale, order, view.scale, store.drawn);
+      return hit && isPressable(hit.item) && store.drawn(hit.id, current[hit.id]) ? String(hit.id) : null;
     };
     const move = event => {
       if (timer !== null) return;

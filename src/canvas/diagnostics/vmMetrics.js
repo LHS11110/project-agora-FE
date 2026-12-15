@@ -1,3 +1,5 @@
+import { ui } from '../../i18n/locale.js';
+
 // Resource monitor of this canvas's VM. The guest samples every 2 s and keeps 15
 // minutes of points (sent as columns, only those after `since`); the host adds the
 // VM's limits, its cgroup (CPU throttling against the template's quota) and the
@@ -91,6 +93,22 @@ export function formatDuration(seconds) {
   return `${minutes}m ${value % 60}s`;
 }
 
+/** A length of time in whole minutes, in words. */
+export function formatMinutes(minutes) {
+  const value = Math.max(0, Math.round(Number(minutes) || 0));
+  const days = Math.floor(value / 1440), hours = Math.floor((value % 1440) / 60), rest = value % 60;
+  return [days && ui('{v0}일', { v0: days }), hours && ui('{v0}시간', { v0: hours }), (rest || !value) && ui('{v0}분', { v0: rest })].filter(Boolean).join(' ');
+}
+
+/** When a running VM will stop, and what is keeping it. `null`: the host does not say. */
+export function lifetimeText(lifecycle) {
+  if (!lifecycle?.policy) return null;
+  if (lifecycle.remainingSeconds == null) return ui('계속 켜 두도록 설정되어 있습니다.');
+  const users = [lifecycle.containers > 0 && ui('컨테이너 {v0}개', { v0: lifecycle.containers }), lifecycle.ideOpen && ui('열린 IDE')].filter(Boolean);
+  const left = { v0: formatMinutes(Math.ceil(lifecycle.remainingSeconds / 60)) };
+  return users.length ? ui('{v1} 사용 중이라 계속 켜져 있습니다. 모두 끝나면 약 {v0} 뒤에 종료됩니다.', { ...left, v1: users.join(' · ') }) : ui('사용하지 않으면 약 {v0} 뒤에 종료됩니다.', left);
+}
+
 /**
  * Polls the VM's metrics while something watches them. `detail` is asked only
  * while the detailed view is open; the compact view needs only the history.
@@ -99,7 +117,7 @@ export function formatDuration(seconds) {
  */
 export function createVmMonitor({ request, visible = () => globalThis.document?.visibilityState !== 'hidden', now = () => Date.now(), schedule = setTimeout, cancel = clearTimeout }) {
   const listeners = new Set();
-  let state = { vm: null, host: null, guest: null, guestError: null, error: '', series: emptySeries(), hostSeries: emptySeries(HOST_COLUMNS), rates: null, detail: null, capacity: DEFAULT_CAPACITY, updatedAt: 0 };
+  let state = { vm: null, host: null, lifecycle: null, guest: null, guestError: null, error: '', series: emptySeries(), hostSeries: emptySeries(HOST_COLUMNS), rates: null, detail: null, capacity: DEFAULT_CAPACITY, updatedAt: 0 };
   let timer = null, watchers = 0, detailWatchers = 0, running = null, previousHost = null;
   const emit = () => { for (const listener of listeners) listener(state); };
 
@@ -117,7 +135,7 @@ export function createVmMonitor({ request, visible = () => globalThis.document?.
         let hostSeries = state.hostSeries;
         if (rates) hostSeries = mergeSeries(hostSeries, Object.fromEntries(HOST_COLUMNS.map(column => [column, [rates[column] ?? 0]])), state.capacity);
         state = {
-          ...state, vm: reply?.vm || null, host: reply?.host || null, guestError: reply?.guestError || null, error: '',
+          ...state, vm: reply?.vm || null, host: reply?.host || null, lifecycle: reply?.lifecycle || null, guestError: reply?.guestError || null, error: '',
           capacity: guest?.capacity || state.capacity,
           series: reply?.vm === 'running' && guest ? mergeSeries(state.series, guest.series, guest.capacity || state.capacity) : state.series,
           hostSeries, rates: rates || (reply?.vm === 'running' ? state.rates : null),

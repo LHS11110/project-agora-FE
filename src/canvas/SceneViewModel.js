@@ -33,7 +33,8 @@ function mergeTuples(existing,added){
 // Scene membership and static vector maps survive text/draft content updates.
 // Only affected entries change; edit controls are a separate small DOM list.
 export default class SceneViewModel {
-  constructor(){this.entries=null;this.items=null;this.layers=new Map();this.byId=new Map();this.hitOrder=new Map();this.sorted=[];this.connectorIds=new Set();this.revision=0;this.representations=new Map();this.stats={resets:0,appends:0,updates:0,reasons:{}};}
+  // `theme`: the page's; set it before `update`.
+  constructor(){this.theme=undefined;this.entries=null;this.items=null;this.layers=new Map();this.byId=new Map();this.hitOrder=new Map();this.sorted=[];this.connectorIds=new Set();this.revision=0;this.representations=new Map();this.stats={resets:0,appends:0,updates:0,reasons:{}};}
   /**
    * `gpu` is the store of objects drawn by the GPU instead of the DOM. With `only`,
    * the GPU draws every object it can ({paint, handover}: see gpuOnlyMode below):
@@ -46,7 +47,7 @@ export default class SceneViewModel {
     const onlyKey=only?[...only.paint].join('|')+'#'+[...only.handover].join('|'):'';
     if(onlyKey!==this.onlyKey){for(const id of [...(this.only?.paint||[]),...(this.only?.handover||[]),...(only?.paint||[]),...(only?.handover||[])])(this.onlyDirty||=new Set()).add(id);if(Boolean(only)!==Boolean(this.only))this.entries=null;}
     this.only=only;this.onlyKey=onlyKey;
-    const locale=getLocale(),qualityChanged=this.quality!==quality||this.locale!==locale;this.quality=quality;this.locale=locale;
+    const locale=getLocale(),qualityChanged=this.quality!==quality||this.locale!==locale||this.drawnTheme!==this.theme;this.quality=quality;this.locale=locale;this.drawnTheme=this.theme;
     const selectionKey=[...selected].join('|'),domKey=[...domIds].join('|');
     const sameDisplay=!qualityChanged&&this.width===world.width&&this.height===world.height&&this.scale===scale;
     const appearanceDirty=new Set();for(const [before,after] of [[this.selected||new Set(),selected],[this.domIds||new Set(),domIds]]){for(const id of before)if(!after.has(id))appearanceDirty.add(id);for(const id of after)if(!before.has(id))appearanceDirty.add(id);}
@@ -152,7 +153,7 @@ export default class SceneViewModel {
     if(!this.only)return null;
     const key=String(id);
     if(this.only.paint.has(key)||this.domOnly(item))return true;
-    if(this.only.handover.has(key)){const entry=this.gpu?.get(id,item);return !entry||entry.phase==='both';}
+    if(this.only.handover.has(key)){const entry=this.gpu?.get(id,item);return !entry||entry.phase!=='gpu';}
     return false;
   }
   needsDom(id,item,domIds,selected,world,scale){
@@ -184,7 +185,7 @@ export default class SceneViewModel {
   representation(id,item,domIds,selected,world,scale){
     // GPU-only: a shell is invisible, so the picture and the selection outline are the GPU's.
     const shown=this.showsDom(id,item),shell=shown===false&&domIds.has(String(id));
-    const proxyTier=overviewProxyTier(item,world,scale,this.quality),locale=getLocale(),worldKey=world.width+':'+world.height+':'+locale+(shell?':shell':''),dom=shown===null?domIds.has(String(id)):shown,selection=selected.has(String(id))&&!shell,old=this.representations.get(id),entry=this.gpuEntry(id,item,domIds,selected);
+    const proxyTier=overviewProxyTier(item,world,scale,this.quality),locale=getLocale(),worldKey=world.width+':'+world.height+':'+locale+':'+(this.theme||'')+(shell?':shell':''),dom=shown===null?domIds.has(String(id)):shown,selection=selected.has(String(id))&&!shell,old=this.representations.get(id),entry=this.gpuEntry(id,item,domIds,selected);
     if(old&&old.gpuKey===entry?.key&&old.item===item&&old.proxyTier===proxyTier&&old.worldKey===worldKey&&old.dom===dom&&old.selection===selection)return old.result;
     if(this.animates(item)){const result={vector:null};this.representations.set(id,{item,proxyTier,worldKey,dom,selection,result});return result;}
     if(entry){let vector=gpuObjectProxy(item,entry,world);if(this.only&&selection)vector={...vector,__selectionOutline:true};const result={vector};this.representations.set(id,{item,proxyTier,worldKey,dom,selection,gpuKey:entry.key,result});return result;}
@@ -194,9 +195,9 @@ export default class SceneViewModel {
       return result;
     }
     let vector=!item.runtimeRole && ['shape','connector'].includes(item.kind) || (isRasterText(item)&&!dom)?item:null;
-    if(!dom && (proxyTier!=='full'||isRasterImage(item)))vector=overviewProxy(item,world,scale);
+    if(!dom && (proxyTier!=='full'||isRasterImage(item)))vector=overviewProxy(item,world,scale,this.theme);
     // GPU-only: until its capture arrives an object shows a GPU stand-in, never its DOM.
-    if(!vector && !dom && this.only)vector=loadingProxy(item,world,scale);
+    if(!vector && !dom && this.only)vector=loadingProxy(item,world,scale,this.theme);
     // A stand-in: an object the GPU draws from a capture it does not have yet.
     const standIn=Boolean(vector) && !dom && vector!==item && canUseGpuObject(item);
     if(vector && selection && !dom)vector={...vector,__selectionOutline:true};

@@ -1,0 +1,399 @@
+{
+  "before": {
+    "date": "2026-12-15T07:05:42.790Z",
+    "objects": 384,
+    "results": {
+      "first": {
+        "seeded": 2824,
+        "lifted": 24608,
+        "captured": 24601,
+        "standInsAtLift": 0,
+        "standInFrames": 0,
+        "peakStandIns": 0,
+        "longTasks": 68,
+        "panPeak": 0,
+        "panFrames": 0,
+        "captures": 336,
+        "capturesAtLift": 336
+      },
+      "reload": {
+        "seeded": 853,
+        "lifted": 14732,
+        "captured": 14732,
+        "standInsAtLift": 0,
+        "standInFrames": 0,
+        "peakStandIns": 0,
+        "longTasks": 62,
+        "panPeak": 0,
+        "panFrames": 0,
+        "captures": 336,
+        "capturesAtLift": 336
+      },
+      "deploy": {
+        "seeded": 1150,
+        "lifted": 21663,
+        "captured": 21645,
+        "standInsAtLift": 0,
+        "standInFrames": 0,
+        "peakStandIns": 0,
+        "longTasks": 90,
+        "panPeak": 0,
+        "panFrames": 0,
+        "captures": 336,
+        "capturesAtLift": 336
+      }
+    }
+  },
+  "after": {
+    "date": "2026-12-15T07:19:24.160Z",
+    "objects": 384,
+    "results": {
+      "first": {
+        "seeded": 3256,
+        "lifted": 3256,
+        "captured": 25143,
+        "standInsAtLift": 0,
+        "standInFrames": 0,
+        "peakStandIns": 0,
+        "longTasks": 2757,
+        "panPeak": 0,
+        "panFrames": 0,
+        "captures": 336,
+        "capturesAtLift": 0
+      },
+      "reload": {
+        "seeded": 1034,
+        "lifted": 1485,
+        "captured": 12131,
+        "standInsAtLift": 0,
+        "standInFrames": 0,
+        "peakStandIns": 0,
+        "longTasks": 763,
+        "panPeak": 0,
+        "panFrames": 0,
+        "captures": 336,
+        "capturesAtLift": 0
+      },
+      "deploy": {
+        "seeded": 1322,
+        "lifted": 1864,
+        "captured": 21426,
+        "standInsAtLift": 0,
+        "standInFrames": 0,
+        "peakStandIns": 0,
+        "longTasks": 2818,
+        "panPeak": 0,
+        "panFrames": 0,
+        "captures": 336,
+        "capturesAtLift": 0
+      }
+    }
+  },
+  "afterWithPan": {
+    "date": "2026-12-15T07:21:01.729Z",
+    "objects": 384,
+    "results": {
+      "first": {
+        "seeded": 3503,
+        "lifted": 4012,
+        "captured": 28241,
+        "standInsAtLift": 0,
+        "standInFrames": 3,
+        "peakStandIns": 5,
+        "longTasks": 2398,
+        "panPeak": 5,
+        "panFrames": 3,
+        "captures": 291,
+        "capturesAtLift": 0
+      },
+      "reload": {
+        "seeded": 1041,
+        "lifted": 1494,
+        "captured": 16394,
+        "standInsAtLift": 0,
+        "standInFrames": 0,
+        "peakStandIns": 0,
+        "longTasks": 1475,
+        "panPeak": 0,
+        "panFrames": 0,
+        "captures": 336,
+        "capturesAtLift": 0
+      },
+      "deploy": {
+        "seeded": 906,
+        "lifted": 1494,
+        "captured": 26132,
+        "standInsAtLift": 0,
+        "standInFrames": 7,
+        "peakStandIns": 2,
+        "longTasks": 4574,
+        "panPeak": 2,
+        "panFrames": 7,
+        "captures": 336,
+        "capturesAtLift": 0
+      }
+    }
+  },
+  "limits": {
+    "note": "PAN=1; builds alternated on the same host. \"before\" is the \"after\" build above.",
+    "before": [
+      {
+        "date": "2026-12-15T07:55:57.740Z",
+        "objects": 384,
+        "results": {
+          "first": {
+            "seeded": 3891,
+            "lifted": 4226,
+            "captured": 29174,
+            "standInsAtLift": 0,
+            "standInFrames": 3,
+            "peakStandIns": 5,
+            "longTasks": 2230,
+            "longTaskCount": 25,
+            "longestTask": 149,
+            "panPeak": 5,
+            "panFrames": 3,
+            "captures": 291,
+            "capturesAtLift": 0
+          },
+          "reload": {
+            "seeded": 1380,
+            "lifted": 1831,
+            "captured": 15483,
+            "standInsAtLift": 0,
+            "standInFrames": 3,
+            "peakStandIns": 2,
+            "longTasks": 1376,
+            "longTaskCount": 20,
+            "longestTask": 107,
+            "panPeak": 2,
+            "panFrames": 3,
+            "captures": 336,
+            "capturesAtLift": 22
+          },
+          "deploy": {
+            "seeded": 870,
+            "lifted": 1427,
+            "captured": 25632,
+            "standInsAtLift": 0,
+            "standInFrames": 4,
+            "peakStandIns": 2,
+            "longTasks": 3987,
+            "longTaskCount": 39,
+            "longestTask": 214,
+            "panPeak": 2,
+            "panFrames": 4,
+            "captures": 336,
+            "capturesAtLift": 0
+          }
+        }
+      },
+      {
+        "date": "2026-12-15T07:59:01.569Z",
+        "objects": 384,
+        "results": {
+          "first": {
+            "seeded": 3442,
+            "lifted": 3442,
+            "captured": 27417,
+            "standInsAtLift": 0,
+            "standInFrames": 1,
+            "peakStandIns": 6,
+            "longTasks": 2272,
+            "longTaskCount": 26,
+            "longestTask": 140,
+            "panPeak": 6,
+            "panFrames": 1,
+            "captures": 291,
+            "capturesAtLift": 0
+          },
+          "reload": {
+            "seeded": 1546,
+            "lifted": 2175,
+            "captured": 15482,
+            "standInsAtLift": 0,
+            "standInFrames": 4,
+            "peakStandIns": 2,
+            "longTasks": 1138,
+            "longTaskCount": 15,
+            "longestTask": 120,
+            "panPeak": 2,
+            "panFrames": 4,
+            "captures": 333,
+            "capturesAtLift": 35
+          },
+          "deploy": {
+            "seeded": 733,
+            "lifted": 1428,
+            "captured": 27615,
+            "standInsAtLift": 0,
+            "standInFrames": 0,
+            "peakStandIns": 0,
+            "longTasks": 4882,
+            "longTaskCount": 55,
+            "longestTask": 200,
+            "panPeak": 0,
+            "panFrames": 0,
+            "captures": 336,
+            "capturesAtLift": 0
+          }
+        }
+      }
+    ],
+    "after": [
+      {
+        "date": "2026-12-15T07:57:24.534Z",
+        "objects": 384,
+        "results": {
+          "first": {
+            "seeded": 4238,
+            "lifted": 4238,
+            "captured": 23376,
+            "standInsAtLift": 0,
+            "standInFrames": 0,
+            "peakStandIns": 0,
+            "longTasks": 975,
+            "longTaskCount": 15,
+            "longestTask": 95,
+            "panPeak": 0,
+            "panFrames": 0,
+            "captures": 312,
+            "capturesAtLift": 0
+          },
+          "reload": {
+            "seeded": 1554,
+            "lifted": 1939,
+            "captured": 14993,
+            "standInsAtLift": 0,
+            "standInFrames": 0,
+            "peakStandIns": 0,
+            "longTasks": 476,
+            "longTaskCount": 7,
+            "longestTask": 93,
+            "panPeak": 0,
+            "panFrames": 0,
+            "captures": 330,
+            "capturesAtLift": 16
+          },
+          "deploy": {
+            "seeded": 961,
+            "lifted": 1465,
+            "captured": 21807,
+            "standInsAtLift": 0,
+            "standInFrames": 0,
+            "peakStandIns": 0,
+            "longTasks": 734,
+            "longTaskCount": 11,
+            "longestTask": 81,
+            "panPeak": 0,
+            "panFrames": 0,
+            "captures": 336,
+            "capturesAtLift": 0
+          }
+        }
+      },
+      {
+        "date": "2026-12-15T08:00:24.510Z",
+        "objects": 384,
+        "results": {
+          "first": {
+            "seeded": 4195,
+            "lifted": 4281,
+            "captured": 23492,
+            "standInsAtLift": 0,
+            "standInFrames": 0,
+            "peakStandIns": 0,
+            "longTasks": 996,
+            "longTaskCount": 12,
+            "longestTask": 285,
+            "panPeak": 0,
+            "panFrames": 0,
+            "captures": 336,
+            "capturesAtLift": 0
+          },
+          "reload": {
+            "seeded": 977,
+            "lifted": 1425,
+            "captured": 11467,
+            "standInsAtLift": 0,
+            "standInFrames": 0,
+            "peakStandIns": 0,
+            "longTasks": 264,
+            "longTaskCount": 3,
+            "longestTask": 157,
+            "panPeak": 0,
+            "panFrames": 0,
+            "captures": 318,
+            "capturesAtLift": 10
+          },
+          "deploy": {
+            "seeded": 798,
+            "lifted": 1508,
+            "captured": 21695,
+            "standInsAtLift": 0,
+            "standInFrames": 0,
+            "peakStandIns": 0,
+            "longTasks": 1027,
+            "longTaskCount": 16,
+            "longestTask": 93,
+            "panPeak": 0,
+            "panFrames": 0,
+            "captures": 336,
+            "capturesAtLift": 0
+          }
+        }
+      },
+      {
+        "date": "2026-12-15T08:32:11.184Z",
+        "objects": 384,
+        "results": {
+          "first": {
+            "seeded": 4444,
+            "lifted": 6007,
+            "captured": 24754,
+            "standInsAtLift": 0,
+            "standInFrames": 0,
+            "peakStandIns": 0,
+            "longTasks": 1069,
+            "longTaskCount": 13,
+            "longestTask": 275,
+            "panPeak": 0,
+            "panFrames": 0,
+            "captures": 336,
+            "capturesAtLift": 0
+          },
+          "reload": {
+            "seeded": 1134,
+            "lifted": 1532,
+            "captured": 15397,
+            "standInsAtLift": 0,
+            "standInFrames": 0,
+            "peakStandIns": 0,
+            "longTasks": 546,
+            "longTaskCount": 8,
+            "longestTask": 94,
+            "panPeak": 0,
+            "panFrames": 0,
+            "captures": 324,
+            "capturesAtLift": 29
+          },
+          "deploy": {
+            "seeded": 809,
+            "lifted": 2087,
+            "captured": 23457,
+            "standInsAtLift": 0,
+            "standInFrames": 0,
+            "peakStandIns": 0,
+            "longTasks": 1019,
+            "longTaskCount": 16,
+            "longestTask": 89,
+            "panPeak": 0,
+            "panFrames": 0,
+            "captures": 336,
+            "capturesAtLift": 0
+          }
+        }
+      }
+    ]
+  }
+}

@@ -19,7 +19,9 @@ import {
   nextRevealBoundaryDelay,
   shouldOmitFromScene,
   shouldUseVisibilityDom,
+  showsWhenSelected,
 } from '../src/canvas/portfolio/animationReveal.js';
+import { hitTestVector, hitTestWithHidden } from '../src/canvas/vectorHitTest.js';
 
 const BE_ALLOWED_FIELDS = new Set([
   'frameId', 'animationPriority', 'frameOrder', 'frameLinkPriority', 'portfolioCursor',
@@ -146,4 +148,25 @@ test('ensureRevealAnimationConfig defaults none -> fade and effectiveAnimationFr
 
   const zoomFrames = effectiveAnimationFrames({ effect: 'zoom', distance: 40 }, true);
   assert.deepEqual(zoomFrames, [{ opacity: 0, scale: '.8' }, { opacity: 1, scale: '1' }]);
+});
+
+test('a hidden object is picked where nothing visible is, or over it with Alt', () => {
+  const hide = item => ({ ...item, ...writeObjectVisibilityPatch(item, { hidden: true }) });
+  const items = {
+    back: { kind: 'shape', shapeType: 'rectangle', x: 0, y: 0, width: 0.4, height: 0.4 },
+    over: hide({ kind: 'shape', shapeType: 'rectangle', x: 0.1, y: 0.1, width: 0.1, height: 0.1, depth: 5 }),
+    // Nothing draws a hidden table, so only its place on the canvas says where it is.
+    alone: hide({ kind: 'table', x: 0.6, y: 0.6, width: 0.2, height: 0.2 }),
+  };
+  const index = { items, query: () => Object.entries(items).map(([id, item]) => ({ id, item, bounds: { minY: item.y } })) };
+  const world = { width: 1600, height: 1000 };
+  const pick = (x, y, alt) => hitTestWithHidden(index, { x, y }, world, 1, new Map(), 1, () => null, item => isObjectInvisibleAtTime(item), alt)?.id;
+  assert.equal(pick(0.15, 0.15), 'back');
+  assert.equal(pick(0.15, 0.15, true), 'over');
+  assert.equal(pick(0.35, 0.35, true), 'back');
+  assert.equal(pick(0.7, 0.7), 'alone');
+  assert.equal(pick(0.5, 0.5), undefined);
+  assert.equal(hitTestVector(index, { x: 0.7, y: 0.7 }, world), null, 'unchanged for everything else');
+  assert.equal(showsWhenSelected(items.alone), true);
+  assert.equal(showsWhenSelected(items.back), false);
 });

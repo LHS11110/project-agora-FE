@@ -1,3 +1,4 @@
+import { hasFrameControls } from './portfolio/frameModel.js';
 import {hasRenderedAnimation} from './portfolio/portfolioModel.js';
 import {isRasterCode,codePreviewHeight} from './codePreviewMetrics.js';
 import { shapeStrokeWidth } from './shapeAppearance.js';
@@ -25,6 +26,7 @@ function unrotate(point, cx, cy, degrees) {
   return {x:cx+dx*Math.cos(angle)-dy*Math.sin(angle), y:cy+dx*Math.sin(angle)+dy*Math.cos(angle)};
 }
 
+const FRAME_BAR={width:560,height:38};
 // When connecting frames, their border stays reachable even if content overlaps it.
 export function hitTestFrameBorder(index, point, world, scale = 1) {
   const pad=10/Math.max(.01,scale), pixel={x:point.x*world.width,y:point.y*world.height};
@@ -39,14 +41,16 @@ export function hitTestFrameBorder(index, point, world, scale = 1) {
 }
 
 // Query only nearby bounds, then test the actual hit area. Shadows are not clickable.
-export function hitTestVector(index, point, world, scale = 1, order = new Map(), representationScale = scale, gpuObject = () => null) {
+// `accept` narrows the objects; with `undrawn`, also ones that nothing draws now.
+export function hitTestVector(index, point, world, scale = 1, order = new Map(), representationScale = scale, gpuObject = () => null, { accept = null, undrawn = false } = {}) {
   const pad = 10 / Math.max(.01, scale);
   const candidates = index.query({minX:point.x-pad/world.width, minY:point.y-pad/world.height,
     maxX:point.x+pad/world.width, maxY:point.y+pad/world.height});
   const pixel = {x:point.x*world.width, y:point.y*world.height};
   const hits = candidates.filter(({id, item}) => {
+    if (accept && !accept(item, id)) return false;
     const drawn = gpuObject(id, item);
-    if (!drawn && !isVectorItem(item) && !isRasterImage(item) && !isOverviewProxy(item,world,representationScale)) return false;
+    if (!drawn && !undrawn && !isVectorItem(item) && !isRasterImage(item) && !isOverviewProxy(item,world,representationScale)) return false;
     if (item.kind === 'connector') {
       const geometry = connectorGeometry(item,index.items,world.width,world.height,index);
       return geometry?.points.some((p,i,points) => i && distance(pixel,points[i-1],p) <= pad)
@@ -66,7 +70,8 @@ export function hitTestVector(index, point, world, scale = 1, order = new Map(),
     if (item.kind === 'frame') {
       const near=local.x>=x-pad&&local.x<=x+w+pad&&local.y>=y-pad&&local.y<=y+h+pad;
       const inside=local.x>x+pad&&local.x<x+w-pad&&local.y>y+pad&&local.y<y+h-pad;
-      return near&&!inside;
+      // A frame with controls carries them along its top edge.
+      return near&&!inside||hasFrameControls(item)&&local.x>=x&&local.x<=x+Math.min(w,FRAME_BAR.width)&&local.y>=y&&local.y<=y+Math.min(h,FRAME_BAR.height);
     }
     if (item.kind === 'shape' && item.shapeType === 'arrow') {
       const geometry = shapeArrowGeometry(w, h, item.bend, item.startHead, item.endHead, item);
@@ -84,4 +89,15 @@ export function hitTestVector(index, point, world, scale = 1, order = new Map(),
   hits.sort((a,b)=>itemDepth(b.item)-itemDepth(a.item)
     || (order.get(b.id) ?? b.bounds.minY)-(order.get(a.id) ?? a.bounds.minY));
   return hits[0] || null;
+}
+
+/**
+ * The object under the pointer while hidden ones can be selected. What is seen comes
+ * first, so a hidden object never takes a click meant for something visible;
+ * `hiddenFirst` (Alt) reaches one that lies over a visible object.
+ */
+export function hitTestWithHidden(index, point, world, scale, order, representationScale, gpuObject, isHidden, hiddenFirst = false) {
+  const visible = () => hitTestVector(index, point, world, scale, order, representationScale, gpuObject, { accept: item => !isHidden(item) });
+  const hidden = () => hitTestVector(index, point, world, scale, order, representationScale, gpuObject, { accept: item => isHidden(item), undrawn: true });
+  return hiddenFirst ? hidden() || visible() : visible() || hidden();
 }

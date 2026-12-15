@@ -32,7 +32,8 @@ export function overviewProxyTier(item, world, scale) {
   if (!isOverviewProxy(item, world, scale)) return 'full';
   return item?.kind === 'image' ? 'img' : 'ov';
 }
-export function overviewProxy(item, world, scale){
+/** `theme`: the page's, for cards drawn in its colours. */
+export function overviewProxy(item, world, scale, theme){
   if(world&&!(Number(item.height)>0)&&isRasterCode(item))item={...item,height:codePreviewHeight(item,world.height)/world.height};
   const shadowProps = {
     shadowEnabled: item.shadowEnabled,
@@ -74,7 +75,8 @@ export function overviewProxy(item, world, scale){
     brush: item.brush,
     format: item.format,
     __overviewKind: overviewKind,
-    __previewKey: richPreviewSignature(item),
+    __previewKey: theme ? `${theme}|${richPreviewSignature(item)}` : richPreviewSignature(item),
+    ...(theme ? { __previewTheme: theme } : {}),
     __overviewItem: item,
     ...(linkThumb ? { __imagePreview: linkThumb } : {}),
     ...shadowProps,
@@ -96,12 +98,12 @@ export function markdownWords(source) {
  * What the GPU shows for an object whose capture has not arrived yet, when the GPU
  * draws everything: its words in plain text, a frame's outline, or the overview card.
  */
-export function loadingProxy(item, world, scale) {
+export function loadingProxy(item, world, scale, theme) {
   if (item.kind === 'frame') {
     return { kind: 'shape', shapeType: 'rectangle', x: item.x, y: item.y, width: item.width, height: item.height, rotation: item.rotation, depth: item.depth,
       fill: '#ffffff', fillOpacity: 0, strokeEnabled: true, color: '#a99dc8', strokeWidth: 1.5, cornerStyle: 'sharp', shadowEnabled: false };
   }
-  const proxy = overviewProxy(item, world, scale);
+  const proxy = overviewProxy(item, world, scale, theme);
   if (proxy?.kind === 'text' && item.kind === 'text') {
     const typography = readObjectStyle(item).typography || {}, source = String(proxy.text || '');
     const bold = /^\s*(?:#{1,6}\s|\*\*[\s\S]*\*\*\s*$|__[\s\S]*__\s*$)/.test(source);

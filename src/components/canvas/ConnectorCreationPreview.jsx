@@ -2,6 +2,10 @@ import { useEffect, useRef } from 'react';
 import { connectorGeometry } from '../connectorGeometry.js';
 import { hitTestFrameBorder, hitTestVector } from '../../canvas/vectorHitTest.js';
 import { objectBounds } from '../CanvasSpatialBTree.js';
+import { changeItems } from '../../canvas/itemSnapshots.js';
+import { connectorDraft } from '../../canvas/connectors/connectorDraft.js';
+
+const CURSOR_ID = '__preview_cursor__';
 
 function pointsToSvgPath(points, closed = false) {
   if (!Array.isArray(points) || points.length < 2) return '';
@@ -20,6 +24,8 @@ export default function ConnectorCreationPreview({
   cameraScale = 1,
   representationScale = 1,
   gpuObject,
+  connectorStyle,
+  connectable = () => true,
 }) {
   const shaftRef = useRef(null);
   const filledHeadRef = useRef(null);
@@ -27,12 +33,13 @@ export default function ConnectorCreationPreview({
   const startDotRef = useRef(null);
   const targetBoxRef = useRef(null);
   const pointerPosRef = useRef(pointerPosition);
-  const scaleRef = useRef({ cameraScale, representationScale, vectorHitOrder, gpuObject });
+  const scaleRef = useRef(null);
   const latestEventRef = useRef(null);
   const rafRef = useRef(0);
+  const refreshRef = useRef(() => {});
 
   pointerPosRef.current = pointerPosition;
-  scaleRef.current = { cameraScale, representationScale, vectorHitOrder, gpuObject };
+  scaleRef.current = { cameraScale, representationScale, vectorHitOrder, gpuObject, connectorStyle, connectable };
 
   useEffect(() => {
     const stage = boardRef?.current;
@@ -61,56 +68,31 @@ export default function ConnectorCreationPreview({
         return;
       }
 
-      const { cameraScale: cScale, representationScale: rScale, vectorHitOrder: hitOrder, gpuObject: gpuHit } = scaleRef.current;
+      const { cameraScale: cScale, representationScale: rScale, vectorHitOrder: hitOrder, gpuObject: gpuHit, connectorStyle: style, connectable: accept } = scaleRef.current;
       const worldWidth = Math.max(1, Number(boardSize?.width) || 1600);
       const worldHeight = Math.max(1, Number(boardSize?.height) || 1000);
 
-      let targetId = null;
+      // The same choice a click here makes (pickVector in CanvasPage.jsx).
       const domTarget = event.target?.closest?.('.canvas-object[data-item-id]')?.dataset?.itemId;
-      if (domTarget && String(domTarget) !== String(startId) && currentItems[domTarget]?.kind !== 'connector') {
-        targetId = String(domTarget);
-      }
-      if (!targetId && spatialIndex) {
-        const frameHit = hitTestFrameBorder(spatialIndex, pt, boardSize, cScale);
-        if (frameHit && String(frameHit.id) !== String(startId)) {
-          targetId = String(frameHit.id);
-        } else {
-          const vectorHit = hitTestVector(spatialIndex, pt, boardSize, cScale, hitOrder, rScale, gpuHit);
-          if (vectorHit && String(vectorHit.id) !== String(startId) && vectorHit.item?.kind !== 'connector') {
-            targetId = String(vectorHit.id);
-          }
-        }
+      const frameHit = spatialIndex && hitTestFrameBorder(spatialIndex, pt, boardSize, cScale);
+      const targetId = frameHit && accept(frameHit.item, frameHit.id) ? String(frameHit.id)
+        : domTarget && currentItems[domTarget] && currentItems[domTarget].kind !== 'connector' ? String(domTarget)
+          : spatialIndex ? hitTestVector(spatialIndex, pt, boardSize, cScale, hitOrder, rScale, gpuHit, { accept })?.id : null;
+      // Over the starting object itself there is nothing to join yet.
+      if (targetId != null && String(targetId) === String(startId)) {
+        clearPreview();
+        return;
       }
 
       const hasValidTarget = Boolean(targetId && currentItems[targetId]);
-      const workingItems = hasValidTarget
-        ? currentItems
-        : Object.assign(Object.create(currentItems), {
-            __preview_cursor__: {
-              kind: 'shape',
-              shapeType: 'rectangle',
-              x: pt.x - 1 / worldWidth,
-              y: pt.y - 1 / worldHeight,
-              width: 2 / worldWidth,
-              height: 2 / worldHeight,
-            },
-          });
-
-      const geometry = connectorGeometry(
-        {
-          kind: 'connector',
-          from: startId,
-          to: hasValidTarget ? targetId : '__preview_cursor__',
-          mode: 'curved',
-          endHead: 'triangle',
-          headSize: 12,
-          strokeWidth: 2,
-        },
-        workingItems,
-        worldWidth,
-        worldHeight,
-        spatialIndex
-      );
+      const endId = hasValidTarget ? String(targetId) : CURSOR_ID;
+      // Item maps are read-only snapshots: the cursor joins a copy of this one.
+      const workingItems = hasValidTarget ? currentItems : changeItems(currentItems, {
+        [CURSOR_ID]: { kind: 'shape', shapeType: 'rectangle', strokeEnabled: false,
+          x: pt.x - 1 / worldWidth, y: pt.y - 1 / worldHeight, width: 2 / worldWidth, height: 2 / worldHeight },
+      });
+      const geometry = connectorGeometry(connectorDraft(String(startId), endId, workingItems, { width: worldWidth, height: worldHeight }, style),
+        workingItems, worldWidth, worldHeight, spatialIndex);
 
       if (!geometry || !geometry.points || geometry.points.length < 2) {
         clearPreview();
@@ -172,6 +154,10 @@ export default function ConnectorCreationPreview({
       clearPreview();
     };
 
+    // The canvas moved under a still pointer, or an object changed: draw it again.
+    refreshRef.current = () => {
+      if (latestEventRef.current && !rafRef.current) rafRef.current = requestAnimationFrame(renderPreview);
+    };
     stage.addEventListener('pointermove', handlePointerMove, { passive: true });
     stage.addEventListener('pointerleave', handlePointerLeave, { passive: true });
 
@@ -185,6 +171,8 @@ export default function ConnectorCreationPreview({
       clearPreview();
     };
   }, [boardRef, itemsRef, startId, boardSize?.width, boardSize?.height, spatialIndex]);
+
+  useEffect(() => { refreshRef.current(); });
 
   if (startId == null) return null;
 

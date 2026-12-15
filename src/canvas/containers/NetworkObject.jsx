@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import Icon from '../../components/Icon.jsx';
 import { ui } from '../../i18n/locale.js';
 import { useUiLocale } from '../../i18n/useUiLocale.js';
@@ -9,6 +9,7 @@ import {
 import './containers.css';
 
 const stop = event => event.stopPropagation();
+const never = () => () => {}, nothing = () => '';
 const ICONS = { [SWITCH_ROLE]: 'networkSwitch', [ROUTER_ROLE]: 'router', [BALANCER_ROLE]: 'balancer', [ACL_ROLE]: 'shield' };
 const ALGORITHM_LABELS = { 'round-robin': '라운드 로빈', random: '무작위', 'source-hash': '출발지 해시 (세션 유지)' };
 const HINTS = {
@@ -74,6 +75,8 @@ export default function NetworkObject({ id, item, store, view = null, selected =
   const phase = networkPhase(state, view);
   const [draft, setDraft] = useState(null), [message, setMessage] = useState('');
   const [details, setDetails] = useState(null), [loading, setLoading] = useState(false);
+  // Why the drawing did not reach the VM.
+  const unsent = useSyncExternalStore(selected && controller?.subscribe ? controller.subscribe : never, selected && controller?.subscribe ? () => controller.networkError || '' : nothing, nothing);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => { if (!selected) { setDraft(null); setDetails(null); } }, [selected]);
@@ -168,7 +171,7 @@ export default function NetworkObject({ id, item, store, view = null, selected =
         </div>
         <Details details={details} />
       </>}
-      {message && <p className="container-error" role="alert">{say(message)}</p>}
+      {(message || unsent) && <p className="container-error" role="alert">{say(message || unsent)}</p>}
     </div>
     <footer>{ui('캔버스 VM의 가상 네트워크 · 연결 객체로 잇기')}</footer>
   </section>;

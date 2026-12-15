@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { changeItems } from './itemSnapshots.js';
 import { activeGridInterval, BASE_GRID_INTERVAL, snapPosition, snappedTranslation, strokeGridAnchor } from './gridPlacement.js';
 import { isObjectLocked, OBJECT_LOCK_MESSAGE } from './locks/objectLock.js';
-import { isLogicGate, nearestLogicPort } from './logicGates.js';
+import { CONNECT_PROMPT, connectorDraft } from './connectors/connectorDraft.js';
 import { connectorControlFromPointer, connectorPointCount } from './connectors/controlPoints.js';
 import { activateObjectPointer, captureObjectPointer, releaseObjectPointer } from './pointerCapture.js';
 import { captureResize, resizeItemAtPointer } from '../components/objectResize.js';
@@ -36,11 +36,7 @@ export function useCanvasObjectInteractions(options) {
     boardSize,
     clearPeerItemGeometryBroadcast,
     connectionStartId,
-    connectorColor,
-    connectorVisualStyle = 'standard',
-    connectorEndHead,
-    connectorStartHead, connectorHeadSize,
-    connectorWidth,
+    connectorStyle,
     dragRef,
     itemsRef,
     spatialIndexRef,
@@ -87,15 +83,9 @@ export function useCanvasObjectInteractions(options) {
     }
     if (activeTool === 'connect') {
       event.preventDefault(); event.stopPropagation();
-      if (!connectionStartId) { setConnectionStartId(id); setToast('도착 오브젝트를 선택해 연결을 완성하세요.'); return; }
+      if (!connectionStartId) { setConnectionStartId(id); setToast(CONNECT_PROMPT); return; }
       if (connectionStartId === id) { setConnectionStartId(null); return; }
-      const from = itemsRef.current[connectionStartId];
-      const to = itemsRef.current[id];
-      const logicWire = isLogicGate(from?.shapeType) || isLogicGate(to?.shapeType);
-      const center = item => ({ x: ((Number(item?.x)||0)+(Number(item?.width)||.14)/2)*boardSize.width, y: ((Number(item?.y)||0)+(Number(item?.height)||.12)/2)*boardSize.height });
-      const fromPort = nearestLogicPort(from, 'output', center(to), boardSize)?.id;
-      const toPort = nearestLogicPort(to, 'input', center(from), boardSize)?.id;
-      if (from && to) addItem(createId(), { ...(fromPort ? { fromPort } : {}), ...(toPort ? { toPort } : {}), kind: 'connector', visualStyle: connectorVisualStyle, bend: 0, from: connectionStartId, to: id, color: connectorColor, strokeWidth: connectorWidth, headSize: connectorHeadSize, startHead: logicWire ? 'none' : connectorStartHead, endHead: logicWire ? 'none' : connectorEndHead, permission });
+      if (itemsRef.current[connectionStartId] && itemsRef.current[id]) addItem(createId(), { ...connectorDraft(connectionStartId, id, itemsRef.current, boardSize, connectorStyle), permission });
       setConnectionStartId(null); setActiveTool('select'); return;
     }
     const key = String(id);

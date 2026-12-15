@@ -4,8 +4,8 @@ import { contentSource } from './content/contentPresentation.js';
 import { objectCornerRadius } from './objectCorners.js';
 import { hasAdvancedStyle, readObjectStyle } from './styling/objectStyleModel.js';
 
-function previewPalette(kind, src) {
-  const darkTheme = typeof document !== 'undefined' && Boolean(document.querySelector('.canvas-app-page[data-theme="dark"]'));
+function previewPalette(kind, src, theme) {
+  const darkTheme = theme ? theme === 'dark' : typeof document !== 'undefined' && Boolean(document.querySelector('.canvas-app-page[data-theme="dark"]'));
   if (kind === 'note') {
     return {
       bg: src?.color || '#f6edcf',
@@ -348,7 +348,7 @@ export function drawRichOverview(ctx, item, world, textAppearance = {}, imagePre
   const h = Math.max(1, (Number(item.height) || 0.14) * world.height);
   const fontFamily = textAppearance.font || 'sans-serif';
   const codeFont = textAppearance.codeFont || 'monospace';
-  const palette = previewPalette(kind, src);
+  const palette = previewPalette(kind, src, item.__previewTheme);
   if (kind === 'runtime:graph') {
     // Frameless low-zoom overview: axes & curve directly on transparent canvas (no opaque box!)
     ctx.save();

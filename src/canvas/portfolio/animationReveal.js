@@ -3,7 +3,7 @@ import { createContext, useContext } from 'react';
 import { animationFrames, defaultAnimation, hasAnimation, playbackStart } from './portfolioModel.js';
 import { readObjectVisibility } from '../styling/objectStyleModel.js';
 
-export const VisibilityContext = createContext({ previewHidden: false });
+export const VisibilityContext = createContext({ previewHidden: false, previewSelected: false });
 
 export function useVisibilityPreview() {
   return useContext(VisibilityContext);
@@ -83,6 +83,12 @@ export function isObjectInvisibleAtTime(item, now = Date.now()) {
   const { phase } = getObjectRevealPhase(item, now);
   return phase === 'hidden' || phase === 'delayed';
 }
+
+/**
+ * Hidden objects can be selected while editing, and a selected one shows its preview so
+ * that it is clear what is selected. One waiting for its reveal to play stays unseen.
+ */
+export const showsWhenSelected = (item, now = Date.now()) => getObjectRevealPhase(item, now).phase === 'hidden';
 
 /**
  * Return true when an item should be omitted from rendered stage entries completely

@@ -5,7 +5,12 @@ let facesPromise = null;
 const fontData = new Map();
 const unquote = value => String(value || '').replace(/["']/g, '').trim().toLowerCase();
 
+// A Korean family has hundreds of faces with long ranges, and every capture looks at all
+// of them: each range is read once.
+const parsedRanges = new Map(), rangeKeys = new Map();
 function parseRange(value) {
+  const known = parsedRanges.get(value);
+  if (known) return known;
   const ranges = [];
   for (const part of String(value || '').split(',')) {
     const match = part.trim().match(/^U\+([0-9A-F?]+)(?:-([0-9A-F]+))?$/i);
@@ -13,9 +18,14 @@ function parseRange(value) {
     const low = parseInt(match[1].replace(/\?/g, '0'), 16);
     ranges.push([low, match[2] ? parseInt(match[2], 16) : parseInt(match[1].replace(/\?/g, 'F'), 16)]);
   }
+  parsedRanges.set(value, ranges);
   return ranges;
 }
-const rangeKey = value => parseRange(value).map(range => range.join('-')).join(',');
+const rangeKey = value => {
+  let key = rangeKeys.get(value);
+  if (key === undefined) rangeKeys.set(value, key = parseRange(value).map(range => range.join('-')).join(','));
+  return key;
+};
 const faceKey = (family, weight, style, range) => `${unquote(family)}|${weight || '400'}|${style || 'normal'}|${rangeKey(range)}`;
 
 /** The declared weight CSS font matching selects for a wanted one. */

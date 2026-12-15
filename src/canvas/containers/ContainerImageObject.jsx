@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import Icon from '../../components/Icon.jsx';
 import { ui } from '../../i18n/locale.js';
 import { useUiLocale } from '../../i18n/useUiLocale.js';
-import { IMAGE_PHASE_LABELS, formatBytes, imageLabel, imagePhase, isBusy, validateImage } from './containerModel.js';
+import { CANCELLABLE_JOBS, IMAGE_PHASE_LABELS, formatBytes, imageLabel, imagePhase, isBusy, validateImage } from './containerModel.js';
 import './containers.css';
 
 const stop = event => event.stopPropagation();
@@ -20,8 +20,8 @@ export default function ContainerImageObject({ id, item, store, selected = false
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => { if (!selected) setDraft(null); }, [selected]);
 
-  const act = async (label, action) => {
-    if (busy || !controller) return;
+  const act = async (label, action, instead = false) => {
+    if (busy && !instead || !controller) return;
     setBusy(label); setMessage('');
     try { await action(); } catch (error) { if (mounted.current) setMessage(error.message); }
     finally { if (mounted.current) setBusy(''); }
@@ -64,7 +64,8 @@ export default function ContainerImageObject({ id, item, store, selected = false
         </dl>
         {dockerfile && <pre className="container-output container-dockerfile" aria-label="Dockerfile">{String(item.dockerfile || '').split('\n').slice(0, 12).join('\n')}</pre>}
         <div className="container-actions">
-          <button type="button" className="is-primary" data-object-action="container-image" disabled={!canExecute || working || Boolean(invalid) || phase === 'ready'} onClick={() => act('prepare', () => controller.prepareImage(id))}><Icon name={dockerfile ? 'settings' : 'download'} size={13} /><span>{ui(working ? (dockerfile ? '빌드 중…' : '내려받는 중…') : dockerfile ? '빌드' : '내려받기')}</span></button>
+          {CANCELLABLE_JOBS.has(state?.job) && !readOnly ? <button type="button" data-object-action="container-image" disabled={!canExecute || busy === 'remove'} onClick={() => act('remove', () => controller.removeImage(id), true)}><Icon name="close" size={13} /><span>{ui('취소')}</span></button>
+          : <button type="button" className="is-primary" data-object-action="container-image" disabled={!canExecute || working || Boolean(invalid) || phase === 'ready'} onClick={() => act('prepare', () => controller.prepareImage(id))}><Icon name={dockerfile ? 'settings' : 'download'} size={13} /><span>{ui(busy === 'remove' || state?.job === 'removing' ? '삭제 중…' : working ? (dockerfile ? '빌드 중…' : '내려받는 중…') : dockerfile ? '빌드' : '내려받기')}</span></button>}
           {!readOnly && <button type="button" className="is-quiet" data-object-action="container-image" disabled={Boolean(busy)} onClick={() => setDraft({ imageSource: item.imageSource === 'dockerfile' ? 'dockerfile' : 'registry', imageName: item.imageName || '', dockerfile: item.dockerfile || '' })}>{ui('설정')}</button>}
           {!readOnly && <button type="button" className="is-danger" data-object-action="container-image" disabled={!canExecute || working || phase !== 'ready'} onClick={() => act('remove', () => controller.removeImage(id))}>{ui('VM에서 삭제')}</button>}
         </div>
