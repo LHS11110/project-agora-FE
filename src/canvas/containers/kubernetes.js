@@ -1,4 +1,4 @@
-import { imageSpec, parseEnv, validateImage } from './containerModel.js';
+import { imageSpec, isBuildSource, parseEnv, validateImage } from './containerModel.js';
 
 export function deploymentRequest(objectId, operation, state, replicas, item, image) {
   if (operation === 'status') return { objectId, operation };
@@ -12,7 +12,7 @@ export function deploymentRequest(objectId, operation, state, replicas, item, im
     body.replicas = replicas;
   }
   if (operation === 'apply') {
-    if (!image || image.imageSource === 'dockerfile' || validateImage(image)) throw Error('Registry image required');
+    if (!image || isBuildSource(image) || image.imageSource === 'dockerfile' || validateImage(image)) throw Error('Registry image required');
     body.image = imageSpec(image).reference;
     body.command = item.containerCommand || '';
     body.env = parseEnv(item.containerEnv);

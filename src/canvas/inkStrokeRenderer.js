@@ -7,6 +7,7 @@ import { INK_BRUSH, inkStrokeOutline, inkStrokeSize, strokePaintSize } from './i
 import { addPenOutline } from './penStroke.js';
 import { changedItemIds } from './itemSnapshots.js';
 import CanvasGridIndex from './grid/CanvasGridIndex.js';
+import { allowDesynchronized2d } from './deviceProfile.js';
 
 const completedPaths = new WeakMap();
 const quickBoundsCache = new WeakMap();
@@ -315,8 +316,8 @@ export function createInkStrokeRenderer(host, vectorCanvas, { requestRender = ()
     host.appendChild(drag);
     host.appendChild(live);
   }
-  const savedContext = saved.getContext('2d', { alpha: true, desynchronized: true });
-  const liveContext = live.getContext('2d', { alpha: true, desynchronized: true });
+  const savedContext = saved.getContext('2d', { alpha: true });
+  const liveContext = live.getContext('2d', allowDesynchronized2d() ? { alpha: true, desynchronized: true } : { alpha: true });
   const dragContext = drag.getContext('2d', { alpha: true });
   const overviewContext = overview.getContext('2d', { alpha: true });
   const OVERVIEW_MAX_PX = 1536, OVERVIEW_IDLE_MS = 250;

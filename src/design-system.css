@@ -398,6 +398,7 @@ body .canvas-app-page .canvas-chrome-toggle {border-color:var(--line);background
 body .canvas-app-page .canvas-chat-panel .chat-message-bubble {border-radius:9px;background:var(--surface-soft);color:var(--ink-strong);}
 body .canvas-app-page .canvas-chat-panel .chat-entry.own .chat-message-bubble {background:var(--studio-accent-soft);}
 body .canvas-app-page .canvas-header-right .button {font-size:11px;min-height:32px;padding:7px 10px;border-radius:7px;}
+@media(max-width:650px) {body .canvas-app-page .canvas-header-right .canvas-settings-button {min-height:0;padding:0;}}
 body .canvas-app-page .canvas-header-right .button-dark {background:var(--studio-accent);border-color:var(--studio-accent);color:var(--surface);}
 body .canvas-app-page .canvas-header-right .button-outline {background:var(--surface);border-color:var(--line);color:var(--ink-strong);}
 body .is-canvas-shell .app-sidebar {background:var(--fl-sidebar);}
@@ -563,9 +564,18 @@ body .canvas-app-page .canvas-quick-dock button {border-radius:7px;}
 body .canvas-app-page .canvas-minimap-map {background:var(--surface-soft);}
 body .canvas-app-page .canvas-minimap-viewport {stroke:var(--studio-accent);fill:var(--studio-accent-soft);fill-opacity:.25;}
 body .app-navigation-toggle:hover {background:var(--fl-accent-soft);color:var(--fl-accent);}
-@container canvas-workspace (max-width:1500px) {
+/* The centred dock and the bar at the right share a row only where both fit; the bar is longer in some languages. */
+@container canvas-workspace (max-width:1660px) {
  body .canvas-app-page {--studio-panel-bottom:148px;--studio-map-gap:162px;}
  body .canvas-app-page .canvas-quick-dock {bottom:76px;}
+}
+@container canvas-workspace (max-width:1880px) {
+ body:is(:lang(en),:lang(ja)) .canvas-app-page {--studio-panel-bottom:148px;--studio-map-gap:162px;}
+ body:is(:lang(en),:lang(ja)) .canvas-app-page .canvas-quick-dock {bottom:76px;}
+}
+@container canvas-workspace (max-width:2260px) {
+ body:lang(fr) .canvas-app-page {--studio-panel-bottom:148px;--studio-map-gap:162px;}
+ body:lang(fr) .canvas-app-page .canvas-quick-dock {bottom:76px;}
 }
 @media(min-width:651px) and (max-width:700px) {
  body .app-main {padding-top:56px;}

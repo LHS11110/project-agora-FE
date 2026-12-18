@@ -1,7 +1,9 @@
+import { isConstrainedDevice } from '../deviceProfile.js';
+
 // Objects captured together share one SVG picture. Painting it costs about the same
 // for one object as for all of them, so it is painted once per scale and each
 // object's raster is cut from that sheet.
-const MAX_SHEETS = 4, MAX_PIXELS = 6_000_000, MAX_SIDE = 8192, IDLE_MS = 3000;
+const MAX_SHEETS = 4, MAX_PIXELS = 6_000_000, CONSTRAINED_MAX_PIXELS = 900_000, MAX_SIDE = 8192, IDLE_MS = 3000;
 const sheets = new Map();
 let timer = null;
 
@@ -17,7 +19,8 @@ function sheetFor(image, ratio) {
   const existing = sheets.get(image);
   if (existing?.ratio === ratio) { sheets.delete(image); sheets.set(image, existing); return existing.canvas; }
   const width = Math.ceil(image.width * ratio), height = Math.ceil(image.height * ratio);
-  if (width * height > MAX_PIXELS || Math.max(width, height) > MAX_SIDE) return null;
+  const pixelLimit = isConstrainedDevice() ? CONSTRAINED_MAX_PIXELS : MAX_PIXELS;
+  if (width * height > pixelLimit || Math.max(width, height) > MAX_SIDE) return null;
   release(image);
   while (sheets.size >= MAX_SHEETS) release(sheets.keys().next().value);
   const canvas = document.createElement('canvas');

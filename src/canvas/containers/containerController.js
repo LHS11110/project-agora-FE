@@ -1,8 +1,10 @@
 import ItemSubset from '../ItemSubset.js';
 import {
-  connectedImageIds, imageReference, imageSpec, isBusy, isContainer, isContainerImage, parseEnv,
+  connectedImageIds, dockerfileReference, imageReference, imageSpec, isBuildSource, isBusy, isContainer, isContainerImage, parseEnv,
   sameSharedState, sharedContainerState, sharedImageState, validateImage,
 } from './containerModel.js';
+import { isBuildFrame } from '../portfolio/frameModel.js';
+import { ui } from '../../i18n/locale.js';
 import { hasNetwork, isNetworkObject, sharedNetworkState } from './networkModel.js';
 
 const BUSY_POLL_MS = 3000, RUNNING_POLL_MS = 15000, IDLE_POLL_MS = 60000, KICK_MS = 400, NETWORK_SETTLE_MS = 700;
@@ -26,11 +28,13 @@ const NETWORK_RETRY_MS = 30_000;
  * The network drawn around containers (switches, routers, load balancers and
  * ACLs joined by connectors) is sent to the VM shortly after it changes; the VM
  * ignores a drawing older than the one it has and one it already applied, so
- * every participant may send it. `getNetwork` gives the current topology and
+ * every participant may send it. `getBuild(id)` gives the build of a frame or code object
+ * (build/builds.js), which is an image like any other here; `onLanguages` says that the
+ * engines it uses changed (`languages`). `getNetwork` gives the current topology and
  * `getBasis` the canvas revision it was drawn at.
  */
-export function createContainerController({ getItems, request, saveState, canExecute = () => true, visible = () => globalThis.document?.visibilityState !== 'hidden', now = () => Date.now(), getNetwork = () => null, getBasis = () => undefined }) {
-  const nodes = new ItemSubset(item => isContainer(item) || isContainerImage(item) || isNetworkObject(item));
+export function createContainerController({ getItems, request, saveState, canExecute = () => true, visible = () => globalThis.document?.visibilityState !== 'hidden', now = () => Date.now(), getNetwork = () => null, getBasis = () => undefined, getBuild = () => null, onLanguages = () => {} }) {
+  const nodes = new ItemSubset(item => item?.runtimeRole === 'paas-app' || isContainer(item) || isContainerImage(item) || isBuildFrame(item) || isNetworkObject(item));
   const references = new Map();
   const listeners = new Set();
   let timer = null, running = false, polling = null, disposed = false, lastError = '';
@@ -39,6 +43,11 @@ export function createContainerController({ getItems, request, saveState, canExe
   // Containers that may have lost their object, and those the server was already asked about.
   const gone = new Set(), asked = new Set();
   let known = null, pruneTimer = null;
+  // Engine settings of the VM's languages, and what the last builds printed.
+  let languages = null;
+  const logs = new Map();
+  // What was asked to be built: the code may have changed by the time it is called off.
+  const wanted = new Map();
   let networkTimer = null, appliedKey = null, applying = null, networkError = '', networkFailed = null;
 
   const notify = () => { for (const listener of listeners) listener(); };
@@ -51,11 +60,21 @@ export function createContainerController({ getItems, request, saveState, canExe
   const withoutError = state => { if (!state) return {}; const { error: _error, job: _job, ...rest } = state; return rest; };
   const entries = () => nodes.update(getItems());
 
+  const hasImage = item => isContainerImage(item) || isBuildFrame(item);
+  const keyOf = (id, item) => (isBuildSource(item) ? getBuild(id)?.key || '' : JSON.stringify(imageSpec(item)));
+  /** Why an object gives no image, or ''. */
+  function problemOf(id, item) {
+    if (!isBuildSource(item)) return validateImage(item);
+    const plan = getBuild(id)?.plan;
+    return plan ? plan.problem && ui(plan.problem, plan.problemValues) : '빌드할 코드 객체가 없습니다.';
+  }
+  const specOf = async (id, item) => (isBuildSource(item) ? getBuild(id).spec() : imageSpec(item));
+
   async function referenceOf(id, item) {
-    const key = JSON.stringify(imageSpec(item));
+    const key = keyOf(id, item);
     const cached = references.get(id);
     if (cached?.key === key) return cached.reference;
-    const reference = await imageReference(item);
+    const reference = isBuildSource(item) ? await dockerfileReference(await specOf(id, item)) : await imageReference(item);
     references.set(id, { key, reference });
     return reference;
   }
@@ -99,19 +118,25 @@ export function createContainerController({ getItems, request, saveState, canExe
       if (!canExecute() || !visible()) return;
       const current = entries();
       const containers = current.filter(([, item]) => isContainer(item)).slice(0, MAX_STATUS_IDS);
-      const images = current.filter(([, item]) => isContainerImage(item)).slice(0, MAX_STATUS_IDS);
+      const images = current.filter(([, item]) => hasImage(item)).slice(0, MAX_STATUS_IDS);
       const networkObjects = current.filter(([, item]) => isNetworkObject(item));
       const network = networkObjects.length > 0 || containers.some(([, item]) => item.networkState);
       if (!containers.length && !images.length && !networkObjects.length) return;
       const imageRefs = [];
       for (const [id, item] of images) {
-        const reference = validateImage(item) ? '' : await referenceOf(id, item);
+        const reference = problemOf(id, item) ? '' : await referenceOf(id, item);
         if (reference) imageRefs.push([id, reference]);
       }
       const before = new Map([...containers, ...images].map(([id]) => [id, stampOf(id)]));
       const changed = id => { const same = before.get(id) === stampOf(id); if (!same) late = true; return !same; };
       const result = await request({ operation: 'status', containers: containers.map(([id]) => id), images: [...new Set(imageRefs.map(([, reference]) => reference))], ...(network ? { network: true } : {}) });
       lastError = '';
+      if (result?.languages && JSON.stringify(result.languages) !== JSON.stringify(languages)) {
+        // Builds use these engines: their images have other names now.
+        languages = result.languages;
+        onLanguages();
+        if (images.some(([, item]) => isBuildFrame(item))) late = true;
+      }
       const items = getItems();
       for (const [id] of containers) {
         const item = items[id];
@@ -126,12 +151,17 @@ export function createContainerController({ getItems, request, saveState, canExe
       }
       for (const [id, reference] of imageRefs) {
         const item = items[id];
-        if (!isContainerImage(item) || changed(id)) continue;
+        if (!hasImage(item) || changed(id)) continue;
         // Given another image while the VM was asked about the previous one.
-        if (references.get(id)?.key !== JSON.stringify(imageSpec(item))) { late = true; continue; }
+        const key = keyOf(id, item), building = isBuildFrame(item);
+        if (references.get(id)?.key !== key) { late = true; continue; }
         const previous = item.imageState || null;
-        const next = sharedImageState(result?.images?.[reference], result?.vm, previous);
-        if (!next || keepsFailure(previous, next)) continue;
+        const status = result?.images?.[reference], next = sharedImageState(status, result?.vm, previous, building ? 1200 : 600);
+        if (building && status?.job?.log) logs.set(id, String(status.job.log));
+        // A frame's state says of which code it is; a stopped VM could not tell about another.
+        if (building && next) next.key = result?.vm === 'stopped' ? previous?.key || '' : key;
+        // What failed was another version of the code.
+        if (!next || (keepsFailure(previous, next) && (!building || previous.key === key))) continue;
         if (!sameSharedState(next, previous)) saveState(id, 'imageState', next);
       }
       if (network) {
@@ -172,13 +202,13 @@ export function createContainerController({ getItems, request, saveState, canExe
 
   /** Looks at once at objects that appeared (pasted, or brought back by an undo). */
   function membersChanged() {
-    const next = new Map(entries().map(([id, item]) => [id, isContainer(item)]));
+    const next = new Map(entries().map(([id, item]) => [id, isContainer(item) || item.runtimeRole === 'paas-app']));
     const previous = known;
     known = next;
     if (!previous) return false;
     for (const [id, container] of previous) {
       if (next.has(id)) continue;
-      references.delete(id); stamps.delete(id);
+      references.delete(id); stamps.delete(id); logs.delete(id); wanted.delete(id);
       if (container) schedulePrune([id]);
     }
     const appeared = [...next.keys()].filter(id => !previous.has(id));
@@ -230,7 +260,7 @@ export function createContainerController({ getItems, request, saveState, canExe
   }
   function imageItem(id) {
     const item = getItems()[String(id)];
-    if (!isContainerImage(item)) throw new Error('이미지 객체가 필요합니다.');
+    if (!hasImage(item)) throw new Error('이미지 객체가 필요합니다.');
     return item;
   }
 
@@ -239,7 +269,7 @@ export function createContainerController({ getItems, request, saveState, canExe
     const items = getItems(), ids = connectedImageIds(items, id);
     if (!ids.length) throw new Error('컨테이너에 이미지 객체를 연결하세요.');
     if (ids.length > 1) throw new Error('컨테이너에는 이미지 객체 하나만 연결할 수 있습니다.');
-    const image = items[ids[0]], invalid = validateImage(image);
+    const image = items[ids[0]], invalid = problemOf(ids[0], image);
     if (invalid) throw new Error(invalid);
     return { id: ids[0], item: image };
   }
@@ -269,13 +299,17 @@ export function createContainerController({ getItems, request, saveState, canExe
     get error() { return lastError; },
     connectedImage,
     async start(id) {
-      const item = containerItem(id), image = connectedImage(id);
+      const item = containerItem(id);
+      let image = connectedImage(id);
+      // Code is built for the engines the VM runs it with.
+      if (isBuildSource(image.item) && !languages) { await poll(); image = connectedImage(id); }
+      const spec = await specOf(image.id, image.item);
       const env = parseEnv(item.containerEnv);
       const command = String(item.containerCommand || '').trim();
       if (command.length > 4096) throw new Error('명령은 4096자 이하로 입력하세요.');
       const { topology, key, basis } = drawnNetwork();
       const network = topology && (hasNetwork(topology) || appliedKey !== null) ? { topology, ...(basis !== undefined ? { basis } : {}) } : {};
-      const result = await act(id, 'containerState', { job: 'queued' }, { operation: 'start', image: imageSpec(image.item), command, env, retry: true, ...network });
+      const result = await act(id, 'containerState', { job: 'queued' }, { operation: 'start', image: spec, command, env, retry: true, ...network });
       if (network.topology) appliedKey = key;
       return result;
     },
@@ -297,15 +331,23 @@ export function createContainerController({ getItems, request, saveState, canExe
       return request({ objectId: String(id), operation: 'exec', command: text });
     },
     async prepareImage(id) {
-      const item = imageItem(id), invalid = validateImage(item);
+      const item = imageItem(id), building = isBuildFrame(item);
+      if (building && !languages) await poll();
+      const invalid = problemOf(id, item);
       if (invalid) throw new Error(invalid);
-      return act(id, 'imageState', { job: 'queued' }, { operation: 'image_prepare', image: imageSpec(item), retry: true });
+      const spec = await specOf(id, item);
+      logs.delete(String(id)); wanted.set(String(id), spec);
+      return act(id, 'imageState', { job: 'queued', ...(building ? { key: keyOf(id, item) } : {}) }, { operation: 'image_prepare', image: spec, retry: true });
     },
     async removeImage(id) {
-      const item = imageItem(id), invalid = validateImage(item);
+      const item = imageItem(id), invalid = !isBusy(item.imageState) && problemOf(id, item);
       if (invalid) throw new Error(invalid);
-      return act(id, 'imageState', { job: 'removing' }, { operation: 'image_remove', image: imageSpec(item) }, () => ({ status: 'missing' }));
+      return act(id, 'imageState', { job: 'removing' }, { operation: 'image_remove', image: isBusy(item.imageState) && wanted.get(String(id)) || await specOf(id, item) }, () => ({ status: 'missing' }));
     },
+    /** Engine settings per language, once the VM's manager has told them. */
+    get languages() { return languages; },
+    /** What the last build of a frame printed. */
+    buildLog: id => logs.get(String(id)) || '',
     /** The drawn network changed: send it to the VM once it settles. */
     networkChanged() {
       clearTimeout(networkTimer); networkTimer = null;

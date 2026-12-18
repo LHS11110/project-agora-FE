@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { canUseGpuObject } from './gpuObjectStore.js';
 import { changedItemIds } from '../itemSnapshots.js';
+import { isConstrainedDevice } from '../deviceProfile.js';
 
 // Objects are captured for the GPU from their DOM, and only objects in view had DOM.
 // Everything that came into view later (zooming out, panning) appeared as DOM first:
@@ -25,7 +26,7 @@ const ONLY_BATCH = 64;
 // paused by gestures) gives way; it is tried again later. Failures are the store's
 // (`failed`). Once only stragglers remain mounted the host is filled up again, instead
 // of the whole pipeline waiting for its slowest object.
-const QUIET_MS = 1200, POLL_MS = 900, BATCH_TIMEOUT_MS = 12_000, SKIP_MS = 30_000, VIEW_FIRST_MS = 20_000;
+const QUIET_MS = 1200, POLL_MS = 900, IDLE_POLL_MS = 2000, BATCH_TIMEOUT_MS = 12_000, SKIP_MS = 30_000, VIEW_FIRST_MS = 20_000;
 // GPU-only: objects in view wait on this host, so it starts sooner and checks more often.
 const ONLY_QUIET_MS = 300, ONLY_POLL_MS = 150;
 const INPUTS = ['wheel', 'pointerdown', 'pointermove', 'keydown', 'touchmove'];
@@ -74,14 +75,29 @@ export function useWarmCapture({ store, items, active, sceneIds, keepDom, omit, 
   latest.current = { store, items, active, sceneIds, keepDom, omit, center, gpuOnly };
   const skipped = useRef(new Map());
   const candidates = useRef(null); if (!candidates.current) candidates.current = new WarmCandidates();
+  const wakeRef = useRef(() => {});
+  useEffect(() => { wakeRef.current(); }, [items, active, gpuOnly, store]);
   useEffect(() => {
-    let disposed = false, timer = null, lastInput = 0, current = [], waitingSince = null;
+    let disposed = false, timer = null, sleeping = false, lastInput = 0, current = [], waitingSince = null;
+    const constrained = isConstrainedDevice();
+    const warmLimit = constrained ? 8 : WARM_BATCH;
+    const onlyLimit = constrained ? 8 : ONLY_BATCH;
+    const onlyQuietMs = constrained ? 250 : ONLY_QUIET_MS;
+    const onlyPollMs = constrained ? 200 : ONLY_POLL_MS;
     const mountedAt = new Map();
     const input = event => { if (event.type !== 'pointermove' || event.buttons) lastInput = performance.now(); };
     for (const type of INPUTS) window.addEventListener(type, input, { capture: true, passive: true });
-    const quiet = () => performance.now() - lastInput >= (latest.current.gpuOnly ? ONLY_QUIET_MS : QUIET_MS) && !/\bcamera-(?:moving|zooming)\b/.test(boardRef.current?.className || '');
+    const quiet = () => performance.now() - lastInput >= (latest.current.gpuOnly ? onlyQuietMs : QUIET_MS) && !/\bcamera-(?:moving|zooming)\b/.test(boardRef.current?.className || '');
+    const schedule = (delay, idle = false) => {
+      if (disposed) return;
+      const ms = delay ?? (latest.current.gpuOnly ? onlyPollMs : POLL_MS);
+      if (timer !== null) clearTimeout(timer);
+      sleeping = idle;
+      timer = setTimeout(tick, ms);
+    };
     const tick = () => {
       timer = null;
+      sleeping = false;
       if (disposed) return;
       const { store: gpu, items: all, active: on, sceneIds: inView, keepDom: dom, omit: hidden, center: middle } = latest.current;
       const now = performance.now();
@@ -91,7 +107,7 @@ export function useWarmCapture({ store, items, active, sceneIds, keepDom, omit, 
         .some(element => { const id = element.dataset.itemId, item = all[id]; return canUseGpuObject(item) && !dom?.has(id) && !captured(id, item); });
       const skip = skipped.current;
       const isSkipped = (id, item) => { const until = skip.get(id); return Boolean(until && until.item === item && until.at > now); };
-      const limit = latest.current.gpuOnly ? ONLY_BATCH : WARM_BATCH;
+      const limit = latest.current.gpuOnly ? onlyLimit : warmLimit;
       const left = current.filter(id => all[id] && !captured(id, all[id]) && !inView.has(id));
       const keep = left.filter(id => now - (mountedAt.get(id) ?? now) < BATCH_TIMEOUT_MS);
       for (const id of left) if (!keep.includes(id)) skip.set(id, { item: all[id], at: now + SKIP_MS });
@@ -99,25 +115,31 @@ export function useWarmCapture({ store, items, active, sceneIds, keepDom, omit, 
       if (keep.length > limit / 4) { schedule(); return; }
       for (const [id, until] of skip) if (until.at <= now || all[id] !== until.item) skip.delete(id);
       let next = keep;
+      let idleCaughtUp = false;
       // Captures kept from an earlier visit come back first (captureCache.js).
       if (on && gpu.enabled && gpu.restored && !document.hidden && quiet()) {
         const waiting = !latest.current.gpuOnly && viewPending();
         waitingSince = waiting ? waitingSince ?? now : null;
         if (!waiting || now - waitingSince > VIEW_FIRST_MS) {
           const kept = new Set(keep);
-          next = [...keep, ...pickWarmBatch(candidates.current.update(all, captured, gpu.epoch), { isCaptured: captured, isSkipped: (id, item) => kept.has(id) || isSkipped(id, item),
+          const pendingMap = candidates.current.update(all, captured, gpu.epoch);
+          next = [...keep, ...pickWarmBatch(pendingMap, { isCaptured: captured, isSkipped: (id, item) => kept.has(id) || isSkipped(id, item),
             inScene: id => inView.has(id) || Boolean(dom?.has(id)) || Boolean(hidden?.(all[id])), center: middle(), limit: limit - keep.length })];
+          if (!next.length && !skip.size && pendingMap.size === 0) idleCaughtUp = true;
         }
       }
       for (const id of next) if (!mountedAt.has(id)) mountedAt.set(id, now);
       for (const id of mountedAt.keys()) if (!next.includes(id)) mountedAt.delete(id);
       if (next.length !== current.length || next.some((id, index) => id !== current[index])) { current = next; setBatch(next); }
-      schedule();
+      schedule(idleCaughtUp ? IDLE_POLL_MS : undefined, idleCaughtUp);
     };
-    const schedule = () => { if (!disposed && timer === null) timer = setTimeout(tick, latest.current.gpuOnly ? ONLY_POLL_MS : POLL_MS); };
+    wakeRef.current = () => { if (!disposed && sleeping) schedule(latest.current.gpuOnly ? onlyPollMs : POLL_MS, false); };
+    const unsubStore = latest.current.store?.subscribe?.(() => {
+      if (!disposed && latest.current.gpuOnly && !document.hidden) schedule(40, false);
+    });
     schedule();
-    return () => { disposed = true; clearTimeout(timer); for (const type of INPUTS) window.removeEventListener(type, input, { capture: true }); };
-  }, [boardRef]);
+    return () => { disposed = true; unsubStore?.(); wakeRef.current = () => {}; clearTimeout(timer); for (const type of INPUTS) window.removeEventListener(type, input, { capture: true }); };
+  }, [boardRef, store]);
   // Never mount an object twice: one that came into view is the scene's.
   return useMemo(() => batch.filter(id => items[id] && !sceneIds.has(id) && !keepDom?.has(id)), [batch, items, sceneIds, keepDom]);
 }

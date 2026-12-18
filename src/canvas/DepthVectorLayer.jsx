@@ -31,6 +31,7 @@ import { RasterTextureAtlas } from './textureAtlas.js';
 import SharedRasterCache from './SharedRasterCache.js';
 import { isRasterContent as isRasterText } from './plainTextRaster.js';
 import { mergeDamage, overlaps, paintBounds } from './renderDamage.js';
+import { isConstrainedDevice } from './deviceProfile.js';
 import '../components/vector-layer.css';
 
 const EMPTY_PREVIEWS = [];
@@ -64,14 +65,15 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
   latest.current = props;
   useLayoutEffect(() => {
     const element = host.current, canvas = document.createElement('canvas');
+    const constrained = isConstrainedDevice();
     element.appendChild(canvas);
     canvas.style.display='none';
-    const viewportContext=canvas.getContext('2d',{alpha:true,desynchronized:true});
-    const buffer=document.createElement('canvas'),bufferContext=buffer.getContext('2d',{alpha:true,desynchronized:true});
+    const viewportContext=canvas.getContext('2d',{alpha:true});
+    const buffer=document.createElement('canvas'),bufferContext=buffer.getContext('2d',{alpha:true});
     let scrollBuffer = null, scrollBufferContext = null, scenePixelLimit = null;
     const margin=128;
     buffer.className='vector-composite-surface';element.insertBefore(buffer,canvas);
-    let compositor=null,bufferVersion=0,surfaceChanged=false,worldPaintBounds=null,bufferCamera=null,previousPaintCamera=null,previousPaintRatio=0,sceneInputs=null,lastCamera=null,cameraIdleTimer=null,budgetIdleTimer=null,refreshCamera=false,cameraActive=false,cameraIdlePending=false,viewportMetrics=null,textAppearanceCache=null,inkHasContent=false,inkVisibleCount=0,settledDesiredRatio=null,dragPreview=null,previousDragPreview=null,gpuDragIds=null,lastGpuCullKey='',syncedMotionKey='',appliedMotion=new Map();
+    let compositor=null,bufferVersion=0,surfaceChanged=false,worldPaintBounds=null,bufferCamera=null,previousPaintCamera=null,previousPaintRatio=0,sceneInputs=null,lastCamera=null,cameraIdleTimer=null,budgetIdleTimer=null,refreshCamera=false,cameraActive=false,cameraIdlePending=false,viewportMetrics=null,textAppearanceCache=null,inkHasContent=false,inkVisibleCount=0,settledDesiredRatio=null,dragPreview=null,previousDragPreview=null,gpuDragIds=null,lastGpuCullKey='',syncedMotionKey='',appliedMotion=new Map(),directGpuHasFrame=false;
     // Where each move group's anchor was when the GPU scene was last sent (moveGroups.js).
     const motionAnchors=new Map();
     const activeDragPainted=new Map();
@@ -145,7 +147,7 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
     };
     const fallBackToCanvas = () => {
       if (disposed || gpuFailed) return;
-      gpuFailed = true; gpuSceneDirty = false; preparedSinceGpuSync = 0;
+      gpuFailed = true; gpuSceneDirty = false; preparedSinceGpuSync = 0; directGpuHasFrame = false;
       // Captured DOM objects have no 2D stand-in: they go back to the DOM.
       window.dispatchEvent(new Event(GPU_LOST_EVENT));
       if (deferredCandidate) { deferredCandidate.candidate.destroy(); deferredCandidate.candidate.free(); deferredCandidate = null; }
@@ -198,7 +200,7 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
       }else{canvas.style.display = 'none'; buffer.style.display = 'none'; releaseCanvasSurfaces();}
       element.dataset.renderer = candidate.backend_kind();
       if (atlasHoldsOnlyGpuPixels()) resetRasters(); else atlas.resetGpuState();
-      atlas.direct = Boolean(candidate.threaded); gpuSceneDirty = true; gpuDragIds = null;
+      atlas.direct = Boolean(candidate.threaded); gpuSceneDirty = true; gpuDragIds = null; directGpuHasFrame = false;
       stopGpuEvents = observeGpuContextLoss(surface, () => disposed, fallBackToCanvas);
       schedule();
     };
@@ -213,7 +215,7 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
       app.onFrame=null;app.onError=null;app.destroy();app.free?.();
       gpuCanvas?.remove();gpuCanvas=null;app=null;delete element.__agoraGpuRenderer;
       releaseGpu?.();releaseGpu=null;
-      atlas.direct=false;if(atlasHoldsOnlyGpuPixels())resetRasters();else atlas.resetGpuState();gpuSceneDirty=false;preparedSinceGpuSync=0;lastGpuCullKey='';gpuDragIds=null;
+      atlas.direct=false;if(atlasHoldsOnlyGpuPixels())resetRasters();else atlas.resetGpuState();gpuSceneDirty=false;preparedSinceGpuSync=0;lastGpuCullKey='';gpuDragIds=null;directGpuHasFrame=false;
       element.dataset.renderer='canvas2d';stats.engine='canvas2d';stats.gpuReleases=(stats.gpuReleases||0)+1;
       sceneInputs=null;previousPaintKey='';bufferCamera=null;schedule();
     };
@@ -284,11 +286,12 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         if (!prev || prev.version !== app.version) return false;
         if (prev.offsets !== app.offsets && app.offsets?.some((value, i) => value !== (prev.offsets ? prev.offsets[i] : (i % 4 > 1 ? 1 : 0)))) return false;
         if (width !== prev.viewportWidth || height !== prev.viewportHeight) return false;
-        const expectedW = Math.round((width + prev.margin * 2) * ratio);
-        const expectedH = Math.round((height + prev.margin * 2) * ratio);
+        const maxDim = app.maxSurfaceDim || Infinity;
+        const expectedW = Math.min(maxDim, Math.round((width + prev.margin * 2) * ratio));
+        const expectedH = Math.min(maxDim, Math.round((height + prev.margin * 2) * ratio));
         const surfaceW = prev.bitmap.width || app.canvas?.width || 0;
         const surfaceH = prev.bitmap.height || app.canvas?.height || 0;
-        if (surfaceW !== expectedW || surfaceH !== expectedH) return false;
+        if (Math.abs(surfaceW - expectedW) > 2 || Math.abs(surfaceH - expectedH) > 2) return false;
         const scaleRatio = camera.scale / prev.camera.scale;
         if (settling && Math.abs(scaleRatio - 1) > 1e-4) return false;
         const minReuseScale = cameraZooming ? 0.9 : 0.95;
@@ -314,6 +317,7 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         }
         if (app.threaded) app.interactive = cameraActive;
         if (!app.render_frame(camera.x,camera.y,camera.scale,width,height)) throw new Error("GPU surface unavailable");
+        if (!app.threaded) directGpuHasFrame = true;
         stats.presentedCamera={x:camera.x,y:camera.y,scale:camera.scale};
         if (!app.threaded) reportPresented();
       };
@@ -672,11 +676,12 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
       const lacksRecord = entry => Boolean(entry && !records.has(entry[0]) && !hidden.has(entry[0]));
       const missing = !cameraActive && (preparationQueue.entries.length <= 64 ? preparationQueue.entries.some(lacksRecord)
         : [...preparationQueue.urgent].some(index => lacksRecord(preparationQueue.entries[index])));
-      const frameBudgetMs = cameraActive ? 4 : missing ? 8 : 2.5;
-      const maxFrameRasters = cameraActive ? 12 : incrementalFrame && !missing ? 8 : 32;
+      const frameBudgetMs = constrained ? (cameraActive ? 3 : missing ? 5 : 2.5) : (cameraActive ? 4 : missing ? 8 : 2.5);
+      const maxFrameRasters = constrained ? (cameraActive ? 4 : incrementalFrame && !missing ? 4 : 6) : (cameraActive ? 12 : incrementalFrame && !missing ? 8 : 32);
+      const maxFramePixels = constrained ? 600_000 : MAX_FRAME_RASTER_PIXELS;
       const qualityRatioThreshold = 1.25;
       const prepStart = performance.now();
-      const prepClock = () => (frameRasterizations >= maxFrameRasters || (!missing && frameRasterPixels >= MAX_FRAME_RASTER_PIXELS) ? prepStart + frameBudgetMs + 1 : performance.now());
+      const prepClock = () => (frameRasterizations >= maxFrameRasters || ((constrained || !missing) && frameRasterizations >= 1 && frameRasterPixels >= maxFramePixels) ? prepStart + frameBudgetMs + 1 : performance.now());
       const runPrep = unchanged && dragVectorChanged && !pending && !imagesChanged && !qualityRefresh ? 0 : preparationQueue.run((id,item,index)=>{
         if ((!['shape','connector','stroke'].includes(item?.kind) && !isRasterText(item)) || hidden.has(id)) return;
         const itemBudget = pixelBudget;
@@ -778,17 +783,18 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
       }
       const urgentJustFinished = hadUrgentBeforeRun && preparationQueue.urgent.size === 0;
       const workerBusy = Boolean(app?.threaded && (app.inFlight || app.preparing));
+      const constrainedBatchReady = !constrained || !deferredQuality || urgentJustFinished || cameraActive || preparedSinceGpuSync >= 12;
       const syncAllowed = gpuSceneDirty && (
-        (inkMeshes.awaiting && !workerBusy) ||
-        !app?.threaded
-        || (!workerBusy && (
+        (inkMeshes.awaiting && !workerBusy)
+        || (!app?.threaded && (!directGpuHasFrame || constrainedBatchReady))
+        || (app?.threaded && !workerBusy && (
           !deferredQuality
           // Objects entering the view must not wait for the rest of the scene.
           || (cameraActive && ordered.length <= 4096 && preparedThisFrame > 0)
           || urgentJustFinished
           || !app.hasFrame
-          || (!qualityRefresh && ordered.length <= 512 && preparedThisFrame > 0)
-          || preparedSinceGpuSync >= (ordered.length <= 2048 ? 256 : 2048)
+          || (!constrained && !qualityRefresh && ordered.length <= 512 && preparedThisFrame > 0)
+          || preparedSinceGpuSync >= (constrained ? 12 : ordered.length <= 2048 ? 256 : 2048)
         ))
       );
       let drawn = 0;
@@ -805,7 +811,9 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
             // same members, so only their offsets change.
             if (dragPreview !== previousDragPreview && gpuDragIds === (dragPx?.ids || null) && !dragPreview?.settle) app.set_drag_offset?.(dragPx ? dragPx.dx : 0, dragPx ? dragPx.dy : 0);
             if (motionKey === syncedMotionKey) applyMotion();
-            presentGpu(false);
+            // On a constrained main-thread GPU, skip redundant full-surface redraws while
+            // still rasterizing slices of a scene that is already on screen.
+            if (app.threaded || !constrained || !directGpuHasFrame || moved || dragVectorChanged) presentGpu(false);
           }
         } catch (error) { stats.gpuError = String(error); fallBackToCanvas(); return; }
         previousPaintKey = '';
@@ -983,7 +991,7 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
       if(app&&!records.size&&!inkMeshes.strokes){if(!gpuReleaseTimer)gpuReleaseTimer=setTimeout(releaseIdleGpu,5000);}
       else if(gpuReleaseTimer){clearTimeout(gpuReleaseTimer);gpuReleaseTimer=null;}
       ensureGpu();
-      if (deferredQuality) { if (frameRasterizations && incrementalFrame && !missing) scheduleNextFrame(); else schedule(); }
+      if (deferredQuality) { if (frameRasterizations && (constrained || (incrementalFrame && !missing))) scheduleNextFrame(); else schedule(); }
     };
     const scheduleChannel = typeof MessageChannel === 'function' ? new MessageChannel() : null;
     if (scheduleChannel) scheduleChannel.port1.onmessage = () => {

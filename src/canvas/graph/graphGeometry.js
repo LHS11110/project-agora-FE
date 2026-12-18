@@ -35,10 +35,19 @@ export function niceTickStep(span, targetTicks = 6) {
   return 10 * mag;
 }
 
-export function formatTickNumber(v) {
-  if (Math.abs(v) < 1e-10) return '0';
-  if (Math.abs(v) >= 1e5 || Math.abs(v) < 1e-3) return v.toExponential(1);
-  return Number(v.toPrecision(4)).toString();
+/** `step`: the distance between ticks, which decides the digits needed to tell them apart. */
+export function formatTickNumber(v, step = 0) {
+  if (Math.abs(v) < (step > 0 ? step * 1e-4 : 1e-10)) return '0';
+  const digits = step > 0 ? Math.max(1, Math.floor(Math.log10(Math.abs(v)) + 1e-9) - Math.floor(Math.log10(step) + 1e-9) + 1) : 4;
+  if (Math.abs(v) >= 1e5 || Math.abs(v) < 1e-3) return v.toExponential(Math.min(8, Math.max(1, step > 0 ? digits - 1 : 1))).replace(/\.?0+e/, 'e');
+  return Number(v.toPrecision(Math.min(12, Math.max(4, digits)))).toString();
+}
+
+/** The round coordinates between `min` and `max`, without 0. */
+function tickValues(min, max, targetTicks) {
+  const step = niceTickStep(max - min, targetTicks), values = [];
+  for (let k = Math.ceil(min / step - 1e-6); k * step <= max + step * 1e-6 && values.length < 64; k++) if (k !== 0) values.push(k * step);
+  return { step, values };
 }
 
 function dashCodeFor(style) {
@@ -159,7 +168,7 @@ export function buildGraphGeometry2D(compiled, view, pixelWidth = 520, pixelHeig
       const nx = toNdcX(x);
       if (nx < -0.9 || nx > 0.9) continue;
       labels.push({
-        text: formatTickNumber(x),
+        text: formatTickNumber(x, stepX),
         xNorm: (nx + 1) * 0.5,
         yNorm: Math.min(0.94, Math.max(0.06, (1 - xAxisNdcY) * 0.5 + 0.032)),
         align: 'center',
@@ -172,7 +181,7 @@ export function buildGraphGeometry2D(compiled, view, pixelWidth = 520, pixelHeig
       const ny = toNdcY(y);
       if (ny < -0.88 || ny > 0.88) continue;
       labels.push({
-        text: formatTickNumber(y),
+        text: formatTickNumber(y, stepY),
         xNorm: Math.min(0.94, Math.max(0.08, (yAxisNdcX + 1) * 0.5 - 0.018)),
         yNorm: (1 - ny) * 0.5,
         align: 'right',
@@ -576,37 +585,37 @@ export function buildGraphGeometry3D(compiled, view, isDark = false) {
     lines3d.push(x1, y1, z1, x2, y2, z2, rgb[0], rgb[1], rgb[2], alpha, width);
   };
 
-  // 1. 3D Floor Grid & Colored XYZ Axes (floating cleanly with no box walls!)
+  // 1. Floor grid and coloured axes, at round coordinates so that they move with them.
   const gridColor = isDark ? [0.68, 0.72, 0.86] : [0.36, 0.4, 0.52];
-  const zFloor = zMin <= 0 && zMax >= 0 ? nz(0) : -1;
+  // Where an axis runs: through 0, or along the side nearest to it.
+  const ox = Math.max(-1, Math.min(1, nx(0))), oy = Math.max(-1, Math.min(1, ny(0))), oz = Math.max(-1, Math.min(1, nz(0)));
+  const ticks = [tickValues(xMin, xMax, 5), tickValues(yMin, yMax, 5), tickValues(zMin, zMax, 4)];
   if (view.showGrid) {
-    const gridN = 8;
-    for (let i = 0; i <= gridN; i++) {
-      const t = -1 + (i / gridN) * 2;
-      const isCenter = i === gridN / 2;
-      const alpha = isCenter ? (isDark ? 0.28 : 0.24) : (isDark ? 0.14 : 0.13);
-      pushLine3D(t, -1, zFloor, t, 1, zFloor, gridColor, alpha, 1.0);
-      pushLine3D(-1, t, zFloor, 1, t, zFloor, gridColor, alpha, 1.0);
+    const alpha = isDark ? 0.16 : 0.15;
+    for (const t of [-1, 1]) {
+      pushLine3D(t, -1, oz, t, 1, oz, gridColor, alpha, 1.0);
+      pushLine3D(-1, t, oz, 1, t, oz, gridColor, alpha, 1.0);
     }
+    if (Math.abs(nx(0)) < 1) pushLine3D(nx(0), -1, oz, nx(0), 1, oz, gridColor, alpha, 1.0);
+    if (Math.abs(ny(0)) < 1) pushLine3D(-1, ny(0), oz, 1, ny(0), oz, gridColor, alpha, 1.0);
+    for (const x of tickValues(xMin, xMax, 8).values) pushLine3D(nx(x), -1, oz, nx(x), 1, oz, gridColor, alpha, 1.0);
+    for (const y of tickValues(yMin, yMax, 8).values) pushLine3D(-1, ny(y), oz, 1, ny(y), oz, gridColor, alpha, 1.0);
   }
 
   if (view.showAxes) {
-    const ox = xMin <= 0 && xMax >= 0 ? nx(0) : 0;
-    const oy = yMin <= 0 && yMax >= 0 ? ny(0) : 0;
-    const oz = zMin <= 0 && zMax >= 0 ? nz(0) : 0;
-    const xCol = [0.88, 0.34, 0.34];
-    const yCol = [0.22, 0.68, 0.44];
-    const zCol = [0.46, 0.38, 0.92];
-    pushLine3D(-1.08, oy, oz, 1.14, oy, oz, xCol, 0.85, 2.0);
-    pushLine3D(ox, -1.08, oz, ox, 1.14, oz, yCol, 0.85, 2.0);
-    pushLine3D(ox, oy, -1.08, ox, oy, 1.14, zCol, 0.85, 2.0);
+    pushLine3D(-1.08, oy, oz, 1.14, oy, oz, [0.88, 0.34, 0.34], 0.85, 2.0);
+    pushLine3D(ox, -1.08, oz, ox, 1.14, oz, [0.22, 0.68, 0.44], 0.85, 2.0);
+    pushLine3D(ox, oy, -1.08, ox, oy, 1.14, [0.46, 0.38, 0.92], 0.85, 2.0);
 
     if (view.showLabels) {
       axisLabels3d.push(
-        { text: `x (${formatTickNumber(xMax)})`, x: 1.22, y: oy, z: oz, color: '#e05757' },
-        { text: `y (${formatTickNumber(yMax)})`, x: ox, y: 1.22, z: oz, color: '#38ad70' },
-        { text: `z (${formatTickNumber(zMax)})`, x: ox, y: oy, z: 1.22, color: '#7561eb' },
+        { text: 'x', x: 1.22, y: oy, z: oz, color: '#e05757' },
+        { text: 'y', x: ox, y: 1.22, z: oz, color: '#38ad70' },
+        { text: 'z', x: ox, y: oy, z: 1.22, color: '#7561eb' },
       );
+      for (const x of ticks[0].values) axisLabels3d.push({ text: formatTickNumber(x, ticks[0].step), x: nx(x), y: oy, z: oz, tick: true });
+      for (const y of ticks[1].values) axisLabels3d.push({ text: formatTickNumber(y, ticks[1].step), x: ox, y: ny(y), z: oz, tick: true });
+      for (const z of ticks[2].values) axisLabels3d.push({ text: formatTickNumber(z, ticks[2].step), x: ox, y: oy, z: nz(z), tick: true });
     }
   }
 
@@ -627,6 +636,10 @@ export function buildGraphGeometry3D(compiled, view, isDark = false) {
       buildParametricSurface3D(entry, env, gridRes, nx, ny, nz, baseRgb, opacity, wantWire, surfaces, lines3d);
     } else if (entry.plotKind === 'implicit_3d') {
       buildImplicitSurface3D(entry, env, view, voxelRes, nx, ny, nz, baseRgb, opacity, wantWire, surfaces, lines3d);
+    } else if (entry.plotKind === 'inequality_3d') {
+      buildImplicitSurface3D(entry, env, view, voxelRes, nx, ny, nz, baseRgb, opacity, wantWire, surfaces, lines3d);
+    } else if (['explicit_y', 'explicit_x', 'polar', 'parametric_2d', 'integral_area'].includes(entry.plotKind)) {
+      buildFlatPlot3D(entry, env, view, nx, ny, nz, baseRgb, opacity, width, surfaces, pushLine3D);
     } else if (entry.plotKind === 'parametric_curve_3d') {
       const [tMin, tMax] = entry.item.domain || [0, Math.PI * 2];
       const steps = 320;
@@ -651,8 +664,9 @@ export function buildGraphGeometry3D(compiled, view, isDark = false) {
       const pts = [];
       extractPointsFromValue(entry.value, pts);
       for (const coords of pts) {
-        if (coords.length >= 3 && Number.isFinite(coords[0]) && Number.isFinite(coords[1]) && Number.isFinite(coords[2])) {
-          points3d.push({ x: nx(coords[0]), y: ny(coords[1]), z: nz(coords[2]), r: baseRgb[0], g: baseRgb[1], b: baseRgb[2], a: 1, radius: Math.max(5, width * 2) });
+        const at = coords.length >= 3 ? coords : [coords[0], coords[1], 0];
+        if (at.slice(0, 3).every(Number.isFinite)) {
+          points3d.push({ x: nx(at[0]), y: ny(at[1]), z: nz(at[2]), r: baseRgb[0], g: baseRgb[1], b: baseRgb[2], a: 1, radius: Math.max(5, width * 2) });
         }
       }
     }
@@ -665,6 +679,92 @@ export function buildGraphGeometry3D(compiled, view, isDark = false) {
     points3d,
     axisLabels3d,
   };
+}
+
+/** How far (x, y, z) is from satisfying an inequality chain: its region is where this is at most 0. */
+function insideBy(entry, env, scope) {
+  let worst = -Infinity;
+  const values = entry.parts.map(part => { const value = evalScalarOrArray(part, env, scope); return Array.isArray(value) ? value[0] : value; });
+  for (let i = 0; i < entry.ops.length; i++) {
+    const difference = values[i] - values[i + 1];
+    worst = Math.max(worst, entry.ops[i].startsWith('<') ? difference : -difference);
+  }
+  return worst;
+}
+
+// The part of segment p-q inside the box -1..1, or null.
+function clipToBox(p, q) {
+  let from = 0, to = 1;
+  for (const axis of [0, 1]) {
+    const delta = q[axis] - p[axis];
+    for (const [side, edge] of [[-delta, p[axis] + 1], [delta, 1 - p[axis]]]) {
+      if (side === 0) { if (edge < 0) return null; continue; }
+      const t = edge / side;
+      if (side < 0) from = Math.max(from, t); else to = Math.min(to, t);
+    }
+  }
+  if (from >= to) return null;
+  const at = t => [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])];
+  return [at(from), at(to)];
+}
+
+/**
+ * Plane curves in 3D. An equation without z (y = f(x), x = g(y), r = f(theta)) holds at every
+ * height: it is the surface standing on its curve, and the curve itself is drawn on the
+ * ground. A parametric curve and an integral's area have no height: they lie on the ground.
+ */
+function buildFlatPlot3D(entry, env, view, nx, ny, nz, baseRgb, opacity, width, surfaces, pushLine3D) {
+  const { plotKind: kind } = entry, polar = kind === 'polar', area = kind === 'integral_area';
+  const name = polar ? 'theta' : kind === 'parametric_2d' ? 't' : kind === 'explicit_x' ? 'y' : 'x';
+  const [start, end] = area ? [Math.max(view.xMin, Math.min(entry.a, entry.b)), Math.min(view.xMax, Math.max(entry.a, entry.b))]
+    : polar || name === 't' ? entry.item.domain || [0, Math.PI * 2]
+      : name === 'y' ? [view.yMin, view.yMax] : [view.xMin, view.xMax];
+  if (!(end > start)) return;
+  const steps = polar || name === 't' ? 360 : 240, ground = nz(0), onGround = ground >= -1.001 && ground <= 1.001;
+  const scope = Object.create(null), branches = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = start + (i / steps) * (end - start);
+    scope[name] = t;
+    if (polar) scope.t = t;
+    const allowed = entry.restriction ? evalRestriction(entry.restriction, env, scope) : true;
+    const first = evalScalarOrArray(kind === 'parametric_2d' ? entry.xAst : entry.ast, env, scope);
+    const second = kind === 'parametric_2d' ? evalScalarOrArray(entry.yAst, env, scope) : null;
+    const count = Math.min(6, Math.max(Array.isArray(first) ? first.length : 1, Array.isArray(second) ? second.length : 1));
+    for (let b = 0; b < count; b++) {
+      const pick = value => (Array.isArray(value) ? value[b] : value), v = pick(first);
+      const [x, y] = kind === 'parametric_2d' ? [v, pick(second)] : polar ? [v * Math.cos(t), v * Math.sin(t)] : kind === 'explicit_x' ? [v, t] : [t, v];
+      const fits = pick(allowed) && typeof v === 'number' && Number.isFinite(x) && Number.isFinite(y);
+      (branches[b] ||= [])[i] = fits ? [nx(x), ny(y)] : null;
+    }
+  }
+  const verts = [], indices = [];
+  const quad = (corners, normal, along) => {
+    const base = verts.length / 12;
+    for (const [x, y, z, v] of corners) {
+      const c = tintByHeight(baseRgb, z);
+      verts.push(x, y, z, normal[0], normal[1], normal[2], along * 10, v * 10, c[0], c[1], c[2], area ? Math.min(opacity, 0.5) : opacity * 0.72);
+    }
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+  for (const points of branches) {
+    for (let i = 0; i < steps; i++) {
+      const p = points?.[i], q = points?.[i + 1];
+      // A jump across the whole box is a break (tan x), not a steep piece.
+      if (!p || !q || Math.abs(p[1] - q[1]) > 4 || Math.abs(p[0] - q[0]) > 4) continue;
+      const piece = clipToBox(p, q);
+      if (area) {
+        const floor = Math.max(-1, Math.min(1, ny(0))), top = at => Math.max(-1, Math.min(1, at[1]));
+        if (onGround) quad([[p[0], floor, ground, 0], [q[0], floor, ground, 0], [q[0], top(q), ground, 1], [p[0], top(p), ground, 1]], [0, 0, 1], i / steps);
+      }
+      if (!piece) continue;
+      const [a, b] = piece;
+      if (onGround) pushLine3D(a[0], a[1], ground, b[0], b[1], ground, baseRgb, 0.98, width);
+      if (area || kind === 'parametric_2d') continue;
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      quad([[a[0], a[1], -1, 0], [b[0], b[1], -1, 0], [b[0], b[1], 1, 1], [a[0], a[1], 1, 1]], [(b[1] - a[1]) / length, (a[0] - b[0]) / length, 0], i / steps);
+    }
+  }
+  if (indices.length) surfaces.push({ vertices: new Float32Array(verts), indices: new Uint32Array(indices), opacity });
 }
 
 function buildExplicitSurface3D(entry, env, view, res, nx, ny, nz, baseRgb, opacity, wantWire, surfaces, lines3d) {
@@ -862,7 +962,7 @@ function buildImplicitSurface3D(entry, env, view, res, nx, ny, nz, baseRgb, opac
           field[fIdx(i, j, k)] = NaN;
           continue;
         }
-        const raw = evalScalarOrArray(entry.ast, env, scope);
+        const raw = entry.parts ? insideBy(entry, env, scope) : evalScalarOrArray(entry.ast, env, scope);
         const val = Array.isArray(raw) ? raw[0] : raw;
         field[fIdx(i, j, k)] = typeof val === 'number' && Number.isFinite(val) ? val : NaN;
       }

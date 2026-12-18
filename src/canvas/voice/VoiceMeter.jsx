@@ -27,6 +27,8 @@ export default function VoiceMeter({
     let lastSample = 0;
     let lastRenderedLevel = '';
     let speaking = false;
+    let visible = true;
+    let disposed = false;
     let meterState = { level: 0, lastVoice: 0, lastTime: 0, speaking: false };
 
     const detach = () => {
@@ -38,7 +40,32 @@ export default function VoiceMeter({
       context = null;
     };
 
+    const stopLoop = () => {
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+    };
+
+    const applyVisual = state => {
+      const el = ref.current;
+      if (!el) return;
+      if (state.speaking !== speaking) {
+        speaking = state.speaking;
+        el.classList.toggle('is-speaking', speaking);
+      }
+      const formatted = state.level.toFixed(3);
+      if (formatted !== lastRenderedLevel) {
+        lastRenderedLevel = formatted;
+        el.style.setProperty('--voice-level', formatted);
+      }
+    };
+
+    const canRun = () => !disposed && visible && !document.hidden && !muted;
+
     const tick = now => {
+      frame = 0;
+      if (!canRun()) return;
       if (now - lastSample >= 32) {
         lastSample = now;
         const nextContext = call?.audioContext || null;
@@ -68,25 +95,42 @@ export default function VoiceMeter({
         }
 
         meterState = stepVoiceLevel(meterState, { rms, muted, now });
-        const el = ref.current;
-        if (el) {
-          if (meterState.speaking !== speaking) {
-            speaking = meterState.speaking;
-            el.classList.toggle('is-speaking', speaking);
-          }
-          const formatted = meterState.level.toFixed(3);
-          if (formatted !== lastRenderedLevel) {
-            lastRenderedLevel = formatted;
-            el.style.setProperty('--voice-level', formatted);
-          }
-        }
+        applyVisual(meterState);
       }
-      frame = requestAnimationFrame(tick);
+      if (canRun()) frame = requestAnimationFrame(tick);
     };
 
-    frame = requestAnimationFrame(tick);
+    const syncLoop = () => {
+      if (muted) {
+        stopLoop();
+        detach();
+        meterState = { level: 0, lastVoice: 0, lastTime: 0, speaking: false };
+        applyVisual(meterState);
+        return;
+      }
+      if (canRun()) {
+        if (!frame) frame = requestAnimationFrame(tick);
+      } else {
+        stopLoop();
+      }
+    };
+
+    const el = ref.current;
+    let observer = null;
+    if (el && typeof IntersectionObserver === 'function') {
+      observer = new IntersectionObserver(([entryInfo]) => {
+        visible = Boolean(entryInfo?.isIntersecting);
+        syncLoop();
+      });
+      observer.observe(el);
+    }
+    document.addEventListener('visibilitychange', syncLoop);
+    syncLoop();
     return () => {
-      cancelAnimationFrame(frame);
+      disposed = true;
+      stopLoop();
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', syncLoop);
       detach();
       ref.current?.classList.remove('is-speaking');
       ref.current?.style.removeProperty('--voice-level');

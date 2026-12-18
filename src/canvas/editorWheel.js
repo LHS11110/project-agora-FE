@@ -5,6 +5,8 @@ export function editorCanScroll(event) {
   // Contain ordinary scrolling even at the ends so the canvas never drifts.
   if (!event.ctrlKey && !event.metaKey && event.target.closest?.('.blueprint-object.selected .blueprint-node-body')) return true;
   if (!event.ctrlKey && !event.metaKey && selectedScrollArea(event.target))return true;
+  // A selected graph or 3D CAD studio zooms its own coordinates/camera.
+  if (!event.ctrlKey && !event.metaKey && event.target.closest?.('.graph-object-surface.is-selected, .cad-object-surface.is-selected')) return true;
   const editor = event.target.closest?.('textarea, [contenteditable="true"]');
   if (!editor || event.ctrlKey || event.metaKey) return false;
   const vertical = Math.abs(event.deltaY) >= Math.abs(event.deltaX);

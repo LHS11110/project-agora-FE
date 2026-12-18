@@ -29,7 +29,7 @@ export function useServerCanvas({ accessRef, itemsRef, wsRef, collaborativeDocsR
   const [status, setStatus] = useState({ ready: false, editable: false, queued: 0, blocked: false, message: '서버에서 최신 캔버스를 불러오고 있습니다.' });
   const [lastReceipt, setLastReceipt] = useState(null);
   const view = useRef(null); if (!view.current) view.current = new HostCanvasView({lazyPlainDocuments:true});
-  const working = useRef(view.current.items), committedItemsRef = useRef({}), sessionRef = useRef(null);
+  const working = useRef(view.current.items), committedItemsRef = useRef({}), sessionRef = useRef(null), wakeTickRef = useRef(() => {});
   const callbacks = useRef({ setToast, setDirtyItems }); callbacks.current = { setToast, setDirtyItems, onItemsPublished, onCommittedItems };
   const live = useRef(null);
   if (!live.current) {
@@ -52,7 +52,7 @@ export function useServerCanvas({ accessRef, itemsRef, wsRef, collaborativeDocsR
       for(const op of next)if(op.doc){const doc=loadEncodedDocument(op.doc),base=committed[op.id]?.automerge_snapshot||op.doc;op.patch.automerge_snapshot=base;op.patch.automerge_changes=Automerge.getChanges(loadEncodedDocument(base),doc).map(change=>({field:collaborativeField(draft[op.id]),change:encodeBase64(change)}));}
       return next;
     },
-    reject: message => callbacks.current.setToast(message), status: setStatus, receipt: setLastReceipt,
+    reject: message => callbacks.current.setToast(message), status: next => { setStatus(next); wakeTickRef.current(); }, receipt: setLastReceipt,
     publish: (committed, touched, animation) => {
       callbacks.current.onCommittedItems?.(committed,touched);
       const draft = view.current.rebase(committed, touched, sessionRef.current.viewOperations);
@@ -182,13 +182,57 @@ export function useServerCanvas({ accessRef, itemsRef, wsRef, collaborativeDocsR
     if (changed) showLive();
     if (animating) liveFrame.current = requestAnimationFrame(stepLive);
   }, [showLive]);
-  const receiveLiveMove = useCallback((peer, m) => { if (live.current.receive(peer, m) && !liveFrame.current) liveFrame.current = requestAnimationFrame(stepLive); }, [stepLive]);
-  const dropLiveMove = useCallback(peerId => { if (live.current.drop(peerId)) showLive(); }, [showLive]);
+  const receiveLiveMove = useCallback((peer, m) => { if (live.current.receive(peer, m) && !liveFrame.current) liveFrame.current = requestAnimationFrame(stepLive); wakeTickRef.current(); }, [stepLive]);
+  const dropLiveMove = useCallback(peerId => { if (live.current.drop(peerId)) showLive(); wakeTickRef.current(); }, [showLive]);
   useEffect(() => () => cancelAnimationFrame(liveFrame.current), []);
-  const flushMoves = useCallback(() => sessionRef.current.flushMoves(), []);
-  const receiveServerItems = useCallback((serverItems, data) => sessionRef.current.seed(serverItems, data), []);
-  const receiveServerEvent = useCallback(data => sessionRef.current.receiveServer(data), []);
-  const retryRejected = useCallback(() => sessionRef.current.retryRejected(), []);
-  useEffect(() => { const timer = setInterval(() => { sessionRef.current.tick(); if (live.current.size && !liveFrame.current && live.current.step().changed) showLive(); }, 10); return () => clearInterval(timer); }, [showLive]);
+  const flushMoves = useCallback(() => { sessionRef.current.flushMoves(); wakeTickRef.current(); }, []);
+  const receiveServerItems = useCallback((serverItems, data) => { sessionRef.current.seed(serverItems, data); wakeTickRef.current(); }, []);
+  const receiveServerEvent = useCallback(data => { const handled = sessionRef.current.receiveServer(data); wakeTickRef.current(); return handled; }, []);
+  const retryRejected = useCallback(() => { sessionRef.current.retryRejected(); wakeTickRef.current(); }, []);
+  useEffect(() => {
+    let disposed = false;
+    let timer = null;
+    const nextDelay = () => {
+      const session = sessionRef.current;
+      const now = Date.now();
+      if (!session.available()) return 250;
+      if (!session.ready) {
+        if (!session.seeded && !session.needsSync) return 250;
+        return session.syncAt ? Math.max(20, Math.min(250, 2000 - (now - session.syncAt))) : 10;
+      }
+      if (!session.flight && session.queue.length) {
+        return Math.max(10, session.nextAt - now);
+      }
+      if (session.flight) {
+        return session.sentAt ? Math.max(20, Math.min(250, 1000 - (now - session.sentAt))) : 10;
+      }
+      if (live.current.size && !liveFrame.current) return 100;
+      // Idle, connected, and synced: poll slowly instead of waking at 100Hz.
+      return 500;
+    };
+    const schedule = delay => {
+      if (disposed) return;
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(run, delay);
+    };
+    const run = () => {
+      timer = null;
+      if (disposed) return;
+      sessionRef.current.tick();
+      if (live.current.size && !liveFrame.current && live.current.step().changed) showLive();
+      schedule(nextDelay());
+    };
+    wakeTickRef.current = () => {
+      if (disposed) return;
+      const delay = nextDelay();
+      if (delay <= 20) schedule(delay);
+    };
+    run();
+    return () => {
+      disposed = true;
+      wakeTickRef.current = () => {};
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [showLive]);
   return { receiveLiveMove, dropLiveMove, beginObjectMove, previewObjectMove, finishObjectMove, undo, undoCount, items, setItems, patchItems, moveItems, flushMoves, committedItemsRef, viewRef: view, status, lastReceipt, retryRejected, sessionRef, receiveServerItems, receiveServerEvent };
 }

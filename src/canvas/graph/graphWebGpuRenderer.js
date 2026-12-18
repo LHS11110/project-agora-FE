@@ -1,4 +1,5 @@
 import { CURVE_WGSL, dispatchCurves } from './graphCompute.js';
+import { graphCamera } from './graphNavigation.js';
 /**
  * Shared singleton WebGPU (WGSL) 2D & 3D mathematical graph renderer.
  *
@@ -359,9 +360,7 @@ function mat4LookAt(eye, target, up) {
 }
 
 export function buildCamera3D(view, aspect = 1.25) {
-  const yaw = Number(view.yaw) || 0.72;
-  const pitch = Math.max(-1.48, Math.min(1.48, Number(view.pitch) || 0.56));
-  const dist = Math.max(3.2, Math.min(40, (Number(view.distance) || 15) * 0.28));
+  const { fov, yaw, pitch, distance: dist } = graphCamera(view);
   const cp = Math.cos(pitch);
   const eye = [
     dist * cp * Math.cos(yaw),
@@ -369,7 +368,7 @@ export function buildCamera3D(view, aspect = 1.25) {
     dist * Math.sin(pitch),
   ];
   const viewMat = mat4LookAt(eye, [0, 0, 0], [0, 0, 1]);
-  const projMat = mat4PerspectiveZO((38 * Math.PI) / 180, aspect, 0.1, 100);
+  const projMat = mat4PerspectiveZO(fov, aspect, 0.1, 100);
   const mvp = mat4Multiply(projMat, viewMat);
   return { mvp, eye };
 }
@@ -872,6 +871,7 @@ function drawLabels3D(ctx, labels, mvp, w, h, dpr, isDark) {
     const px = (proj.nx * 0.5 + 0.5) * w;
     const py = (0.5 - proj.ny * 0.5) * h;
     if (px < 12 || px > w - 12 || py < 10 || py > h - 10) continue;
+    ctx.font = `${label.tick ? 600 : 700} ${Math.round((label.tick ? 9.5 : 11) * dpr)}px ui-monospace, SFMono-Regular, Menlo, sans-serif`;
     ctx.lineWidth = 3 * dpr;
     ctx.strokeStyle = halo;
     ctx.strokeText(label.text, px, py);

@@ -13,7 +13,7 @@ dialog.canvas-management-dialog[data-theme="dark"]{
   background:var(--surface);
   color:var(--ink-strong);
 }
-dialog.canvas-management-dialog::backdrop{background:#14241d80;backdrop-filter:blur(3px)}
+dialog.canvas-management-dialog::backdrop{background:#211b3066;backdrop-filter:blur(3px)}
 .canvas-management-dialog .participant-chip button:disabled{opacity:.4;cursor:wait}
 .canvas-management-dialog button{-webkit-appearance:none;appearance:none}
 .canvas-management-dialog .setting-row>.button{flex-shrink:0}

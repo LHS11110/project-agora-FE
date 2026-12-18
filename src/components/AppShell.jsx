@@ -24,6 +24,23 @@ export default function AppShell({ children }) {
   const [navigationCollapsed,setNavigationCollapsed]=useState(()=>{try{return localStorage.getItem('agora_canvas_navigation_collapsed')!=='false';}catch{return false;}});
   useEffect(()=>{try{localStorage.setItem('agora_canvas_navigation_collapsed',String(navigationCollapsed));}catch{/* Optional local preference. */}},[navigationCollapsed]);
   const collapsed=isCanvas && navigationCollapsed;
+  useEffect(()=>{
+    if(!isCanvas)return undefined;
+    const isEditingField=()=>Boolean(document.activeElement?.matches?.('input,textarea,select,[contenteditable="true"]'));
+    const pinViewport=()=>{
+      if(window.scrollX!==0||window.scrollY!==0)window.scrollTo(0,0);
+      if(document.documentElement.scrollTop!==0)document.documentElement.scrollTop=0;
+      if(document.body.scrollTop!==0)document.body.scrollTop=0;
+    };
+    const onViewportResize=()=>{if(!isEditingField())pinViewport();};
+    pinViewport();
+    window.addEventListener('scroll',pinViewport,{passive:true});
+    window.visualViewport?.addEventListener?.('resize',onViewportResize);
+    return()=>{
+      window.removeEventListener('scroll',pinViewport);
+      window.visualViewport?.removeEventListener?.('resize',onViewportResize);
+    };
+  },[isCanvas]);
   return (
     <div className={`app-shell${isCanvas?' is-canvas-shell':''}${collapsed?' is-navigation-collapsed':''}`}>
 

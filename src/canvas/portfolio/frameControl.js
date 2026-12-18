@@ -1,5 +1,5 @@
 import ItemSubset from '../ItemSubset.js';
-import { containerPhase, isBusy, isContainer } from '../containers/containerModel.js';
+import { buildPhase, containerPhase, isBusy, isContainer } from '../containers/containerModel.js';
 import { ui } from '../../i18n/locale.js';
 import { hasFrameControls, hasFrameRole } from './frameModel.js';
 
@@ -7,7 +7,7 @@ import { hasFrameControls, hasFrameRole } from './frameModel.js';
 // belongs to it while the object's centre is within the frame.
 const PARALLEL = 3;
 const NOT_STATEFUL = new Set(['portfolio', 'channel']);
-const EMPTY = Object.freeze({ containers: [], total: 0, running: 0, busy: 0, objects: { total: 0, locked: 0, hidden: 0 }, batch: null, message: '' });
+const EMPTY = Object.freeze({ containers: [], total: 0, running: 0, busy: 0, objects: { total: 0, locked: 0, hidden: 0 }, build: null, batch: null, message: '' });
 
 /** Spatial index entries whose centre is inside `frame`. `query`: bounds → entries. */
 export function entriesInFrame(frameId, frame, query) {
@@ -21,7 +21,7 @@ export function entriesInFrame(frameId, frame, query) {
 
 const nameOf = item => item?.containerName || ui('컨테이너');
 
-function summarize(frameId, frame, query, isHidden) {
+function summarize(frameId, frame, query, isHidden, builds) {
   const entries = entriesInFrame(frameId, frame, query), view = { ...EMPTY };
   if (hasFrameRole(frame, 'containers')) {
     view.containers = entries.filter(({ item }) => isContainer(item)).map(({ id, item }) => ({ id: String(id), name: nameOf(item), phase: containerPhase(item.containerState, true) }))
@@ -32,6 +32,15 @@ function summarize(frameId, frame, query, isHidden) {
   }
   if (hasFrameRole(frame, 'objects')) {
     view.objects = { total: entries.length, locked: entries.filter(({ item }) => item.locked === true).length, hidden: entries.filter(({ item }) => isHidden(item)).length };
+  }
+  if (hasFrameRole(frame, 'build')) {
+    const build = builds?.update(frameId), plan = build?.plan, state = frame.imageState || null, phase = buildPhase(state, build);
+    let order = 0;
+    view.build = {
+      phase, size: phase === 'ready' ? state.size || 0 : 0, error: phase === 'error' ? state.error || '' : '',
+      problem: plan?.entries.length && plan.problem ? ui(plan.problem, plan.problemValues) : '', notes: (plan?.notes || []).map(note => ui(note.text, note.values)),
+      entries: (plan?.entries || []).map(({ id, name, language, role }) => ({ id, name, language, role, ...(role === 'step' ? { order: ++order } : {}) })),
+    };
   }
   return view;
 }
@@ -45,20 +54,21 @@ function summarize(frameId, frame, query, isHidden) {
  * and `canExecute(item)` say which ones this participant may. `notify(text)` tells what
  * went wrong: the buttons are also on the canvas, where a frame has no room for it.
  */
-export function createFrameControls({ getItems, query, controller, canWrite = () => true, canExecute = () => true, setLocked, setHidden, isHidden = () => false, canHide = () => true, onChange = () => {}, notify = () => {} }) {
+export function createFrameControls({ getItems, query, controller, canWrite = () => true, canExecute = () => true, setLocked, setHidden, isHidden = () => false, canHide = () => true, onChange = () => {}, notify = () => {}, builds = null, createContainer = () => false }) {
   const frames = new ItemSubset(hasFrameControls), views = new Map(), keys = new Map(), listeners = new Set();
   let seen = null;
 
   const keep = (id, view) => { views.set(id, view); for (const listener of listeners) listener(); onChange(id); };
   const show = (id, changes) => { if (getItems()[id]) keep(id, { ...(views.get(id) || EMPTY), ...changes }); if (changes.message) notify(changes.message); };
 
-  function update(items = getItems()) {
-    if (items === seen) return;
+  /** `again`: something other than the items changed (the engines that code is built for). */
+  function update(items = getItems(), { again = false } = {}) {
+    if (items === seen && !again) return;
     seen = items;
     const present = new Set();
     for (const [id, frame] of frames.update(items)) {
       present.add(id);
-      const view = summarize(id, frame, query, isHidden), key = JSON.stringify(view);
+      const view = summarize(id, frame, query, isHidden, builds), key = JSON.stringify(view);
       if (keys.get(id) === key) continue;
       keys.set(id, key);
       const { batch = null, message = '' } = views.get(id) || {};
@@ -125,9 +135,23 @@ export function createFrameControls({ getItems, query, controller, canWrite = ()
     return { changed: allowed.length, skipped };
   }
 
+  /** `start` builds the code in the frame, `cancel` calls that off, `remove` deletes the image from the VM, `container` adds a container that runs it. */
+  async function build(frameId, action) {
+    const id = String(frameId);
+    frameOf(id, 'build');
+    show(id, { message: '' });
+    try {
+      if (action === 'container') { if (createContainer(id) === false) throw new Error('컨테이너를 만들지 못했습니다. 연결과 권한을 확인해주세요.'); }
+      else await (action === 'start' ? controller.prepareImage(id) : controller.removeImage(id));
+    } catch (error) { show(id, { message: ui(error?.message || String(error)) }); throw error; }
+  }
+
   return {
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     getView: id => views.get(String(id)) || EMPTY,
-    update, containers, objects,
+    update, containers, objects, build,
+    /** The Docker build itself, to look at or take elsewhere. */
+    buildOf: id => builds?.of(id) || null,
+    buildLog: id => controller.buildLog?.(id) || '',
   };
 }

@@ -12,6 +12,7 @@ import {
   buildCamera3D,
   projectPoint3D,
 } from '../src/canvas/graph/graphWebGpuRenderer.js';
+import { orbitGraphView, panGraphView, placeGraphPanel, pointInGraph, zoomGraphView } from '../src/canvas/graph/graphNavigation.js';
 import { DEFAULT_GRAPH_VIEW, isGraphObject, newGraphObject, validGraphItem } from '../src/canvas/graph/graphModel.js';
 import { buildCreatedObject, isBoxCreationTool } from '../src/canvas/objectCreation.js';
 import { canUseGpuObject, isPressable } from '../src/canvas/gpuObjects/gpuObjectStore.js';
@@ -232,4 +233,65 @@ test('complex and oversized expressions stay on the CPU alongside accelerated cu
   assert.equal(mixed.gpuCurves.length, 1);
   assert.ok(mixed.curveSegments.length > 0);
   assert.equal(mixed.fallback().gpuCurves.length, 0);
+});
+
+const navView = { ...DEFAULT_GRAPH_VIEW, xMin: -5, xMax: 5, yMin: -4, yMax: 4, zMin: -3, zMax: 3, yaw: 0.72, pitch: 0.56, distance: 15 };
+const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} is not ${b}`);
+
+test('dragging a graph moves the coordinates with the pointer in 2D and 3D', () => {
+  const flat = panGraphView(navView, '2d', 100, 40, 500, 400);
+  near(flat.xMin, -7); near(flat.xMax, 3); near(flat.yMin, -3.2); near(flat.yMax, 4.8);
+
+  // In 3D the point that was under the pointer is under it afterwards.
+  for (const view of [navView, { ...navView, yaw: 0, pitch: 0.9 }, { ...navView, yaw: 2.4, pitch: -0.7 }]) {
+    const width = 480, height = 360, { mvp } = buildCamera3D(view, width / height), next = panGraphView(view, '3d', 6, 4, width, height);
+    const onScreen = v => { const p = projectPoint3D(mvp, -(v.xMax + v.xMin) / (v.xMax - v.xMin), -(v.yMax + v.yMin) / (v.yMax - v.yMin), 0); return [(p.nx + 1) / 2 * width, (1 - p.ny) / 2 * height]; };
+    const from = onScreen(view), to = onScreen(next);
+    near(to[0] - from[0], 6, 0.4); near(to[1] - from[1], 4, 0.4);
+    near(next.xMax - next.xMin, 10); near(next.zMax - next.zMin, 6);
+  }
+});
+
+test('zooming keeps the point under the pointer, keeps proportions and can be undone', () => {
+  const closer = zoomGraphView(navView, '2d', 0.5, { u: 0.25, v: 0.25 });
+  near(closer.xMax - closer.xMin, 5); near(closer.xMin + 0.25 * 5, -2.5); near(closer.yMax - 0.25 * 4, 2);
+  assert.equal(closer.zMin, navView.zMin);
+  let view = navView;
+  for (let i = 0; i < 12; i++) { const next = zoomGraphView(view, '3d', 0.75); assert.ok(next.xMax - next.xMin < view.xMax - view.xMin); view = next; }
+  near((view.xMax - view.xMin) / (view.zMax - view.zMin), 10 / 6);
+  for (let i = 0; i < 12; i++) view = zoomGraphView(view, '3d', 1 / 0.75);
+  near(view.xMin, -5); near(view.zMax, 3);
+  for (let i = 0; i < 200; i++) view = zoomGraphView(view, '2d', 0.5);
+  assert.ok(view.xMax > view.xMin && view.yMax > view.yMin);
+  for (let i = 0; i < 200; i++) view = zoomGraphView(view, '2d', 2);
+  assert.ok(view.xMax <= 1e6 && view.xMin >= -1e6);
+  assert.ok(validGraphItem({ kind: 'shape', runtimeRole: 'graph', graphMode: '2d', graphExpressions: [], graphView: view }));
+});
+
+test('turning a graph passes through 0 and pointer positions follow the object', () => {
+  const turned = orbitGraphView({ ...navView, yaw: 0.1 }, 10, -56);
+  near(turned.yaw, 0); near(turned.pitch, 0);
+  // A camera at exactly 0 stays there instead of jumping to the default.
+  assert.notDeepEqual([...buildCamera3D(turned, 1).mvp], [...buildCamera3D(navView, 1).mvp]);
+  const element = { offsetWidth: 200, offsetHeight: 100, getBoundingClientRect: () => ({ left: 100, top: 50, width: 200, height: 400 }) };
+  const at = pointInGraph({ clientX: 200, clientY: 250 }, element, 90);
+  near(at.x, 100); near(at.y, 50);
+  near(pointInGraph({ clientX: 200, clientY: 450 }, element, 90).x, 200);
+});
+
+test('the editor goes where there is room and never leaves the page', () => {
+  const area = { left: 10, right: 1000, top: 80, bottom: 800 }, size = { width: 300, height: 400 };
+  assert.deepEqual(placeGraphPanel({ left: 100, right: 500, top: 200 }, size, area), { left: 512, top: 200 });
+  assert.equal(placeGraphPanel({ left: 500, right: 900, top: 200 }, size, area).left, 188);
+  assert.deepEqual(placeGraphPanel({ left: 20, right: 990, top: -50 }, size, area), { left: 700, top: 80 });
+  assert.equal(placeGraphPanel({ left: 100, right: 500, top: 700 }, size, area).top, 400);
+});
+
+test('2D expressions are drawn in 3D as well', () => {
+  const draw = latex => buildGraphGeometry3D(compileGraphExpressions([].concat(latex).map((text, i) => ({ id: 'e' + i, latex: text, color: '#7c5ce6', visible: true })), '3d'), { ...navView, showGrid: false, showAxes: false, showLabels: false }, false);
+  for (const latex of ['f(x) = sin(x)', 'y = x^2', 'x = y^2', 'r = 2 + cos(theta)', 'x^2 + y^2 + z^2 < 4']) assert.ok(draw(latex).surfaces.length, latex);
+  assert.ok(draw('(cos(t), sin(t))').lines3d.length);
+  assert.equal(draw('(1, 2)').points3d.length, 1);
+  for (const preset of [['f(x) = sin(x) + 0.35cos(2x)', "y = f'(x)", 'int(f(t), t, 0, pi)']]) assert.ok(draw(preset).surfaces.length >= 3);
+  for (const { vertices } of draw(['y = tan(x)', 'y = 1/x']).surfaces) assert.ok(vertices.every(Number.isFinite));
 });

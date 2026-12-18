@@ -123,10 +123,6 @@
   box-shadow: none;
 }
 
-.canvas-app-page[data-active-service="canvas"] .canvas-title-group {
-  max-width: min(290px, calc(50vw - 200px));
-}
-
 /* Full-screen service shell layered cleanly over the preserved canvas session */
 .workspace-service-shell {
   position: fixed;
@@ -301,9 +297,6 @@ body .app-shell.is-canvas-shell.is-navigation-collapsed:has(.canvas-app-page:not
   .workspace-service-tab {
     padding: 0 9px;
   }
-  .canvas-app-page[data-active-service="canvas"] .canvas-title-group {
-    max-width: min(260px, calc(50vw - 120px));
-  }
 }
 
 @media (max-width: 1020px) {
@@ -348,9 +341,6 @@ body .app-shell.is-canvas-shell.is-navigation-collapsed:has(.canvas-app-page:not
   .canvas-topbar-service-dock .workspace-service-tab {
     height: 28px;
     padding: 0 8px;
-  }
-  .canvas-app-page[data-active-service="canvas"] .canvas-title-group {
-    max-width: calc(100% - 168px);
   }
 }
 

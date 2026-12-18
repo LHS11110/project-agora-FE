@@ -32,31 +32,37 @@ const INITIAL_ENTRIES = Object.entries(INITIAL);
 const SIDES = ['top', 'right', 'bottom', 'left'];
 // Elements whose user-agent style differs from the initial value need it stated.
 const ALWAYS = ['display', 'box-sizing', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'background-color', 'appearance', 'text-decoration-line'];
+const ALWAYS_SET = new Set(ALWAYS);
 const UA_STYLED = new Set(['p', 'ul', 'ol', 'li', 'dl', 'dd', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'pre', 'blockquote', 'figure', 'hr', 'button', 'input', 'select', 'textarea', 'fieldset', 'legend', 'table', 'th', 'td', 'a', 'mark', 'details', 'summary', 'progress', 'meter', 'img', 'svg', 'u', 's', 'del', 'ins']);
 const FORM = new Set(['button', 'input', 'select', 'textarea', 'progress', 'meter']);
 
-function declarations(computed, parent, tag, isRoot) {
+function declarations(computed, parentInherited, tag, isRoot) {
   const out = [];
   const uaStyled = UA_STYLED.has(tag);
-  for (const name of INHERITED) {
+  const inherited = new Array(INHERITED.length);
+  for (let i = 0; i < INHERITED.length; i++) {
+    const name = INHERITED[i];
     const value = computed.getPropertyValue(name);
-    if (value && (isRoot || uaStyled || value !== parent?.getPropertyValue(name))) out.push(`${name}:${value}`);
+    inherited[i] = value;
+    if (value && (isRoot || uaStyled || value !== parentInherited?.[i])) out.push(`${name}:${value}`);
   }
-  for (const [name, initial] of INITIAL_ENTRIES) {
+  for (let i = 0; i < INITIAL_ENTRIES.length; i++) {
+    const [name, initial] = INITIAL_ENTRIES[i];
     const value = computed.getPropertyValue(name);
     // An image cannot scroll: show the visible part without scrollbars.
     if ((name === 'overflow-x' || name === 'overflow-y') && /auto|scroll/.test(value)) { out.push(`${name}:hidden`); continue; }
-    if (value && (value !== initial || (uaStyled && ALWAYS.includes(name)))) out.push(`${name}:${value}`);
+    if (value && (value !== initial || (uaStyled && ALWAYS_SET.has(name)))) out.push(`${name}:${value}`);
   }
   if (computed.textDecorationLine !== 'none') out.push(`text-decoration-style:${computed.textDecorationStyle};text-decoration-color:${computed.textDecorationColor};text-underline-offset:${computed.textUnderlineOffset};text-decoration-thickness:${computed.textDecorationThickness}`);
-  for (const side of SIDES) {
+  for (let i = 0; i < SIDES.length; i++) {
+    const side = SIDES[i];
     const style = computed.getPropertyValue(`border-${side}-style`);
     if (style !== 'none') out.push(`border-${side}:${computed.getPropertyValue(`border-${side}-width`)} ${style} ${computed.getPropertyValue(`border-${side}-color`)}`);
     else if (FORM.has(tag)) out.push(`border-${side}:none`);
   }
   if (computed.outlineStyle !== 'none') out.push(`outline:${computed.outlineWidth} ${computed.outlineStyle} ${computed.outlineColor};outline-offset:${computed.outlineOffset}`);
   if (computed.transform !== 'none' || computed.rotate !== 'none' || computed.scale !== 'none') out.push(`transform-origin:${computed.transformOrigin}`);
-  return out;
+  return { out, inherited };
 }
 
 const resources = new Map();
@@ -87,29 +93,34 @@ async function inlineUrls(css) {
 }
 
 // Work done before letting others have the main thread.
-const SLICE_MS = 8;
-const SETTLE_STEP_MS = 90, SETTLE_LIMIT_MS = 2000;
+const SLICE_MS = 6;
+const SETTLE_STEP_MS = 80, SETTLE_LIMIT_MS = 2000;
+const PROBE_SIZE = 64;
 let probe = null;
 function fingerprint(image) {
-  if (!probe) { const canvas = document.createElement('canvas'); canvas.width = canvas.height = 256; probe = canvas.getContext('2d', { willReadFrequently: true }); }
-  probe.clearRect(0, 0, 256, 256);
-  probe.drawImage(image, 0, 0, 256, 256);
-  const pixels = new Uint32Array(probe.getImageData(0, 0, 256, 256).data.buffer);
+  if (!probe) { const canvas = document.createElement('canvas'); canvas.width = canvas.height = PROBE_SIZE; probe = canvas.getContext('2d', { willReadFrequently: true }); }
+  probe.clearRect(0, 0, PROBE_SIZE, PROBE_SIZE);
+  probe.drawImage(image, 0, 0, PROBE_SIZE, PROBE_SIZE);
+  const pixels = new Uint32Array(probe.getImageData(0, 0, PROBE_SIZE, PROBE_SIZE).data.buffer);
   let hash = 2166136261;
   for (let i = 0; i < pixels.length; i++) hash = Math.imul(hash ^ pixels[i], 16777619);
   return hash;
 }
 /** Fonts inside an SVG image load after the image itself, with no event to wait for:
- * text is absent until then. Ready once three samples in a row draw the same. */
-async function settled(image) {
+ * text is absent until then. Give data-URL fonts a brief initial turn, then wait
+ * for consecutive samples to draw the same. */
+async function settled(image, pause) {
   const start = performance.now();
+  await new Promise(resolve => setTimeout(resolve, SETTLE_STEP_MS));
+  await pause();
   let last = fingerprint(image), same = 0;
   while (performance.now() - start < SETTLE_LIMIT_MS) {
     await new Promise(resolve => setTimeout(resolve, SETTLE_STEP_MS));
+    await pause();
     const next = fingerprint(image);
     same = next === last ? same + 1 : 0;
     last = next;
-    if (same >= 3) return true;
+    if (same >= 2) return true;
   }
   return false;
 }
@@ -126,8 +137,10 @@ export function snapshotObstacle(element) {
 
 /** A detached copy of `element` with its styles, images and text spelled out, or null
  * when its content may not be copied. Adds the text it draws to `fonts`. */
-async function copyElement(element, pad, fonts, prefix) {
-  if (snapshotObstacle(element)) return null;
+async function copyElement(element, pad, fonts, prefix, slice, prechecked = false) {
+  if (prechecked) {
+    if (!element?.isConnected || !(element.offsetWidth > 0 && element.offsetHeight > 0)) return null;
+  } else if (snapshotObstacle(element)) return null;
   const width = element.offsetWidth, height = element.offsetHeight;
   const rootStyle = getComputedStyle(element);
   const matrix = rootStyle.transform === 'none' ? null : new DOMMatrixReadOnly(rootStyle.transform);
@@ -140,14 +153,20 @@ async function copyElement(element, pad, fonts, prefix) {
     if (!points) fonts.set(key, points = new Set());
     for (const character of text) points.add(character.codePointAt(0));
   };
-  let blurred = false, count = 0;
+  let blurred = false, count = 0, detached = false;
 
-  const clone = (node, parentStyle, isRoot) => {
+  const clone = async (node, parentStyle, parentInherited, isRoot) => {
+    if (blurred || detached) return null;
     if (node.nodeType === Node.TEXT_NODE) { if (parentStyle) useFont(parentStyle, node.nodeValue); return document.createTextNode(node.nodeValue); }
     if (node.nodeType !== Node.ELEMENT_NODE) return null;
+    if (!isRoot && (++slice.checked & 7) === 0 && performance.now() - slice.start >= slice.budgetMs) {
+      await slice.pause();
+      slice.start = performance.now();
+      if (!element.isConnected || !node.isConnected) { detached = true; return null; }
+    }
     const computed = getComputedStyle(node);
     if (!isRoot && computed.display === 'none' && node.namespaceURI !== SVG) return null;
-    if (computed.backdropFilter && computed.backdropFilter !== 'none') blurred = true;
+    if (computed.backdropFilter && computed.backdropFilter !== 'none') { blurred = true; return null; }
     const isSvg = node.namespaceURI === SVG, tag = node.localName;
     const swatch = tag === 'input' && node.type === 'color';
     let copy;
@@ -167,7 +186,7 @@ async function copyElement(element, pad, fonts, prefix) {
       if (tag === 'option') { if (node.selected) copy.setAttribute('selected', ''); else copy.removeAttribute('selected'); }
       if (tag === 'progress') copy.setAttribute('value', String(node.value));
     }
-    const css = declarations(computed, parentStyle, tag, isRoot);
+    const { out: css, inherited } = declarations(computed, parentInherited, tag, isRoot);
     if (tag === 'input' || tag === 'textarea') useFont(computed, node.value || node.placeholder);
     // Fractional widths round differently inside an image: text on one line stays there.
     if (!isSvg && node.childElementCount === 0 && node.firstChild && /^(normal|pre-wrap|break-spaces)$/.test(computed.whiteSpace)) {
@@ -187,11 +206,12 @@ async function copyElement(element, pad, fonts, prefix) {
     else copy.setAttribute('style', text);
     if (!isSvg) {
       for (const pseudo of ['::before', '::after', '::marker']) {
+        if (pseudo === '::marker' && tag !== 'li') continue;
         const style = getComputedStyle(node, pseudo);
-        if (pseudo === '::marker' ? tag !== 'li' : (style.content === 'none' || style.content === 'normal')) continue;
+        if (pseudo !== '::marker' && (style.content === 'none' || style.content === 'normal')) continue;
         useFont(style, style.content);
         const name = `${prefix}p${count}`;
-        const rule = pseudo === '::marker' ? `color:${style.color};font-size:${style.fontSize};font-weight:${style.fontWeight}` : declarations(style, computed, 'span', true).join(';');
+        const rule = pseudo === '::marker' ? `color:${style.color};font-size:${style.fontSize};font-weight:${style.fontWeight}` : declarations(style, inherited, 'span', true).out.join(';');
         copy.classList.add(name);
         pseudoRules.push(`.${name}${pseudo}{${rule}}`);
       }
@@ -199,7 +219,12 @@ async function copyElement(element, pad, fonts, prefix) {
     count++;
     if (tag === 'textarea') copy.textContent = node.value;
     else if (tag !== 'canvas') {
-      for (const child of node.childNodes) { const next = clone(child, computed, false); if (next) copy.appendChild(next); }
+      const children = Array.from(node.childNodes);
+      for (let i = 0; i < children.length; i++) {
+        const next = await clone(children[i], computed, inherited, false);
+        if (blurred || detached) return null;
+        if (next) copy.appendChild(next);
+      }
       // A scrolled area shows its current position.
       if (!isSvg && (node.scrollTop || node.scrollLeft) && copy.firstElementChild) {
         const shift = document.createElementNS(XHTML, 'div');
@@ -210,9 +235,9 @@ async function copyElement(element, pad, fonts, prefix) {
     return copy;
   };
 
-  const body = clone(element, null, true);
+  const body = await clone(element, null, null, true);
   // A backdrop blur samples whatever lies underneath, which an image cannot hold.
-  if (blurred) return null;
+  if (blurred || detached || !body) return null;
   if (!(await Promise.all(pending)).every(Boolean)) return null;
   const rules = pseudoRules.length ? await inlineUrls(pseudoRules.join('')) : '';
   if (rules === null) return null;
@@ -221,7 +246,7 @@ async function copyElement(element, pad, fonts, prefix) {
 
 const ENCODE_CHARS = 131_072;
 /** `encodeURIComponent(text)`, pausing in between: a batch holds megabytes of fonts. */
-export async function encodeInSlices(text, pause = async () => {}) {
+export async function encodeInSlices(text, pause = async () => {}, sliceMs = SLICE_MS) {
   const parts = [];
   let sliceStart = performance.now();
   for (let at = 0; at < text.length;) {
@@ -230,7 +255,7 @@ export async function encodeInSlices(text, pause = async () => {}) {
     if (end < text.length && text.charCodeAt(end - 1) >= 0xd800 && text.charCodeAt(end - 1) <= 0xdbff) end++;
     parts.push(encodeURIComponent(text.slice(at, end)));
     at = end;
-    if (at < text.length && performance.now() - sliceStart > SLICE_MS) { await pause(); sliceStart = performance.now(); }
+    if (at < text.length && performance.now() - sliceStart > sliceMs) { await pause(); sliceStart = performance.now(); }
   }
   return parts.join('');
 }
@@ -245,12 +270,14 @@ export async function encodeInSlices(text, pause = async () => {}) {
  * `width`/`height` surrounded by `pad` world pixels, without its rotation.
  * `pause` is awaited between the expensive steps.
  */
-export async function snapshotElements(targets, pause = async () => {}) {
+export async function snapshotElements(targets, pause = async () => {}, options = {}) {
   const fonts = new Map(), copies = [];
-  let sliceStart = performance.now();
+  const sliceMs = Math.max(2, Number(options.sliceMs) || SLICE_MS);
+  const prechecked = Boolean(options.prechecked);
+  const slice = { start: performance.now(), budgetMs: sliceMs, pause, checked: 0 };
   for (const [index, { element, pad }] of targets.entries()) {
-    copies.push(await copyElement(element, pad, fonts, `o${index}`).catch(() => null));
-    if (performance.now() - sliceStart > SLICE_MS) { await pause(); sliceStart = performance.now(); }
+    copies.push(await copyElement(element, pad, fonts, `o${index}`, slice, prechecked).catch(() => null));
+    if (performance.now() - slice.start >= slice.budgetMs) { await pause(); slice.start = performance.now(); }
   }
   await pause();
   const faces = await embeddedFonts(fonts);
@@ -277,13 +304,13 @@ export async function snapshotElements(targets, pause = async () => {}) {
   const fontStyle = faces ? `<style xmlns="${XHTML}">${/[&<]/.test(faces) ? faces.replace(/&/g, '&amp;').replace(/</g, '&lt;') : faces}</style>` : '';
   if (fontStyle.length + markup.length > MAX_SOURCE) return results;
   const source = `<svg xmlns="${SVG}" width="${width}" height="${top}" viewBox="0 0 ${width} ${top}"><foreignObject x="0" y="0" width="${width}" height="${top}">${fontStyle}${markup}</foreignObject></svg>`;
-  const url = `data:image/svg+xml;charset=utf-8,${await encodeInSlices(source, pause)}`;
+  const url = `data:image/svg+xml;charset=utf-8,${await encodeInSlices(source, pause, sliceMs)}`;
   // Loading the image parses its markup and fonts on this thread.
   await pause();
   const image = new Image(width, top);
   image.src = url;
   try { await image.decode(); } catch { return results; }
-  if (faces && !(await settled(image))) return results;
+  if (faces && !(await settled(image, pause))) return results;
   const bytes = Math.ceil(source.length / used.length);
   copies.forEach((copy, index) => { if (copy) results[index] = { image, source, top: copy.top, width: copy.width, height: copy.height, pad: copy.pad, rotation: copy.rotation, bytes }; });
   return results;

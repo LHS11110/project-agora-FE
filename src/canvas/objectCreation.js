@@ -11,8 +11,12 @@ import { newQuestion } from './questions/questionData.js';
 import { newChartData } from './charts/chartData.js';
 import { newContainer, newContainerImage } from './containers/containerModel.js';
 import { NETWORK_DEFAULTS, NETWORK_ROLES } from './containers/networkModel.js';
+import { KUBE_DEFAULTS, KUBE_ROLES } from './containers/kubeModel.js';
+import { ASSEMBLY_ROLES, newAssembler, newConveyor, newPlacer } from './assembly/assemblyModel.js';
 import { newIdeObject } from './ide/ideModel.js';
+import { newCircuit } from './logic/simulator.js';
 import { newGraphObject } from './graph/graphModel.js';
+import { newCadObject } from './cad/cadModel.js';
 import { createTableData } from '../components/tableModel.js';
 import { DEFAULT_SHAPE_ARROW_BEND } from '../components/shapeArrowGeometry.js';
 
@@ -20,7 +24,7 @@ export const DRAG_CREATE_THRESHOLD_PX = 6;
 
 export const BOX_CREATION_TOOLS = new Set([
   'link', 'user-group', 'table', 'frame', 'project', 'question', 'chart',
-  'timer', 'continuous-value', 'discrete-value', 'notebook', 'terminal', 'executor', 'container', 'container-image', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'ide', 'graph',
+  'timer', 'continuous-value', 'discrete-value', 'notebook', 'terminal', 'executor', 'container', 'container-image', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'logic-lab', 'paas-app','kube-deployment', 'kube-service', 'kube-pod', 'assembler', 'conveyor', 'placer', 'ide', 'graph', 'cad-3d',
   'execution-output', 'html', 'css', 'js', 'shape', 'text', 'markdown',
   'math', 'code', 'note',
 ]);
@@ -153,6 +157,8 @@ export function buildCreatedObject(tool, placement, context = {}) {
   } else if (tool === 'continuous-value' || tool === 'discrete-value') {
     const base = createValue(tool === 'continuous-value' ? 'real' : 'integer');
     item = { ...base, ...box(base.width, base.height), permission };
+  } else if (tool === 'logic-lab') {
+    item = { kind:'shape', shapeType:'rectangle', runtimeRole:tool, circuit:newCircuit(), ...box(.66,.7), permission };
   } else if (tool === 'graph') {
     item = {
       kind: 'shape',
@@ -160,6 +166,15 @@ export function buildCreatedObject(tool, placement, context = {}) {
       runtimeRole: 'graph',
       ...newGraphObject(context.graphMode || '2d'),
       ...box(0.46, 0.36),
+      permission,
+    };
+  } else if (tool === 'cad-3d') {
+    item = {
+      kind: 'shape',
+      shapeType: 'rectangle',
+      runtimeRole: 'cad-3d',
+      ...newCadObject(context.cadPreset || 'keychain'),
+      ...box(0.48, 0.38),
       permission,
     };
   } else if (tool === 'ide') {
@@ -182,6 +197,18 @@ export function buildCreatedObject(tool, placement, context = {}) {
       ...box(size[0], size[1]),
       permission,
     };
+  } else if (tool === 'paas-app') {
+    item = { kind: 'shape', shapeType: 'rectangle', runtimeRole: tool, paasPort: 80, paasRoute: 8088,
+      paasMemory: 128, paasInstances: 1, paasEnv: '', ...box(0.36, 0.4), permission };
+  } else if (KUBE_ROLES.includes(tool)) {
+    // A Deployment has room for its pods.
+    const size = { 'kube-deployment': [0.36, 0.38], 'kube-service': [0.3, 0.32], 'kube-pod': [0.28, 0.3] }[tool];
+    item = { kind: 'shape', shapeType: 'rectangle', runtimeRole: tool, ...KUBE_DEFAULTS[tool](), ...box(size[0], size[1]), permission };
+  } else if (ASSEMBLY_ROLES.includes(tool)) {
+    // A belt is long and thin; a placer has room for a few products.
+    const size = { assembler: [0.3, 0.42], conveyor: [0.3, 0.05], placer: [0.62, 0.56] }[tool];
+    const defaults = { assembler: newAssembler, conveyor: newConveyor, placer: newPlacer }[tool]();
+    item = { kind: 'shape', shapeType: 'rectangle', runtimeRole: tool, ...defaults, ...box(size[0], size[1]), permission };
   } else if (tool === 'container' || tool === 'container-image') {
     const image = tool === 'container-image';
     item = {

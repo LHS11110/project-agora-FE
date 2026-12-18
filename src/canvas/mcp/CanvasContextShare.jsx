@@ -172,7 +172,7 @@ export default function CanvasContextShare(props) {
               </form>
             )}
           </IdeDialog>,
-          document.body,
+          document.querySelector('.canvas-app-page') || document.body,
         )}
     </>
   );

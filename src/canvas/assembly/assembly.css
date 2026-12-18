@@ -1,0 +1,70 @@
+/* Assemblers, conveyor belts and placers: objects that make objects and put them in place. */
+.canvas-stage .canvas-object.assembly-object-frame{--box-accent:#c26a12;--box-head:#fdf1e3;border-color:#ecd0b0}
+.canvas-app-page[data-theme="dark"] .canvas-object.assembly-object-frame{--box-accent:#f0a75a;--box-head:#30251a;border-color:#6b4c2d}
+.container-status[data-phase="review"]{color:#6d3fc0;background:#ece4fb}
+.canvas-app-page[data-theme="dark"] .container-status[data-phase="review"]{color:#c9b2ff;background:#2d2540}
+.assembly-new-order{margin-bottom:8px}
+.assembly-order-row{display:flex;gap:6px}
+.assembly-order-row select,.assembly-placer select{min-width:0;flex:1;padding:3px 6px;border:1px solid var(--box-line,#d5e0e9);border-radius:6px;background:var(--box-bg,#fff);color:var(--box-ink,#1f2d3a);font:calc(10.5px * var(--object-font-factor,1)) var(--display)}
+.assembly-orders{display:grid;gap:6px;margin:0 0 6px;padding:0;list-style:none}
+.assembly-order{padding:6px 8px;border:1px solid var(--box-line,#d5e0e9);border-radius:8px;background:color-mix(in srgb,var(--box-bg,#fff) 70%,transparent)}
+.assembly-order[data-status="review"]{border-color:color-mix(in srgb,#6d3fc0 45%,var(--box-line,#d5e0e9))}
+.assembly-order[data-status="revise"]{border-color:color-mix(in srgb,#b33d55 40%,var(--box-line,#d5e0e9))}
+.assembly-order[data-status="placed"]{opacity:.72}
+.assembly-order-head{display:flex;align-items:center;gap:6px;margin-bottom:3px}
+.assembly-order-head small{color:var(--box-muted,#62778a);font-size:calc(9.5px * var(--object-font-factor,1))}
+.assembly-order-head .container-status{margin-left:0}
+.assembly-order-language{margin-left:auto}
+.assembly-task{margin:0 0 4px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere}
+.canvas-object.selected .assembly-task{-webkit-line-clamp:unset}
+.assembly-feedback{margin:0 0 4px;padding:4px 6px;border-radius:6px;background:color-mix(in srgb,#b33d55 10%,transparent);font-size:calc(10.5px * var(--object-font-factor,1));white-space:pre-wrap;overflow-wrap:anywhere}
+.assembly-product{display:flex;align-items:center;gap:4px;margin:0 0 4px;color:var(--box-muted,#62778a)}
+.assembly-product code{font:calc(10.5px * var(--object-font-factor,1)) var(--mono);color:var(--box-ink,#1f2d3a)}
+.assembly-route{display:flex;align-items:center;gap:4px}
+
+/* A belt: rollers at both ends, a surface whose ridges run while a product rides it. */
+.canvas-stage .canvas-object.conveyor-object{overflow:visible}
+.assembly-conveyor{position:relative;width:100%;height:100%;--belt:#3b4652;--belt-ridge:#5b6875;--belt-frame:#9aa7b3}
+.canvas-app-page[data-theme="dark"] .assembly-conveyor{--belt:#262e36;--belt-ridge:#46525e;--belt-frame:#5f6d7a}
+.assembly-belt{position:absolute;inset:0;display:flex;align-items:stretch;border:2px solid var(--belt-frame);border-radius:999px;background:var(--belt);overflow:hidden}
+.assembly-conveyor[data-vertical] .assembly-belt{flex-direction:column}
+.assembly-roller{flex:0 0 auto;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#c9d2da 0 22%,#7d8a96 24% 60%,#58636e 62%);box-shadow:inset 0 0 0 2px rgba(0,0,0,.25)}
+.assembly-conveyor:not([data-vertical]) .assembly-roller{height:100%}
+.assembly-conveyor[data-vertical] .assembly-roller{width:100%}
+.assembly-belt-surface{flex:1;background:repeating-linear-gradient(90deg,var(--belt) 0 14px,var(--belt-ridge) 14px 18px,var(--belt) 18px 24px);background-size:24px 100%}
+.assembly-conveyor[data-vertical] .assembly-belt-surface{background:repeating-linear-gradient(180deg,var(--belt) 0 14px,var(--belt-ridge) 14px 18px,var(--belt) 18px 24px);background-size:100% 24px}
+.canvas-object.is-conveying .assembly-belt-surface{animation:assembly-belt var(--belt-period,.2s) linear infinite}
+.canvas-object.is-conveying[data-belt-direction="reverse"] .assembly-belt-surface{animation-direction:reverse}
+.canvas-object.is-conveying .assembly-conveyor[data-vertical] .assembly-belt-surface{animation-name:assembly-belt-vertical}
+@keyframes assembly-belt{to{background-position:24px 0}}
+@keyframes assembly-belt-vertical{to{background-position:0 24px}}
+.assembly-belt-label{position:absolute;left:50%;bottom:100%;transform:translate(-50%,-2px);padding:0 6px;border-radius:5px;background:var(--canvas-bg,#fff);color:var(--box-muted,#62778a);font:calc(10px * var(--object-font-factor,1)) var(--display);white-space:nowrap;pointer-events:none}
+.assembly-belt-speed{position:absolute;left:50%;top:100%;transform:translate(-50%,6px);display:flex;align-items:center;gap:6px;padding:3px 8px;border:1px solid #d5e0e9;border-radius:8px;background:#fff;color:#1f2d3a;font:calc(10.5px * var(--object-font-factor,1)) var(--display);white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.12)}
+.canvas-app-page[data-theme="dark"] .assembly-belt-speed{border-color:#344655;background:#18222c;color:#e5eef5}
+.assembly-belt-speed input{width:110px}
+.assembly-belt-speed output{min-width:3em;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){.canvas-object.is-conveying .assembly-belt-surface{animation:none}}
+
+/* A placer: a dashed zone with its settings along the top; its inside is canvas. */
+.canvas-stage .canvas-object.placer-object{pointer-events:none;overflow:visible;--box-accent:#2f7d4f;--box-line:#b6d6c2;--box-ink:#1f3a2a;--box-muted:#5d7a68;--box-bg:#fff}
+.canvas-app-page[data-theme="dark"] .canvas-object.placer-object{--box-accent:#6fd09a;--box-line:#2f5a41;--box-ink:#dff3e7;--box-muted:#93b8a2;--box-bg:#16221b}
+.assembly-placer{position:relative;width:100%;height:100%;box-sizing:border-box;border:2px dashed var(--box-line);border-radius:14px;background:color-mix(in srgb,var(--box-accent) 5%,transparent);font:calc(11px * var(--object-font-factor,1))/1.4 var(--display);color:var(--box-ink)}
+.canvas-object.placer-object.selected .assembly-placer{border-color:var(--box-accent)}
+.assembly-placer header{pointer-events:auto;display:flex;align-items:center;gap:7px;height:40px;box-sizing:border-box;padding:0 10px;border-bottom:1px dashed var(--box-line);overflow:hidden;white-space:nowrap}
+.assembly-placer header strong{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.assembly-placer header small{color:var(--box-muted)}
+.assembly-placer-title input{width:12em;padding:2px 5px;border:1px solid var(--box-line);border-radius:5px;background:var(--box-bg);color:var(--box-ink);font:inherit}
+.assembly-placer-mode{margin-left:auto}
+.assembly-placer-tools{pointer-events:auto;position:absolute;left:0;top:100%;margin-top:8px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--box-line);border-radius:10px;background:var(--box-bg);color:var(--box-ink);box-shadow:0 4px 14px rgba(15,23,42,.14);white-space:nowrap;z-index:30}
+.assembly-placer-tools label{display:inline-flex;align-items:center;gap:4px;color:var(--box-muted)}
+.assembly-placer-tools input[type="number"]{width:4em;padding:2px 4px;border:1px solid var(--box-line);border-radius:5px;background:var(--box-bg);color:var(--box-ink);font:inherit}
+.assembly-placer-tools select{padding:2px 6px;border:1px solid var(--box-line);border-radius:6px;background:var(--box-bg);color:var(--box-ink);font:inherit}
+.assembly-placer-tools button{padding:3px 10px;border:1px solid var(--box-line);border-radius:6px;background:var(--box-accent);color:#fff;font:500 calc(10.5px * var(--object-font-factor,1)) var(--display);cursor:pointer}
+.assembly-placer-tools button.is-quiet{background:transparent;color:var(--box-ink)}
+.assembly-placer-tools button:disabled{opacity:.45;cursor:default}
+.assembly-placer-empty{position:absolute;inset:40px 0 0;display:grid;place-items:center;margin:0;padding:12px;color:var(--box-muted);text-align:center}
+
+/* A product that waits for a person's check (drawn over the world, AssemblyReviewMarkers). */
+.assembly-review-marker{position:absolute;transform-origin:0 100%;margin-top:-4px;padding:2px 7px;border-radius:6px 6px 6px 0;background:#6d3fc0;color:#fff;font:600 11px/1.4 var(--display);white-space:nowrap;pointer-events:none;box-shadow:0 2px 6px rgba(15,23,42,.18)}
+.assembly-review-marker[data-stage="revise"]{background:#b33d55}
+.canvas-stage .canvas-object.placer-object :is(.object-resize-handle,.object-move-handle){pointer-events:auto}

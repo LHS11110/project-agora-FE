@@ -1,4 +1,8 @@
 import ItemSubset from '../ItemSubset.js';
+import { isBuildFrame } from '../portfolio/frameModel.js';
+import { isBlueprintCode } from '../runtime/blueprintGraph.js';
+import { ui } from '../../i18n/locale.js';
+import { DEPLOYMENT_ROLE, POD_ROLE } from './kubeRoles.js';
 
 // Container objects run in this canvas's VM through Podman (Docker compatible).
 // An image object connected to a container decides the environment it starts from.
@@ -12,7 +16,13 @@ const MAX_ENV = 32;
 const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 
 export const isContainer = item => item?.kind === 'shape' && item.runtimeRole === CONTAINER_ROLE;
+/** Objects that run the image object connected to them. */
+export const runsImage = item => item?.kind === 'shape' && [CONTAINER_ROLE, 'paas-app', DEPLOYMENT_ROLE, POD_ROLE].includes(item.runtimeRole);
 export const isContainerImage = item => item?.kind === 'shape' && item.runtimeRole === IMAGE_ROLE;
+
+/** Objects whose code is built into the image (build/): a frame that builds, or one code object. */
+export const isBuildSource = item => isBuildFrame(item) || isBlueprintCode(item);
+const givesImage = item => isContainerImage(item) || isBuildSource(item);
 
 export const newContainer = () => ({ containerName: '', containerCommand: '', containerEnv: '' });
 export const newContainerImage = () => ({ imageSource: 'registry', imageName: 'python:3.12-slim', dockerfile: 'FROM python:3.12-slim\nRUN pip install --no-cache-dir numpy\n' });
@@ -20,12 +30,18 @@ export const newContainerImage = () => ({ imageSource: 'registry', imageName: 'p
 function linkOf(items, edge) {
   const from = String(edge?.from ?? ''), to = String(edge?.to ?? '');
   const a = items.get ? items.get(from) : items[from], b = items.get ? items.get(to) : items[to];
-  if (isContainer(a) && isContainerImage(b)) return [from, to];
-  if (isContainer(b) && isContainerImage(a)) return [to, from];
+  if (runsImage(a) && givesImage(b)) return [from, to];
+  if (runsImage(b) && givesImage(a)) return [to, from];
   return null;
 }
 
-/** Image objects connected to a container, in either direction, by id. */
+/** A code object beside a connected image or build frame is a note about the container, not a second image. */
+function imagesOf(items, ids) {
+  const item = id => (items.get ? items.get(id) : items[id]), all = [...ids].sort(), images = all.filter(id => !isBlueprintCode(item(id)));
+  return images.length ? images : all;
+}
+
+/** What gives a container, Deployment or Pod its image (image objects, build frames, code), in either direction, by id. */
 export function connectedImageIds(items, containerId) {
   const ids = new Set();
   for (const item of Object.values(items || {})) {
@@ -33,16 +49,16 @@ export function connectedImageIds(items, containerId) {
     const link = linkOf(items, item);
     if (link && link[0] === String(containerId)) ids.add(link[1]);
   }
-  return [...ids].sort();
+  return imagesOf(items, ids);
 }
 
 /**
- * Container → connected images, kept from snapshot deltas so a large canvas is not
+ * Container, Deployment or Pod → connected images, kept from snapshot deltas so a large canvas is not
  * scanned on every edit. Returns the same Map until a connector or node changes.
  */
 export function createContainerLinks() {
   const connectors = new ItemSubset(item => item?.kind === 'connector');
-  const nodes = new ItemSubset(item => isContainer(item) || isContainerImage(item));
+  const nodes = new ItemSubset(item => runsImage(item) || givesImage(item));
   let edges = null, members = null, links = new Map();
   return {
     update(items) {
@@ -56,7 +72,10 @@ export function createContainerLinks() {
         if (!found.has(link[0])) found.set(link[0], new Set());
         found.get(link[0]).add(link[1]);
       }
-      links = new Map([...found].map(([id, images]) => [id, [...images].sort().map(imageId => ({ id: imageId, item: byId.get(imageId) }))]));
+      const next = new Map([...found].map(([id, images]) => [id, imagesOf(byId, images).map(imageId => ({ id: imageId, item: byId.get(imageId) }))]));
+      // Code that has nothing to do with containers is edited and moved all the time.
+      const same = next.size === links.size && [...next].every(([id, images]) => links.get(id)?.length === images.length && images.every((image, index) => image.item === links.get(id)[index].item));
+      if (!same) links = next;
       return links;
     },
   };
@@ -70,6 +89,8 @@ export function imageSpec(item) {
 
 export function imageLabel(item) {
   if (!item) return '';
+  if (isBuildFrame(item)) return `${ui('프레임 빌드')} · ${item.title || ui('프레임')}`;
+  if (isBlueprintCode(item)) return `${ui('코드 빌드')} · ${item.filename || ui('코드')}`;
   if (item.imageSource === 'dockerfile') {
     const base = /^\s*FROM\s+(\S+)/im.exec(item.dockerfile || '')?.[1];
     return base ? `Dockerfile · ${base}` : 'Dockerfile';
@@ -82,10 +103,22 @@ export async function sha256Hex(text) {
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
+/** The name of a built image: its Dockerfile and, with files, those too (containers.py dockerfile_reference). */
+export async function dockerfileReference({ dockerfile, files = {} }) {
+  const text = Object.keys(files).length ? buildDigestText(dockerfile, files) : dockerfile;
+  return `${DOCKERFILE_REPOSITORY}:${(await sha256Hex(text)).slice(0, 40)}`;
+}
+
+/** What a build's name is computed from. */
+export function buildDigestText(dockerfile, files) {
+  const part = text => `${new TextEncoder().encode(text).length}:${text}`;
+  return ['files', part(dockerfile), ...Object.keys(files).sort((a, b) => (a < b ? -1 : 1)).flatMap(path => [part(path), part(files[path])])].join('\n');
+}
+
 /** The name the VM keeps an image object's image under; built images are content addressed. */
 export async function imageReference(item) {
   const spec = imageSpec(item);
-  if (spec.source === 'dockerfile') return spec.dockerfile.trim() ? `${DOCKERFILE_REPOSITORY}:${(await sha256Hex(spec.dockerfile)).slice(0, 40)}` : '';
+  if (spec.source === 'dockerfile') return spec.dockerfile.trim() ? dockerfileReference(spec) : '';
   return spec.reference;
 }
 
@@ -133,7 +166,7 @@ export function sharedContainerState(status, vm) {
   return state;
 }
 
-export function sharedImageState(status, vm, previous) {
+export function sharedImageState(status, vm, previous, errorLength = 600) {
   if (vm === 'stopped') return previous?.status === 'ready' ? { status: 'ready', ...(previous.size ? { size: previous.size } : {}) } : { status: 'unknown' };
   if (!status) return null;
   const job = status.job && (ACTIVE_JOBS.has(status.job.status) || status.job.status === 'error') ? status.job : null;
@@ -141,7 +174,7 @@ export function sharedImageState(status, vm, previous) {
   if (state.status === 'ready' && Number(status.size) > 0) state.size = Number(status.size);
   if (job && !(state.status === 'ready' && job.status === 'error')) {
     state.job = job.status;
-    if (job.error) state.error = String(job.error).slice(0, 600);
+    if (job.error) state.error = String(job.error).slice(0, errorLength);
   }
   return state;
 }
@@ -178,8 +211,18 @@ export function imagePhase(state) {
   return state?.status === 'ready' ? 'ready' : state?.status === 'unknown' ? 'unknown' : 'missing';
 }
 
+/** The state of a frame's image, seen from the code that is in the frame now. */
+export function buildPhase(state, build) {
+  const phase = imagePhase(state);
+  if (!['ready', 'missing', 'unknown', 'error'].includes(phase)) return phase;
+  if (!build || build.plan.problem) return build?.plan.entries.length ? 'invalid' : 'empty';
+  if (state?.key === build.key || (build.key.endsWith('.') && state?.key?.startsWith(build.key))) return phase;
+  return state?.status === 'ready' ? 'changed' : 'missing';
+}
+
 export const IMAGE_PHASE_LABELS = {
   missing: '준비 안 됨', unknown: '확인 필요', queued: '대기 중', pulling: '내려받는 중', building: '빌드 중', removing: '삭제 중', ready: '준비됨', error: '오류',
+  changed: '코드 바뀜', invalid: '확인 필요', empty: '코드 없음',
 };
 
 export function formatBytes(bytes) {
@@ -189,6 +232,12 @@ export function formatBytes(bytes) {
   let index = 0, size = value;
   while (size >= 1000 && index < units.length - 1) { size /= 1000; index++; }
   return `${size >= 100 || index === 0 ? Math.round(size) : size.toFixed(1)} ${units[index]}`;
+}
+
+/** An error as shown: its first line is ours, what follows was printed by a compiler or the engine. */
+export function errorText(error) {
+  const [first, ...printed] = String(error || '').split('\n');
+  return [ui(first), ...printed].join('\n');
 }
 
 /** Terminal colour and cursor sequences make no sense in a plain log view. */

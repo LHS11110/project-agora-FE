@@ -21,7 +21,7 @@
 .container-facts dd[data-empty]{color:var(--box-muted,#62778a);font-style:italic}
 .container-facts code,.container-output,.container-code{font:calc(11px * var(--object-font-factor,1))/1.5 var(--mono)}
 .container-hint{margin:0 0 8px;color:var(--box-muted,#62778a);font-size:calc(10.5px * var(--object-font-factor,1))}
-.container-error{margin:8px 0 0;color:#b33d55;font-size:calc(10.5px * var(--object-font-factor,1));overflow-wrap:anywhere}
+.container-error{margin:8px 0 0;color:#b33d55;font-size:calc(10.5px * var(--object-font-factor,1));overflow-wrap:anywhere;white-space:pre-wrap;max-height:160px;overflow:auto}
 .canvas-app-page[data-theme="dark"] .container-error{color:#ffb1bf}
 .container-actions{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 6px}
 .canvas-container-object button{display:inline-flex;align-items:center;gap:5px;min-height:26px;padding:3px 10px;border:1px solid var(--box-line,#d5e0e9);border-radius:7px;background:transparent;color:var(--box-ink,#1f2d3a);font:500 calc(10.5px * var(--object-font-factor,1)) var(--display);cursor:pointer}

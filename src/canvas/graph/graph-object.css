@@ -29,11 +29,12 @@
   pointer-events: auto;
 }
 
-.graph-object-surface.is-selected.is-3d .graph-webgpu-canvas {
+.graph-object-surface.is-selected .graph-webgpu-canvas {
   cursor: grab;
+  touch-action: none;
 }
 
-.graph-object-surface.is-selected.is-3d .graph-webgpu-canvas:active {
+.graph-object-surface.is-selected .graph-webgpu-canvas:active {
   cursor: grabbing;
 }
 
@@ -51,13 +52,28 @@
   z-index: 6;
 }
 
-/* Floating compact toolbar positioned above the selected graph */
+/* The tools and the expression editor of the selected graph: on the screen rather than on
+ * the canvas (GraphPanel.jsx), so neither zoom nor other objects and panels hide them. */
+.graph-panel {
+  position: fixed;
+  z-index: 60;
+  width: min(300px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.graph-panel-hint {
+  margin: 0;
+  padding: 0 4px;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--studio-muted, #6b7183);
+}
+
 .graph-floating-bar {
-  position: absolute;
-  left: 50%;
-  top: -38px;
-  transform: translateX(-50%);
-  display: inline-flex;
+  flex: none;
+  display: flex;
   align-items: center;
   gap: 4px;
   padding: 4px 6px;
@@ -69,7 +85,6 @@
   color: var(--studio-ink, #1e2028);
   font-size: 11px;
   white-space: nowrap;
-  z-index: 12;
 }
 
 .canvas-app-page[data-theme="dark"] .graph-floating-bar {
@@ -130,21 +145,8 @@
   color: var(--studio-accent, #7c5ce6);
 }
 
-.graph-backend-pill {
-  padding: 2px 6px;
-  border-radius: 999px;
-  font: 700 10px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
-  background: color-mix(in srgb, var(--studio-accent, #7c5ce6) 16%, transparent);
-  color: var(--studio-accent, #7c5ce6);
-}
-
-/* Floating Desmos-style expression & slider dock anchored cleanly outside the graph */
 .graph-editor-dock {
-  position: absolute;
-  top: 0;
-  left: calc(100% + 12px);
-  width: 288px;
-  max-height: max(320px, 100%);
+  min-height: 0;
   display: flex;
   flex-direction: column;
   border-radius: 12px;
@@ -155,7 +157,6 @@
   color: var(--studio-ink, #1e2028);
   font-size: 12px;
   overflow: hidden;
-  z-index: 15;
 }
 
 .canvas-app-page[data-theme="dark"] .graph-editor-dock {
@@ -210,6 +211,7 @@
 
 .graph-expr-list {
   flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   max-height: 250px;
 }

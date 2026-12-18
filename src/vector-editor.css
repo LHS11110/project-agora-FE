@@ -188,8 +188,11 @@
 .canvas-stage .canvas-object.selected .object-move-handle,.canvas-stage .object-move-handle:focus-visible{opacity:1;pointer-events:auto}
 .canvas-stage .canvas-object:not(.selected) .object-move-handle{opacity:0;pointer-events:none}
 .canvas-stage .object-move-handle:active{background:#e7efe5;cursor:grabbing}
+/* The handle must not cover what it moves: text has no header to spare, a note makes room in its own. */
+.canvas-stage .canvas-object.text-object.selected .object-move-handle{top:0;left:-42px}
+.canvas-stage .sticky-note-object.selected .sticky-note-head{padding-left:30px}
 .canvas-app-page[data-theme="dark"] .canvas-stage .object-move-handle{border-color:#536556;background:#26352b;color:#d3e3d1}
-@media(pointer:coarse){.canvas-stage .canvas-object.selected .object-move-handle{top:4px;left:4px;width:44px;height:44px;border-radius:12px}.canvas-stage .sticky-note-object .sticky-note-head{min-height:44px}.canvas-stage .sticky-note-object.selected .sticky-note-head{padding-left:48px}.canvas-stage .sticky-note-object.selected .object-move-handle{top:12px;left:8px}.canvas-stage .code-object.selected .code-object-head{padding-left:48px}}
+@media(pointer:coarse){.canvas-stage .canvas-object.selected .object-move-handle{top:4px;left:4px;width:44px;height:44px;border-radius:12px}.canvas-stage .canvas-object.text-object.selected .object-move-handle{top:0;left:-52px}.canvas-stage .sticky-note-object .sticky-note-head{min-height:44px}.canvas-stage .sticky-note-object.selected .sticky-note-head{padding-left:48px}.canvas-stage .sticky-note-object.selected .object-move-handle{top:12px;left:8px}.canvas-stage .code-object.selected .code-object-head{padding-left:48px}}
 .selection-actions-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;color:var(--ink-strong)}
 .selection-actions-heading strong{font-size:9px}.selection-actions-heading button{padding:3px 6px;border:0;border-radius:5px;background:transparent;color:var(--ink-muted);font-size:7px;cursor:pointer}.selection-actions-heading button:hover{background:var(--panel-soft);color:var(--ink-strong)}
 .selection-actions-buttons{display:flex;gap:6px;margin-top:9px}.selection-actions-buttons .button{min-height:29px;padding:0 10px;font-size:8px}.selection-actions-buttons .button:disabled{opacity:.45;cursor:not-allowed}

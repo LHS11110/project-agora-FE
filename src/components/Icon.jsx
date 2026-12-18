@@ -74,10 +74,17 @@ const paths = {
   networkSwitch: <><rect x="3" y="8" width="18" height="8" rx="2"/><path d="M7 12h.01M10.5 12h.01M14 12h.01M17.5 12h.01M6 8V5M12 8V5M18 8V5"/></>,
   router: <><circle cx="12" cy="12" r="8"/><path d="M8 9.5h8l-2-2M16 14.5H8l2 2"/></>,
   balancer: <><circle cx="5.5" cy="12" r="2.5"/><path d="M8 12h4M12 12l6.5-6M12 12h6.5M12 12l6.5 6"/><circle cx="19" cy="6" r=".6"/><circle cx="19" cy="12" r=".6"/><circle cx="19" cy="18" r=".6"/></>,
+  kubeDeployment: <><path d="M12 3 5.5 6.3v7L12 16.6l6.5-3.3v-7Z"/><path d="M5.5 6.3 12 9.6l6.5-3.3M12 9.6v7"/><path d="M4 17.5 12 21l8-3.5"/></>,
+  kubeService: <><circle cx="12" cy="5.5" r="2.5"/><path d="M12 8v4M5 16v-2.5A1.5 1.5 0 0 1 6.5 12h11a1.5 1.5 0 0 1 1.5 1.5V16M12 12v4"/><rect x="3" y="16" width="4" height="4" rx="1"/><rect x="10" y="16" width="4" height="4" rx="1"/><rect x="17" y="16" width="4" height="4" rx="1"/></>,
+  kubePod: <><path d="m12 3 7.8 4.5v9L12 21l-7.8-4.5v-9Z"/><circle cx="12" cy="12" r="3"/></>,
   shield: <><path d="M12 3.5 19 6v5.5c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6Z"/><path d="m9 12 2.2 2.2L15.5 10"/></>,
   layers: <><path d="m12 3.5 9 4.5-9 4.5L3 8Z"/><path d="m3 12 9 4.5 9-4.5M3 16l9 4.5 9-4.5"/></>,
   download: <><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/></>,
+  assembler: <><path d="M4 20V10l5 3v-3l5 3V6h6v14Z"/><path d="M16 9h2M16 12.5h2M8 17h.01M12 17h.01"/></>,
+  conveyor: <><rect x="2.5" y="9" width="19" height="6" rx="3"/><circle cx="5.5" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/><path d="M9 12h6M13 10l2 2-2 2M7 6h4v3M7 18v-3"/></>,
+  placer: <><rect x="3" y="3" width="18" height="18" rx="2.5" strokeDasharray="3 2.4"/><rect x="6.5" y="7" width="4.5" height="4" rx=".8"/><rect x="13" y="7" width="4.5" height="4" rx=".8"/><rect x="6.5" y="13.5" width="4.5" height="4" rx=".8"/></>,
   mcp: <><circle cx="6.5" cy="7" r="2.5"/><circle cx="17.5" cy="7" r="2.5"/><circle cx="12" cy="17.5" r="2.5"/><path d="M8.5 8.8 11 15M15.5 8.8 13 15M9 7h6"/></>,
+  cube3d: <><path d="M12 2.8 20 7.2v9.6L12 21.2 4 16.8V7.2Z"/><path d="M4 7.2 12 11.6l8-4.4M12 11.6v9.6"/></>,
 };
 
 export default function Icon({ name, size = 20, strokeWidth = 1.8, className = '' }) {

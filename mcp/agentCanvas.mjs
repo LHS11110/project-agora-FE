@@ -3,7 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { initializeWasm } from '@automerge/automerge/slim';
 import { connectedImageIds, isContainer } from '../src/canvas/containers/containerModel.js';
 import { deploymentRequest } from '../src/canvas/containers/kubernetes.js';
+import { desiredKube, isKubeObject, kubeRequest, kubeSurroundings } from '../src/canvas/containers/kubeModel.js';
 import { exportManifest, planManifest } from '../src/canvas/asCode/manifest.js';
+import { assemblyProblem, claimOrder, isAssembler, openOrders, submitProduct } from '../src/canvas/assembly/assemblyModel.js';
 import { createCanvasMcpEngine } from '../src/canvas/mcp/canvasMcpEngine.js';
 import { writeObjectVisibilityPatch } from '../src/canvas/styling/objectStyleModel.js';
 import { assertObjectOperations } from '../src/canvas/locks/objectLock.js';
@@ -64,10 +66,22 @@ export async function buildOperation(snapshot, name, args = {}, uri, passwordGra
   const items = Object.fromEntries(Object.entries(snapshot.items).filter(([, item]) => item && item.kind !== 'host-tombstone'));
   if (name === 'canvas_kubernetes') {
     const item = items[args.id];
-    if (!isContainer(item)) throw Error('Canvas container required');
-    const ids = connectedImageIds(items, args.id);
-    const body = deploymentRequest(args.id, args.operation, {version: args.version}, args.replicas,
-      item, ids.length === 1 ? items[ids[0]] : null);
+    let body;
+    if (isKubeObject(item)) {
+      const op = args.operation, extra = {};
+      if (op === 'apply') {
+        const { links, view } = kubeSurroundings(items, args.id);
+        Object.assign(extra, desiredKube(item, links, view));
+        if (item.runtimeRole === 'kube-deployment') extra.replicas = args.replicas ?? item.kubeReplicas;
+      } else if (op === 'scale') extra.replicas = args.replicas;
+      else if (op === 'logs' || op === 'pod_delete') extra.pod = args.pod;
+      else if (op === 'request') extra.path = args.path || '/';
+      body = kubeRequest(args.id, op, { version: args.version }, extra);
+    } else if (isContainer(item)) {
+      const ids = connectedImageIds(items, args.id);
+      body = deploymentRequest(args.id, args.operation, {version: args.version}, args.replicas,
+        item, ids.length === 1 ? items[ids[0]] : null);
+    } else throw Error('Container or Kubernetes object required');
     return { message: { type: 'runtime_execute', action: 'service', service: {
       operation: 'api', method: 'POST', path: '/runtime/kubernetes', body: { ...body, passwordGrant },
     } } };
@@ -97,6 +111,29 @@ export async function buildOperation(snapshot, name, args = {}, uri, passwordGra
       expected_revision: previous.__broker_revision ?? 0,
     });
   };
+  if (name === 'canvas_assembly') {
+    if (args.operation === 'list') {
+      const ids = args.id != null ? [String(args.id)] : Object.keys(items);
+      return { result: { orders: ids.filter(id => isAssembler(items[id])).flatMap(id => openOrders(items, id)) } };
+    }
+    if (!isAssembler(items[args.id])) throw Error('Assembler object required');
+    const changes = args.operation === 'claim' ? claimOrder(items, String(args.id), args.order, { agent: 'AI 에이전트' })
+      : args.operation === 'submit' ? submitProduct(items, String(args.id), args.order, { code: args.code, filename: args.filename, language: args.language }, { productId: randomUUID() })
+      : null;
+    if (!changes) throw Error('Unknown assembly operation');
+    let productId = null;
+    for (const [id, item] of Object.entries(changes)) {
+      const problem = assemblyProblem(item);
+      if (problem) throw Error(problem);
+      if (item.assemblyProduct) productId = id;
+      if (items[id]) patch(id, item);
+      else operations.push({ action: 'create', id, patch: item });
+    }
+    assertAccessOperations(items, operations, snapshot);
+    assertObjectOperations(items, operations);
+    const result = args.operation === 'claim' ? { order: args.order, status: 'coding' } : { order: args.order, status: 'review', productId };
+    return { result, message: { type: 'canvas_ops', request_count: snapshot.accepted_count + 1, operations } };
+  }
   const engine = createCanvasMcpEngine({
     canvasId: snapshot.canvas_id, canvasName: snapshot.canvas_name, capabilities: snapshot,
     editable: true, connection: 'connected', canWriteCanvas: snapshot.is_admin || snapshot.write_groups.length > 0,

@@ -1,0 +1,649 @@
+/* Frameless Tinkercad-style WebGPU 3D CAD Canvas Object */
+
+.canvas-object.cad-object.frameless-cad-object {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  overflow: visible;
+}
+
+.canvas-object.cad-object.frameless-cad-object.selected {
+  outline: 1.5px dashed rgba(15, 148, 245, 0.55);
+  outline-offset: 2px;
+  border-radius: 10px !important;
+}
+
+.cad-object-surface {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: visible;
+  user-select: none;
+  touch-action: none;
+}
+
+.cad-webgpu-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+}
+
+.cad-object-surface.is-selected .cad-webgpu-canvas {
+  cursor: default;
+}
+
+.cad-object-surface.is-selected.is-orbit .cad-webgpu-canvas {
+  cursor: grab;
+}
+
+.cad-object-surface.is-selected.is-orbit .cad-webgpu-canvas:active {
+  cursor: grabbing;
+}
+
+/* ViewCube Overlay (only mounted when selected) */
+.cad-viewcube-overlay {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 10px;
+  border: 1px solid var(--studio-border, #d4dbe8);
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.14);
+  color: #1f2937;
+  font-size: 10px;
+}
+
+.canvas-app-page[data-theme="dark"] .cad-viewcube-overlay {
+  background: rgba(24, 28, 38, 0.92);
+  border-color: #363d52;
+  color: #e6ebf5;
+}
+
+.cad-viewcube-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 28px);
+  gap: 3px;
+}
+
+.cad-viewcube-grid button,
+.cad-viewcube-tools button {
+  border: 1px solid rgba(100, 116, 139, 0.28);
+  border-radius: 5px;
+  background: rgba(241, 245, 249, 0.9);
+  color: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 4px;
+  cursor: pointer;
+}
+
+.canvas-app-page[data-theme="dark"] .cad-viewcube-grid button,
+.canvas-app-page[data-theme="dark"] .cad-viewcube-tools button {
+  background: rgba(42, 48, 66, 0.9);
+  border-color: #424a64;
+}
+
+.cad-viewcube-grid button:hover,
+.cad-viewcube-tools button:hover {
+  border-color: #0f94f5;
+  color: #0f94f5;
+}
+
+.cad-viewcube-tools {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.cad-viewcube-tools button.is-active {
+  background: #0f94f5;
+  border-color: #0f94f5;
+  color: #ffffff;
+}
+
+.cad-backend-badge {
+  margin-left: auto;
+  padding: 2px 5px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  background: rgba(100, 116, 139, 0.16);
+  color: #64748b;
+}
+
+.cad-backend-badge.is-webgpu {
+  background: rgba(16, 185, 129, 0.18);
+  color: #059669;
+}
+
+/* Floating Studio Bar & Dock (rendered inside GraphPanel portal) */
+.cad-floating-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px;
+  border-radius: 10px;
+  border: 1px solid var(--studio-border, #d8dce8);
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.14);
+  color: var(--studio-ink, #1e2028);
+  font-size: 11px;
+}
+
+.canvas-app-page[data-theme="dark"] .cad-floating-bar {
+  background: rgba(27, 29, 38, 0.96);
+  border-color: #35394c;
+  color: #eceef5;
+}
+
+.cad-mode-pill {
+  display: inline-flex;
+  border-radius: 7px;
+  padding: 2px;
+  background: var(--studio-panel-soft, #eef0f6);
+}
+
+.canvas-app-page[data-theme="dark"] .cad-mode-pill {
+  background: #14161f;
+}
+
+.cad-mode-pill button {
+  border: 0;
+  background: transparent;
+  color: var(--studio-muted, #60677c);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.cad-mode-pill button.is-active {
+  background: #0f94f5;
+  color: #ffffff;
+}
+
+.cad-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid var(--studio-border, #d8dce8);
+  background: var(--studio-panel-strong, #ffffff);
+  color: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cad-mini-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.cad-mini-btn.is-active {
+  border-color: #0f94f5;
+  color: #0f94f5;
+}
+
+.canvas-app-page[data-theme="dark"] .cad-mini-btn {
+  background: #252838;
+  border-color: #3a3f54;
+}
+
+.cad-sub-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--studio-border, #d8dce8);
+  background: rgba(255, 255, 255, 0.96);
+  font-size: 11px;
+}
+
+.canvas-app-page[data-theme="dark"] .cad-sub-bar {
+  background: rgba(27, 29, 38, 0.96);
+  border-color: #35394c;
+  color: #eceef5;
+}
+
+.cad-sub-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cad-sub-group span {
+  min-width: 24px;
+  font-weight: 700;
+  color: #0f94f5;
+}
+
+.cad-sub-group button {
+  flex: 1;
+  height: 22px;
+  border: 1px solid var(--studio-border, #d8dce8);
+  border-radius: 5px;
+  background: var(--studio-panel-soft, #f3f5fa);
+  color: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.canvas-app-page[data-theme="dark"] .cad-sub-group button {
+  background: #222636;
+  border-color: #3a3f54;
+}
+
+.cad-panel-hint {
+  margin: 0;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--studio-muted, #6b7183);
+}
+
+.cad-editor-dock {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  border: 1px solid var(--studio-border, #d8dce8);
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+  color: var(--studio-ink, #1e2028);
+  font-size: 12px;
+  overflow: hidden;
+}
+
+.canvas-app-page[data-theme="dark"] .cad-editor-dock {
+  background: rgba(24, 26, 35, 0.96);
+  border-color: #34384b;
+  color: #eceef5;
+}
+
+.cad-dock-header {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--studio-border, #e5e8f0);
+  background: var(--studio-panel-soft, #f4f5fa);
+}
+
+.canvas-app-page[data-theme="dark"] .cad-dock-header {
+  background: #1c1f2b;
+  border-bottom-color: #2f3346;
+}
+
+.cad-dock-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.cad-dock-tabs button {
+  border: 0;
+  border-radius: 6px;
+  padding: 5px 4px;
+  background: transparent;
+  color: var(--studio-muted, #60677c);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cad-dock-tabs button.is-active {
+  background: #0f94f5;
+  color: #ffffff;
+}
+
+.cad-dock-body {
+  padding: 8px;
+  overflow-y: auto;
+  max-height: 310px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cad-preset-row select {
+  width: 100%;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--studio-border, #d8dce8);
+  background: var(--studio-panel-strong, #ffffff);
+  color: inherit;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+
+.canvas-app-page[data-theme="dark"] .cad-preset-row select {
+  background: #222636;
+  border-color: #3a3f54;
+}
+
+.cad-shape-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.cad-shape-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 8px 4px;
+  border-radius: 9px;
+  border: 1px solid var(--studio-border, #dde2ee);
+  background: var(--studio-panel-soft, #f8fafd);
+  color: inherit;
+  cursor: pointer;
+  transition: border-color 120ms ease, transform 120ms ease;
+}
+
+.cad-shape-tile:hover:not(:disabled) {
+  border-color: #0f94f5;
+  transform: translateY(-1px);
+}
+
+.canvas-app-page[data-theme="dark"] .cad-shape-tile {
+  background: #1e2230;
+  border-color: #34394c;
+}
+
+.cad-shape-glyph {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.cad-shape-label {
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.cad-empty-note {
+  margin: 12px 4px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--studio-muted, #6b7183);
+}
+
+.cad-prop-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cad-solid-hole-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.cad-mode-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 6px;
+  border-radius: 8px;
+  border: 1.5px solid var(--studio-border, #d8dce8);
+  background: var(--studio-panel-soft, #f8fafd);
+  color: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cad-mode-card.is-active {
+  border-color: #0f94f5;
+  background: rgba(15, 148, 245, 0.10);
+}
+
+.canvas-app-page[data-theme="dark"] .cad-mode-card {
+  background: #1e2230;
+  border-color: #363c52;
+}
+
+.cad-swatch-dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  flex: none;
+  border: 1px solid rgba(0, 0, 0, 0.16);
+}
+
+.cad-hole-stripe-dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  flex: none;
+  border: 1px solid rgba(70, 84, 104, 0.55);
+  background: repeating-linear-gradient(-45deg, #cbd5e1, #cbd5e1 2.5px, #64748b 2.5px, #64748b 5px);
+}
+
+.cad-color-palette {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 5px;
+}
+
+.cad-color-chip {
+  height: 22px;
+  border-radius: 6px;
+  border: 1.5px solid rgba(15, 23, 42, 0.16);
+  cursor: pointer;
+}
+
+.cad-color-chip.is-active {
+  outline: 2px solid #0f94f5;
+  outline-offset: 1px;
+}
+
+.cad-check-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.cad-vec-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cad-vec-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--studio-muted, #64748b);
+}
+
+.cad-vec-inputs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.cad-vec-inputs label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--studio-muted, #64748b);
+}
+
+.cad-vec-inputs input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 5px;
+  border-radius: 5px;
+  border: 1px solid var(--studio-border, #d8dce8);
+  background: var(--studio-panel-strong, #ffffff);
+  color: var(--studio-ink, #1e2028);
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.canvas-app-page[data-theme="dark"] .cad-vec-inputs input {
+  background: #1b1f2c;
+  border-color: #363c52;
+  color: #eef2ff;
+}
+
+.cad-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+}
+
+.cad-slider-row input[type="range"] {
+  width: 100%;
+  accent-color: #0f94f5;
+}
+
+.cad-list-body {
+  gap: 4px;
+}
+
+.cad-list-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: var(--studio-panel-soft, #f6f8fc);
+}
+
+.cad-list-row.is-active {
+  border-color: #0f94f5;
+  background: rgba(15, 148, 245, 0.10);
+}
+
+.canvas-app-page[data-theme="dark"] .cad-list-row {
+  background: #1e2230;
+}
+
+.cad-list-select {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cad-list-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cad-group-tag {
+  margin-left: auto;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(15, 148, 245, 0.16);
+  color: #0f94f5;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.cad-list-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.cad-list-actions button {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.cad-dock-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px;
+  border-top: 1px solid var(--studio-border, #e5e8f0);
+  background: var(--studio-panel-soft, #f4f5fa);
+  font-size: 11px;
+}
+
+.canvas-app-page[data-theme="dark"] .cad-dock-footer {
+  background: #1c1f2b;
+  border-top-color: #2f3346;
+}
+
+.cad-snap-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+}
+
+.cad-snap-select select {
+  height: 22px;
+  border-radius: 5px;
+  border: 1px solid var(--studio-border, #d8dce8);
+  background: var(--studio-panel-strong, #ffffff);
+  color: inherit;
+  font-size: 10.5px;
+}
+
+.canvas-app-page[data-theme="dark"] .cad-snap-select select {
+  background: #222636;
+  border-color: #3a3f54;
+}
+
+.cad-export-btns {
+  display: flex;
+  gap: 4px;
+}
+
+.cad-export-btns button {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid #0f94f5;
+  background: rgba(15, 148, 245, 0.12);
+  color: #0f94f5;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}

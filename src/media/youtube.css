@@ -44,3 +44,5 @@
 @media(prefers-reduced-motion:reduce){.is-playing .youtube-equalizer i{animation:none}}
 /* Keep the media element mounted and playing while modal actions stay unobstructed. */
 body:has([aria-modal="true"]) :is(.youtube-launcher,.youtube-panel,.youtube-subtitles){visibility:hidden;pointer-events:none}
+/* The navigation button floats above the canvas page, so a dialog inside that page cannot cover it. */
+body:has(.canvas-app-page [aria-modal="true"]) .app-navigation-toggle{visibility:hidden;pointer-events:none}

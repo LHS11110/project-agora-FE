@@ -1,4 +1,4 @@
-import { hasFrameControls } from './portfolio/frameModel.js';
+import { hasFrameControls, frameRoles } from './portfolio/frameModel.js';
 import {hasRenderedAnimation} from './portfolio/portfolioModel.js';
 import {isRasterCode,codePreviewHeight} from './codePreviewMetrics.js';
 import { shapeStrokeWidth } from './shapeAppearance.js';
@@ -26,7 +26,8 @@ function unrotate(point, cx, cy, degrees) {
   return {x:cx+dx*Math.cos(angle)-dy*Math.sin(angle), y:cy+dx*Math.sin(angle)+dy*Math.cos(angle)};
 }
 
-const FRAME_BAR={width:560,height:38};
+const FRAME_BAR={height:38,widths:{build:220,containers:330,objects:240}};
+const frameBarWidth=item=>frameRoles(item).reduce((width,role)=>width+(FRAME_BAR.widths[role]||0),44);
 // When connecting frames, their border stays reachable even if content overlaps it.
 export function hitTestFrameBorder(index, point, world, scale = 1) {
   const pad=10/Math.max(.01,scale), pixel={x:point.x*world.width,y:point.y*world.height};
@@ -71,7 +72,13 @@ export function hitTestVector(index, point, world, scale = 1, order = new Map(),
       const near=local.x>=x-pad&&local.x<=x+w+pad&&local.y>=y-pad&&local.y<=y+h+pad;
       const inside=local.x>x+pad&&local.x<x+w-pad&&local.y>y+pad&&local.y<y+h-pad;
       // A frame with controls carries them along its top edge.
-      return near&&!inside||hasFrameControls(item)&&local.x>=x&&local.x<=x+Math.min(w,FRAME_BAR.width)&&local.y>=y&&local.y<=y+Math.min(h,FRAME_BAR.height);
+      return near&&!inside||hasFrameControls(item)&&local.x>=x&&local.x<=x+Math.min(w,frameBarWidth(item))&&local.y>=y&&local.y<=y+Math.min(h,FRAME_BAR.height);
+    }
+    // A placer is the same: its border and its settings bar along the top (40px).
+    if (item.kind === 'shape' && item.runtimeRole === 'placer') {
+      const near=local.x>=x-pad&&local.x<=x+w+pad&&local.y>=y-pad&&local.y<=y+h+pad;
+      const inside=local.x>x+pad&&local.x<x+w-pad&&local.y>y+Math.max(pad,40)&&local.y<y+h-pad;
+      return near&&!inside;
     }
     if (item.kind === 'shape' && item.shapeType === 'arrow') {
       const geometry = shapeArrowGeometry(w, h, item.bend, item.startHead, item.endHead, item);

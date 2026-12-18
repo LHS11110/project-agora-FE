@@ -337,6 +337,7 @@ export function richPreviewSignature(item = {}) {
   else if (kind === 'math') parts.push(contentSource(item));
   else if (kind === 'runtime:ide') parts.push(item.ideTitle || '', item.ideRootPath || '/', item.ideOpenPath || '');
   else if (kind === 'runtime:graph') parts.push(item.graphMode || '2d', Array.isArray(item.graphExpressions) ? item.graphExpressions.map(e => `${e.latex}:${e.color}:${e.visible}`).join(';') : '');
+  else if (kind === 'runtime:cad-3d') parts.push(Array.isArray(item.cadShapes) ? item.cadShapes.map(s => `${s.type}:${s.mode}:${s.color}`).join(';') : '');
   else if (kind.startsWith('runtime:')) parts.push(item.title || '', item.filename || '', item.text || '', item.code || '', item.format || '', item.runtimeState?.status || '');
   return parts.join('|');
 }
@@ -349,6 +350,29 @@ export function drawRichOverview(ctx, item, world, textAppearance = {}, imagePre
   const fontFamily = textAppearance.font || 'sans-serif';
   const codeFont = textAppearance.codeFont || 'monospace';
   const palette = previewPalette(kind, src, item.__previewTheme);
+  if (kind === 'runtime:cad-3d') {
+    // Frameless Tinkercad-style Workplane + isometric cube stand-in while WebGPU captures
+    ctx.save();
+    const cx = w * 0.5, cy = h * 0.56, rx = w * 0.42, ry = h * 0.24;
+    ctx.fillStyle = item.__previewTheme === 'dark' ? 'rgba(33, 53, 79, 0.78)' : 'rgba(209, 232, 253, 0.84)';
+    ctx.strokeStyle = '#3b82d6';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - ry); ctx.lineTo(cx + rx, cy); ctx.lineTo(cx, cy + ry); ctx.lineTo(cx - rx, cy);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    const firstColor = (Array.isArray(src.cadShapes) && src.cadShapes.find(s => !s?.hidden && s?.mode !== 'hole')?.color) || '#3498db';
+    const cw = w * 0.16, ch = h * 0.14;
+    ctx.fillStyle = firstColor;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - ch * 1.4); ctx.lineTo(cx + cw, cy - ch * 0.7); ctx.lineTo(cx, cy); ctx.lineTo(cx - cw, cy - ch * 0.7);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy); ctx.lineTo(cx + cw, cy - ch * 0.7); ctx.lineTo(cx + cw, cy + ch * 0.3); ctx.lineTo(cx, cy + ch);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+    return;
+  }
   if (kind === 'runtime:graph') {
     // Frameless low-zoom overview: axes & curve directly on transparent canvas (no opaque box!)
     ctx.save();

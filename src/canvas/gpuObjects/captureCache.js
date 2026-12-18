@@ -1,5 +1,6 @@
 import { hasFrameControls } from '../portfolio/frameModel.js';
 import { objectContentView } from '../objectContentCache.js';
+import { encodeInSlices } from './domSnapshot.js';
 
 // Captures kept between visits. Every visit used to capture every object again, and
 // until an object's capture arrived the GPU drew a stand-in for it: opening a canvas
@@ -141,7 +142,7 @@ export async function restoreCaptures(scope, items, { onBatch, inView = new Set(
       if (!wanted()) return;
       if (!kept) continue;
       const image = new Image(kept.width, kept.height);
-      image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(kept.source)}`;
+      image.src = `data:image/svg+xml;charset=utf-8,${await encodeInSlices(kept.source, () => new Promise(resolve => setTimeout(resolve, 0)))}`;
       try { await image.decode(); } catch { continue; }
       const found = new Map(), bytes = Math.ceil(batch.size / uses.length);
       for (const record of uses) {

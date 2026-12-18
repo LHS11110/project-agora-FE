@@ -1,3 +1,5 @@
+import { verifyBitmapRendererAlpha } from '../deviceProfile.js';
+
 const MARGIN=192,INTERACTIVE_FRAME_MS=120,
 // A frame is asked for this long (screen px) before the reprojected one shows its edge.
 EDGE_LOOKAHEAD=64,
@@ -14,16 +16,24 @@ const RESTING_GROUPS=restingGroups();
 /** Bounded GPU command worker. Main-thread presentation reprojects cached pixels
  * immediately, keeping editable DOM and the asynchronous GPU frame aligned. */
 export default class WorkerGpuRenderer {
-  static create(canvas,width,height,preferWebgl){
-    const app=new WorkerGpuRenderer(canvas,width,height);
-    return GpuWorkerHost.acquire(app,preferWebgl).then(host=>{
-      try{
-        app.context=canvas.getContext('bitmaprenderer');
-        if(!app.context)throw Error('Bitmap presentation unavailable');
-        Object.assign(app,{host,backend:host.backend,adapter:host.adapter,contextAttributes:host.contextAttributes});
-        return app;
-      }catch(error){app.destroy();throw error;}
-    },error=>{app.destroy();throw error;});
+  static create(canvas,width,height,preferWebgl=false){
+    const start=forceWebgl=>{
+      const app=new WorkerGpuRenderer(canvas,width,height);
+      return GpuWorkerHost.acquire(app,forceWebgl).then(host=>{
+        try{
+          app.context=canvas.getContext('bitmaprenderer',{alpha:true});
+          if(!app.context)throw Error('Bitmap presentation unavailable');
+          Object.assign(app,{host,backend:host.backend,adapter:host.adapter,contextAttributes:host.contextAttributes});
+          return app;
+        }catch(error){app.destroy();throw error;}
+      },error=>{app.destroy();throw error;});
+    };
+    return start(Boolean(preferWebgl)).catch(error=>{
+      if(!preferWebgl&&/GPU_BITMAP_RENDERER_OPAQUE/.test(String(error))){
+        return start(true);
+      }
+      throw error;
+    });
   }
   constructor(canvas,width,height){
     Object.assign(this,{canvas,layer:++GpuWorkerHost.nextLayer,pixelWidth:Math.max(1,Math.round(width)),pixelHeight:Math.max(1,Math.round(height)),threaded:true,hasFrame:false,version:0,seq:0,inFlight:false,preparing:false,needsFrame:false,disposed:false});
@@ -140,6 +150,7 @@ export default class WorkerGpuRenderer {
       const ratio=this.pixelWidth/Math.max(1,target.viewportWidth)*(target.viewportWidth+MARGIN*2)/(target.viewportWidth+margin*2);
       const offsets=this.offsets;
       const packet={type:deferScene?'upload':'frame',layer:this.layer,seq:++this.seq,version,scene,textures,removed,meshes,removedMeshes,offsets,...target,margin,pixelWidth:Math.round((target.viewportWidth+margin*2)*ratio),pixelHeight:Math.round((target.viewportHeight+margin*2)*ratio)};
+      this.sentPixelWidth=packet.pixelWidth;this.sentPixelHeight=packet.pixelHeight;
       const transfer=textures.map(image=>image.bitmap);
       if(scene)transfer.push(scene.words.buffer,scene.ids.buffer,scene.starts.buffer,scene.counts.buffer);
       this.captureMs=performance.now()-captureStart;this.sentAt=performance.now();this.sentOffsets=offsets;
@@ -163,6 +174,10 @@ export default class WorkerGpuRenderer {
     if(frame.meshWaste>MESH_WASTE_LIMIT)this.host?.clearMeshes();
     if(frame.version===this.version){
       try{
+        if((this.sentPixelWidth&&frame.bitmap.width<this.sentPixelWidth)||(this.sentPixelHeight&&frame.bitmap.height<this.sentPixelHeight)){
+          const clamped=Math.max(frame.bitmap.width,frame.bitmap.height);
+          if(clamped>0)this.maxSurfaceDim=Math.min(this.maxSurfaceDim||Infinity,clamped);
+        }
         if(this.canvas.width!==frame.bitmap.width)this.canvas.width=frame.bitmap.width;
         if(this.canvas.height!==frame.bitmap.height)this.canvas.height=frame.bitmap.height;
         this.context.transferFromImageBitmap(frame.bitmap);
@@ -222,7 +237,13 @@ class GpuWorkerHost {
       const timer=setTimeout(()=>{this.failAll('GPU worker init timed out');reject(Error('GPU worker init timed out'));},12000);timer?.unref?.();
       this.initTimer=timer;
       this.worker.onmessage=({data})=>{
-        if(data.type==='ready'){clearTimeout(timer);Object.assign(this,{backend:data.backend,adapter:data.adapter,contextAttributes:data.contextAttributes});resolve(this);}
+        if(data.type==='ready'){
+          clearTimeout(timer);
+          if(data.probeBitmap&&!verifyBitmapRendererAlpha(data.probeBitmap)){
+            this.failAll('GPU_BITMAP_RENDERER_OPAQUE');reject(Error('GPU_BITMAP_RENDERER_OPAQUE'));return;
+          }
+          Object.assign(this,{backend:data.backend,adapter:data.adapter,contextAttributes:data.contextAttributes});resolve(this);
+        }
         else if(data.type==='frame')this.layers.get(data.layer)?.receive(data);
         else if(data.type==='uploaded')this.layers.get(data.layer)?.uploaded(data);
         else if(data.type==='failed'){

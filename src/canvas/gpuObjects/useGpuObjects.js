@@ -8,11 +8,13 @@ import { canSnapshot, snapshotElements, snapshotObstacle } from './domSnapshot.j
 import { GPU_LOST_EVENT } from './gpuLostEvent.js';
 import { canUseGpuObject, hasOutsideContent, isPressable, sameSurroundings, showsConnectedImages } from './gpuObjectStore.js';
 import { contentKey, keepCaptures, restoreCaptures } from './captureCache.js';
+import { isConstrainedDevice } from '../deviceProfile.js';
 
-const STABLE_MS = 700, REMOTE_STABLE_MS = 4000, TICK_MS = 250, MAX_CAPTURES = 2, BATCH_OBJECTS = 32, BATCH_ELEMENTS = 400, QUIET_MS = 1200, RETRY_MS = 15_000, HOVER_MS = 60;
+const STABLE_MS = 700, OFFSCREEN_STABLE_MS = 120, REMOTE_STABLE_MS = 4000, TICK_MS = 250, MAX_CAPTURES = 2, BATCH_OBJECTS = 32, BATCH_ELEMENTS = 400, QUIET_MS = 1200, RETRY_MS = 15_000, HOVER_MS = 140;
 // These load previews or pages after mounting; give them time to finish.
 const LOADS_LATER = new Set(['pdf', 'link', 'user-group']);
-const BUSY = '[aria-busy="true"],[role="progressbar"],.mathjax-output:empty';
+/** DOM whose contents are still to come. */
+export const BUSY = '[aria-busy="true"],[role="progressbar"],.mathjax-output:empty';
 
 /** Markup as seen by the viewer, without ids that differ on every mount. */
 const visibleHtml = element => element.innerHTML.replace(/\s(?:id|for|name|aria-controls|aria-labelledby|aria-describedby)="[^"]*"/g, '');
@@ -35,9 +37,9 @@ function paddingFor(item) {
  * a hovered object keeps its picture.
  * `surroundings`: a ref to what is connected to each object (sameSurroundings).
  */
-export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds, world, camera, spatialIndex, hitOrder, pointerPosition, runtimeStore, editorsByItem, resetKey, inView: entriesInView, gpuOnly = false, surroundings = null }) {
+export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds, world, camera, spatialIndex, hitOrder, pointerPosition, runtimeStore, editorsByItem, resetKey, inView: entriesInView, gpuOnly = false, allowHover = true, surroundings = null }) {
   const latest = useRef(null);
-  latest.current = { active, items, domIds, world, camera, spatialIndex, hitOrder, pointerPosition, runtimeStore, editorsByItem, gpuOnly, scope: resetKey };
+  latest.current = { active, items, domIds, world, camera, spatialIndex, hitOrder, pointerPosition, runtimeStore, editorsByItem, gpuOnly, allowHover, scope: resetKey };
   const [hovered, setHovered] = useState(null);
   latest.current.hovered = hovered;
   const wake = useRef(() => {});
@@ -92,7 +94,15 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
 
   useEffect(() => {
     let disposed = false, timer = null, observer = null;
-    // Most of a capture is waiting for its image to settle, so two overlap.
+    const constrained = isConstrainedDevice();
+    const maxCaptures = constrained ? 1 : MAX_CAPTURES;
+    const batchObjects = constrained ? 8 : BATCH_OBJECTS;
+    const batchElements = constrained ? 240 : BATCH_ELEMENTS;
+    const sliceMs = constrained ? 4 : 6;
+    const nextDelayMs = constrained ? 160 : 80;
+    const maxObstacleChecks = constrained ? 16 : Infinity;
+    // Most of a capture is waiting for its image to settle, so desktop overlaps two;
+    // constrained tablets run one smaller batch at a time to protect idle headroom.
     const capturing = new Set();
     let running = 0;
     // One object that cannot be captured (a font or image that will not embed) fails its
@@ -111,7 +121,9 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
     for (const type of INPUTS) window.addEventListener(type, input, { capture: true, passive: true });
     const gesturing = () => performance.now() - lastInput < QUIET_MS || /\bcamera-(?:moving|zooming)\b/.test(boardRef.current?.className || '') || Boolean(sceneRef.current?.querySelector('.object-dragging'));
     const idle = async () => {
-      do await new Promise(resolve => (typeof requestIdleCallback === 'function' ? requestIdleCallback(resolve, { timeout: 1000 }) : setTimeout(resolve, 50)));
+      if (disposed) return;
+      await new Promise(resolve => setTimeout(resolve, constrained ? 16 : 0));
+      do await new Promise(resolve => (typeof requestIdleCallback === 'function' ? requestIdleCallback(resolve, { timeout: constrained ? 250 : 1000 }) : setTimeout(resolve, 50)));
       while (!disposed && gesturing() && await new Promise(resolve => setTimeout(resolve, 200, true)));
     };
     const capture = async (batch, startedAt) => {
@@ -120,7 +132,7 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
       const { scope } = latest.current, epoch = store.epoch;
       for (const target of batch) target.html = visibleHtml(target.element);
       let snapshots = [];
-      try { snapshots = await snapshotElements(batch.map(({ element, item }) => ({ element, pad: paddingFor(item) })), idle); } catch { /* stay DOM */ }
+      try { snapshots = await snapshotElements(batch.map(({ element, item }) => ({ element, pad: paddingFor(item) })), idle, { sliceMs, prechecked: true }); } catch { /* stay DOM */ }
       // Swapping the DOM for a picture re-renders the scene: not in mid-gesture.
       while (!disposed && gesturing()) await new Promise(resolve => setTimeout(resolve, 300));
       if (disposed || store.epoch !== epoch) return;
@@ -134,7 +146,7 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
           return;
         }
         const still = latest.current.active && latest.current.items[id] === item && element.isConnected && touched.get(element) <= startedAt && visibleHtml(element) === html && !blocked(id, element);
-        if (still) { store.set(id, { item, snapshot, html, offscreen: Boolean(element.closest('.canvas-capture-host')), unsubscribe: latest.current.runtimeStore?.subscribe?.(id, () => store.invalidate(id)) }); kept.push({ id, item, snapshot, html }); }
+        if (still) { store.set(id, { item, snapshot, html, offscreen: Boolean(element.closest('.canvas-capture-host')) && !sceneRef.current?.querySelector(`.canvas-depth-layer .canvas-object[data-item-id="${CSS.escape(id)}"]:not(.gpu-shell)`), unsubscribe: latest.current.runtimeStore?.subscribe?.(id, () => store.invalidate(id)) }); kept.push({ id, item, snapshot, html }); }
       });
       if (kept.length) keepCaptures(scope, kept);
       // The markup is kept (or not wanted): only the decoded image is needed from here.
@@ -148,7 +160,7 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
       // Never compete with a gesture.
       if (document.hidden || gesturing() || document.fonts?.status === 'loading') { schedule(600); return; }
       const now = performance.now();
-      let pending = false, elements = 0;
+      let pending = false, elements = 0, obstacleChecks = 0;
       const batch = [];
       for (const element of scene.querySelectorAll('.canvas-object[data-item-id]')) {
         const id = element.dataset.itemId, item = current[id];
@@ -156,11 +168,18 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
         if (element.classList.contains('gpu-shell')) continue;
         const entry = store.get(id, item);
         if (entry && entry.phase !== 'dom') continue;
-        if (entry && visibleHtml(element) === entry.html) { store.setPhase(id, 'both'); continue; }
+        // A selected object's DOM also shows the selection: what is captured is the copy out of
+        // sight (useWarmCapture.js), and a picture of this very item is still right.
+        const marked = latest.current.gpuOnly && element.classList.contains('selected');
+        if (entry && (marked || visibleHtml(element) === entry.html)) { store.setPhase(id, 'both'); continue; }
+        if (marked) continue;
         if (!touched.has(element)) touched.set(element, now);
         pending = true;
-        const wait = LOADS_LATER.has(item.kind) ? REMOTE_STABLE_MS : STABLE_MS;
+        const isOffscreen = Boolean(element.closest('.canvas-capture-host'));
+        const wait = LOADS_LATER.has(item.kind) ? REMOTE_STABLE_MS : isOffscreen ? OFFSCREEN_STABLE_MS : STABLE_MS;
         if (now - touched.get(element) < wait || now < (retryAt.get(element) || 0)) continue;
+        if (obstacleChecks >= maxObstacleChecks) break;
+        obstacleChecks++;
         const obstacle = element.querySelector(BUSY) ? 'busy' : snapshotObstacle(element);
         if (obstacle) {
           retryAt.set(element, now + 2000);
@@ -170,16 +189,16 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
         }
         if (solo.has(element) && batch.length) continue;
         const size = element.getElementsByTagName('*').length + 1;
-        if (batch.length && elements + size > BATCH_ELEMENTS) break;
+        if (batch.length && elements + size > batchElements) break;
         batch.push({ id, element, item }); elements += size;
         if (solo.has(element)) break;
-        if (batch.length >= BATCH_OBJECTS) break;
+        if (batch.length >= batchObjects) break;
       }
-      if (batch.length && running < MAX_CAPTURES) {
+      if (batch.length && running < maxCaptures) {
         running++;
         for (const { id } of batch) capturing.add(id);
-        capture(batch, now).finally(() => { running--; for (const { id } of batch) capturing.delete(id); schedule(60); });
-        schedule(60);
+        capture(batch, now).finally(() => { running--; for (const { id } of batch) capturing.delete(id); schedule(nextDelayMs); });
+        if (running < maxCaptures) schedule(nextDelayMs);
         return;
       }
       if (pending) schedule();
@@ -210,8 +229,9 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
     if (!stage) return undefined;
     let timer = null;
     const over = event => {
-      const { items: current, hovered: id } = latest.current;
-      if (event.pointerType !== 'mouse' || event.buttons || !store.getSnapshot().size) return null;
+      const { items: current, hovered: id, allowHover: canHover } = latest.current;
+      if (!canHover || event.pointerType !== 'mouse' || event.buttons || !store.getSnapshot().size) return null;
+      if (/\b(?:camera-moving|camera-zooming|panning|camera-coasting)\b/.test(stage.className || '') || sceneRef.current?.querySelector('.object-dragging')) return null;
       const target = event.target.closest?.('.canvas-object')?.dataset.itemId;
       if (target && target === id) return id;
       const { spatialIndex: index, pointerPosition: position, world: size, camera: view, hitOrder: order } = latest.current;
@@ -227,8 +247,15 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
         if (next !== id && !(id && document.activeElement?.closest?.('.canvas-object')?.dataset.itemId === id)) setHovered(next);
       }, HOVER_MS);
     };
+    const leave = () => {
+      clearTimeout(timer);
+      timer = null;
+      const id = latest.current.hovered;
+      if (id && document.activeElement?.closest?.('.canvas-object')?.dataset.itemId !== id) setHovered(null);
+    };
     stage.addEventListener('pointermove', move, { passive: true });
-    return () => { clearTimeout(timer); stage.removeEventListener('pointermove', move); };
+    stage.addEventListener('pointerleave', leave, { passive: true });
+    return () => { clearTimeout(timer); stage.removeEventListener('pointermove', move); stage.removeEventListener('pointerleave', leave); };
   }, [store, boardRef]);
-  return hovered;
+  return allowHover ? hovered : null;
 }

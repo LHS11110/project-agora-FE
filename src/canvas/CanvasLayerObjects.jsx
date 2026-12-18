@@ -1,6 +1,7 @@
 import {canUseItem} from './permissions/access.js';
 import { memo } from 'react';
 import CanvasObject from './CanvasObject.jsx';
+import { runsImage } from './containers/containerModel.js';
 const NO_EDITORS=[];
 const EMPTY_CELLS=[];
 const EMPTY_LINKS=[];
@@ -28,7 +29,7 @@ export default memo(function CanvasLayerObjects({presentation=false,pendingEntra
     const notebookParent=item.runtimeRole==='notebook-cell'?allItems?.[item.notebookId]:null;
     const notebookSiblingCells=notebookParent?.notebookCellIds?.map(cellId=>({id:cellId,item:allItems?.[cellId]})).filter(entry=>entry.item?.runtimeRole==='notebook-cell')||EMPTY_CELLS;
     const notebookOrder=notebookParent?.notebookCellIds?.indexOf(id)+1||0;
-    const containerImages=item.runtimeRole==='container'?(containerLinks.get(String(id))||EMPTY_LINKS):EMPTY_LINKS;
+    const containerImages=runsImage(item)?(containerLinks.get(String(id))||EMPTY_LINKS):EMPTY_LINKS;
     const networkView=networkViews.get(String(id))||null;
     return <CanvasObject presentationHidden={Boolean(pendingEntrance?.has(id))} mediaWritable={!item.locked&&canUseItem(item,access,'write')} readOnly={presentation||!canWriteItem(item)} canExecute={!presentation&&canExecuteItem(item)} key={id} id={id} item={item} notebookCells={notebookCells} notebookSiblingCells={notebookSiblingCells} notebookParent={notebookParent} notebookOrder={notebookOrder} notebookCellCount={notebookParent?.notebookCellIds?.length||0} containerImages={containerImages} networkView={networkView} bounds={bounds} connectorCurve={connectorCurve} viewSize={world} token={token} runtimeStore={runtimeStore} selected={selected.has(String(id))} allowSingleSelectionControls={singleSelection} activeTool={activeTool} connectionStartId={connectionStartId} editing={editingId===id && !item.locked && canWriteItem(item)} dirty={dirtyItems.has(String(id))} remoteEditors={editorsByItem.get(String(id)) || NO_EDITORS} {...actions} />;
   });

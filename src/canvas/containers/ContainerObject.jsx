@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import Icon from '../../components/Icon.jsx';
 import { ui } from '../../i18n/locale.js';
 import { useUiLocale } from '../../i18n/useUiLocale.js';
-import { CANCELLABLE_JOBS, CONTAINER_PHASE_LABELS, containerPhase, imageLabel, isBusy, parseEnv, stripAnsi } from './containerModel.js';
+import { CANCELLABLE_JOBS, CONTAINER_PHASE_LABELS, containerPhase, errorText, imageLabel, isBusy, parseEnv, stripAnsi } from './containerModel.js';
 import { ContainerNetworks } from './NetworkObject.jsx';
 import './containers.css';
 
@@ -76,7 +76,7 @@ export default function ContainerObject({ id, item, store, links = [], networkVi
           <ContainerNetworks item={item} view={networkView} />
           {state?.status === 'exited' && Number.isInteger(state.exitCode) && <div><dt>{ui('종료 코드')}</dt><dd>{state.exitCode}</dd></div>}
         </dl>
-        {!links.length && <p className="container-hint">{ui('이미지 객체를 이 컨테이너에 연결하면 시작할 때 그 이미지로 환경을 구축합니다.')}</p>}
+        {!links.length && <p className="container-hint">{ui('이미지 객체나 코드 객체, 코드를 빌드하는 프레임을 이 컨테이너에 연결하면 시작할 때 그 이미지로 환경을 구축합니다.')}</p>}
         {state?.status === 'vm-stopped' && <p className="container-hint">{ui('캔버스 VM이 유휴 상태로 종료되어 컨테이너도 멈췄습니다. 다시 시작할 수 있습니다.')}</p>}
         <div className="container-actions">
           <button type="button" data-object-action="container" disabled={!canExecute || !store?.openKubernetes} onClick={() => store.openKubernetes(id)}>Kubernetes</button>
@@ -97,7 +97,7 @@ export default function ContainerObject({ id, item, store, links = [], networkVi
         {panel === 'exec' && result && <pre className="container-output" aria-label={ui('명령 출력')}>{stripAnsi(result.output) || ui('출력 없음')}{result.timedOut ? '\n' + ui('시간 제한(15초)으로 중단되었습니다.') : result.exitCode ? '\n' + ui('종료 코드') + ': ' + result.exitCode : ''}</pre>}
         {panel === 'logs' && <pre className="container-output" aria-label={ui('컨테이너 로그')}>{logs || ui('로그 없음')}</pre>}
       </>}
-      {error && <p className="container-error" role="alert">{ui(error)}</p>}
+      {error && <p className="container-error" role="alert">{errorText(error)}</p>}
     </div>
     <footer>{ui('캔버스 VM 안의 격리된 컨테이너 · Docker 호환')}</footer>
   </section>;

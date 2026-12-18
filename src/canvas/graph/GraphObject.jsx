@@ -14,9 +14,9 @@ import {
 import { compileGraphExpressions, formatEvalReadout } from './mathEngine.js';
 import { buildGraphGeometry2D, buildGraphGeometry3D, parseHexColor } from './graphGeometry.js';
 import { renderGraphToCanvas } from './graphWebGpuRenderer.js';
+import { orbitGraphView, panGraphView, pointInGraph, wheelZoomFactor, zoomGraphView } from './graphNavigation.js';
+import GraphPanel from './GraphPanel.jsx';
 import './graph-object.css';
-
-const stop = event => event.stopPropagation();
 
 const KEYPAD_BUTTONS = [
   { label: 'd/dx', insert: 'd/dx()', cursorBack: 1, title: '미분 기호' },
@@ -38,8 +38,9 @@ const KEYPAD_BUTTONS = [
  * When idle, renders purely as a transparent WebGPU-drawn graph (curves, shaded regions,
  * lit 3D surfaces, axes) with no enclosing box/card frame so it blends natively onto the
  * canvas and snapshots into the Canvas's own Rust wgpu WebGPU scene.
- * When selected, exposes interactive pan/orbit, point tracing, and a floating Desmos
- * expression/slider dock.
+ * When selected (alone), dragging moves the coordinates, the wheel zooms them, Shift+drag
+ * turns a 3D graph, and the expression editor opens beside it (GraphPanel). The page then
+ * shows this DOM instead of the GPU's picture of it (useOpenedObject.js).
  */
 export default function GraphObject({ id, item, selected = false, readOnly = false, onChange }) {
   useUiLocale();
@@ -48,6 +49,8 @@ export default function GraphObject({ id, item, selected = false, readOnly = fal
   const canvasRef = useRef(null);
   const activeInputRef = useRef(null);
   const dragViewRef = useRef(null);
+  // What was changed here and not saved yet: a zoom in progress, an expression being typed.
+  const unsavedRef = useRef({}), saveTimerRef = useRef(0);
 
   const mode = item.graphMode === '3d' ? '3d' : '2d';
   const persistedView = useMemo(() => normalizeGraphView(item.graphView), [item.graphView]);
@@ -60,6 +63,7 @@ export default function GraphObject({ id, item, selected = false, readOnly = fal
   const [liveView, setLiveView] = useState(null);
   const [liveExprs, setLiveExprs] = useState(null);
   const [dockOpen, setDockOpen] = useState(true);
+  const [turning, setTurning] = useState(false);
   const [activeExprId, setActiveExprId] = useState(() => persistedExprs[0]?.id || '');
   const [playingSliderId, setPlayingSliderId] = useState(null);
   const [hoverTrace, setHoverTrace] = useState(null);
@@ -68,10 +72,27 @@ export default function GraphObject({ id, item, selected = false, readOnly = fal
 
   const view = liveView || persistedView;
   const expressions = liveExprs || persistedExprs;
+  const viewRef = useRef(view);
+  viewRef.current = view;
+
+  const commit = useCallback(patch => {
+    clearTimeout(saveTimerRef.current);
+    const change = { ...unsavedRef.current, ...patch };
+    unsavedRef.current = {};
+    if (readOnly || !onChange || !Object.keys(change).length) return;
+    onChange(id, change);
+  }, [id, onChange, readOnly]);
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
+  useEffect(() => () => commitRef.current(), []);
 
   // Keep local state clean when deselected or when remote edits arrive
   useEffect(() => {
-    if (!selected) {
+    if (selected) setDockOpen(true);
+    else {
+      commitRef.current();
+      dragViewRef.current = null;
+      setTurning(false);
       setLiveView(null);
       setLiveExprs(null);
       setPlayingSliderId(null);
@@ -80,11 +101,12 @@ export default function GraphObject({ id, item, selected = false, readOnly = fal
   }, [selected]);
 
   useEffect(() => {
+    delete unsavedRef.current.graphExpressions;
     setLiveExprs(null);
   }, [persistedExprs]);
 
   useEffect(() => {
-    setLiveView(null);
+    if (!dragViewRef.current && !unsavedRef.current.graphView) setLiveView(null);
   }, [persistedView]);
 
   // Measure physical box size for crisp DPR WebGPU rendering
@@ -111,11 +133,15 @@ export default function GraphObject({ id, item, selected = false, readOnly = fal
   );
 
   // Prioritize the controlled input over resampling CPU-only plots.
-  const plot = useDeferredValue(compiled);
+  const deferred = useDeferredValue(compiled);
+  // Never draw what was compiled for the other mode.
+  const plot = deferred.mode === mode ? deferred : compiled;
+  // Turning a 3D graph only moves the camera: its surfaces stay as they are.
+  const shape = mode === '3d' ? JSON.stringify({ ...view, yaw: 0, pitch: 0, distance: 0 }) : view;
   const geometry = useMemo(() => {
-    if (mode === '3d') return buildGraphGeometry3D(plot, view, isDark);
-    return buildGraphGeometry2D(plot, view, boxSize.width, boxSize.height, isDark, Boolean(globalThis.navigator?.gpu));
-  }, [plot, mode, view, boxSize.width, boxSize.height, isDark]);
+    if (mode === '3d') return buildGraphGeometry3D(plot, JSON.parse(shape), isDark);
+    return buildGraphGeometry2D(plot, shape, boxSize.width, boxSize.height, isDark, Boolean(globalThis.navigator?.gpu));
+  }, [plot, mode, shape, boxSize.width, boxSize.height, isDark]);
 
   // Execute WebGPU render pass whenever geometry, size, view, theme, or hover trace changes
   useEffect(() => {
@@ -140,30 +166,31 @@ export default function GraphObject({ id, item, selected = false, readOnly = fal
       };
     })() : null;
 
+    // Drawn later than the DOM: a picture of this object (useGpuObjects.js) waits for it.
+    rootRef.current?.setAttribute('aria-busy', 'true');
     renderGraphToCanvas(geometry, canvas, view, { dpr, isDark, hoverPoint: hoverPt, isCancelled: () => cancelled }).then(backend => {
-      if (!cancelled && backend !== 'none') setRendererBackend(backend);
-    });
+      if (cancelled) return;
+      if (backend !== 'none') setRendererBackend(backend);
+    }).finally(() => { if (!cancelled) rootRef.current?.removeAttribute('aria-busy'); });
     return () => { cancelled = true; };
   }, [geometry, view, boxSize.width, boxSize.height, isDark, hoverTrace]);
-
-  const commit = useCallback(patch => {
-    if (readOnly || !onChange) return;
-    onChange(id, patch);
-  }, [id, onChange, readOnly]);
 
   const updateExpressions = useCallback((updater, persist = true) => {
     const next = (typeof updater === 'function' ? updater(expressions) : updater)
       .slice(0, MAX_GRAPH_EXPRESSIONS)
       .map((e, i) => normalizeGraphExpression(e, i));
     setLiveExprs(next);
-    if (persist) commit({ graphExpressions: next });
+    unsavedRef.current.graphExpressions = next;
+    if (persist) commit();
   }, [expressions, commit]);
 
   const updateView = useCallback((patch, persist = true) => {
-    const next = normalizeGraphView({ ...view, ...patch });
+    const next = normalizeGraphView({ ...viewRef.current, ...patch });
+    viewRef.current = next;
     setLiveView(next);
-    if (persist) commit({ graphView: next });
-  }, [view, commit]);
+    unsavedRef.current.graphView = next;
+    if (persist) commit();
+  }, [commit]);
 
   // Slider playback animation (only while selected)
   useEffect(() => {
@@ -194,59 +221,44 @@ export default function GraphObject({ id, item, selected = false, readOnly = fal
     return () => cancelAnimationFrame(rafId);
   }, [selected, playingSliderId, persistedExprs]);
 
-  // Surface pointer interaction (selected): 3D orbit drag, 2D Shift+drag pan, 2D hover point trace
+  // Dragging moves the coordinates; Shift (or the turn button) turns a 3D graph instead.
   const handleSurfacePointerDown = event => {
-    if (!selected || event.button !== 0) return;
-    if (mode === '3d' || event.shiftKey) {
-      event.stopPropagation();
-      event.currentTarget.setPointerCapture?.(event.pointerId);
-      dragViewRef.current = {
-        pointerId: event.pointerId,
-        startX: event.clientX,
-        startY: event.clientY,
-        startView: { ...view },
-        moved: false,
-      };
-    }
+    if (!selected || event.button !== 0 || dragViewRef.current) return;
+    if (event.currentTarget.closest('.canvas-stage')?.classList.contains('space-panning')) return;
+    event.stopPropagation();
+    event.preventDefault();
+    // As elsewhere on the canvas: what was being typed is done, and keys go to the canvas.
+    event.currentTarget.closest('.canvas-stage')?.focus({ preventScroll: true });
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    setHoverTrace(null);
+    dragViewRef.current = {
+      pointerId: event.pointerId,
+      at: pointInGraph(event, event.currentTarget, item.rotation),
+      view: viewRef.current,
+      orbit: mode === '3d' && event.shiftKey !== turning,
+      moved: false,
+    };
   };
 
   const handleSurfacePointerMove = event => {
-    if (dragViewRef.current && dragViewRef.current.pointerId === event.pointerId) {
+    const drag = dragViewRef.current;
+    if (drag) {
+      if (drag.pointerId !== event.pointerId) return;
       event.stopPropagation();
-      const dx = event.clientX - dragViewRef.current.startX;
-      const dy = event.clientY - dragViewRef.current.startY;
-      if (Math.hypot(dx, dy) > 2) dragViewRef.current.moved = true;
-      const sv = dragViewRef.current.startView;
-      if (mode === '3d') {
-        updateView({
-          yaw: sv.yaw - dx * 0.01,
-          pitch: Math.max(-1.45, Math.min(1.45, sv.pitch + dy * 0.01)),
-        }, false);
-      } else {
-        const xSpan = sv.xMax - sv.xMin;
-        const ySpan = sv.yMax - sv.yMin;
-        const shiftX = -(dx / Math.max(1, boxSize.width)) * xSpan;
-        const shiftY = (dy / Math.max(1, boxSize.height)) * ySpan;
-        updateView({
-          xMin: sv.xMin + shiftX,
-          xMax: sv.xMax + shiftX,
-          yMin: sv.yMin + shiftY,
-          yMax: sv.yMax + shiftY,
-        }, false);
-      }
+      const at = pointInGraph(event, event.currentTarget, item.rotation), dx = at.x - drag.at.x, dy = at.y - drag.at.y;
+      if (!drag.moved && Math.hypot(dx, dy) < 2) return;
+      drag.moved = true;
+      updateView(drag.orbit ? orbitGraphView(drag.view, dx, dy) : panGraphView(drag.view, mode, dx, dy, at.width, at.height), false);
       return;
     }
 
     // Hover point trace along 2D curves while selected
     if (selected && mode === '2d' && geometry.hitCurves?.length) {
-      const rect = event.currentTarget.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const u = (event.clientX - rect.left) / rect.width;
-      const v = (event.clientY - rect.top) / rect.height;
+      const at = pointInGraph(event, event.currentTarget, item.rotation), u = at.x / at.width, v = at.y / at.height;
       const mx = view.xMin + u * (view.xMax - view.xMin);
       const my = view.yMax - v * (view.yMax - view.yMin);
-      const xScale = rect.width / Math.max(1e-9, view.xMax - view.xMin);
-      const yScale = rect.height / Math.max(1e-9, view.yMax - view.yMin);
+      const xScale = at.width / Math.max(1e-9, view.xMax - view.xMin);
+      const yScale = at.height / Math.max(1e-9, view.yMax - view.yMin);
 
       let best = null;
       let bestDist = 18; // px threshold
@@ -267,30 +279,38 @@ export default function GraphObject({ id, item, selected = false, readOnly = fal
   const handleSurfacePointerUp = event => {
     if (!dragViewRef.current || dragViewRef.current.pointerId !== event.pointerId) return;
     event.stopPropagation();
-    const moved = dragViewRef.current.moved;
+    const { moved } = dragViewRef.current;
     dragViewRef.current = null;
-    if (moved && liveView && !readOnly) {
-      commit({ graphView: liveView });
-    }
+    if (moved) commit();
   };
 
-  const zoomGraph = factor => {
-    if (mode === '3d') {
-      updateView({ distance: Math.max(5, Math.min(40, view.distance * factor)) }, true);
-    } else {
-      const cx = 0.5 * (view.xMin + view.xMax);
-      const cy = 0.5 * (view.yMin + view.yMax);
-      const hx = Math.max(0.05, (view.xMax - view.xMin) * 0.5 * factor);
-      const hy = Math.max(0.05, (view.yMax - view.yMin) * 0.5 * factor);
-      updateView({ xMin: cx - hx, xMax: cx + hx, yMin: cy - hy, yMax: cy + hy }, true);
-    }
-  };
+  const zoomGraph = (factor, at = null, persist = true) => updateView(zoomGraphView(viewRef.current, mode, factor, at), persist);
 
+  // The wheel zooms where the pointer is; saved once it rests. React listens to wheels
+  // passively, so the page would scroll too.
+  const wheelRef = useRef(null);
+  wheelRef.current = event => {
+    if (!selected || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (dragViewRef.current || !event.deltaY) return;
+    const at = pointInGraph(event, canvasRef.current, item.rotation);
+    setHoverTrace(null);
+    zoomGraph(wheelZoomFactor(event), { u: at.x / at.width, v: at.y / at.height }, false);
+    clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => commitRef.current(), 400);
+  };
+  useEffect(() => {
+    const canvas = canvasRef.current, onWheel = event => wheelRef.current(event);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, []);
+
+  // Back to the first coordinates and camera; what is shown (axes, grid...) stays.
   const resetGraphView = () => {
-    updateView({
-      ...DEFAULT_GRAPH_VIEW,
-      ...(mode === '3d' ? { xMin: -5, xMax: 5, yMin: -5, yMax: 5, zMin: -3.5, zMax: 3.5 } : {}),
-    }, true);
+    const { xMin, xMax, yMin, yMax, zMin, zMax, yaw, pitch, distance } = DEFAULT_GRAPH_VIEW;
+    updateView({ xMin, xMax, yMin, yMax, zMin, zMax, yaw, pitch, distance,
+      ...(mode === '3d' ? { xMin: -5, xMax: 5, yMin: -5, yMax: 5, zMin: -3.5, zMax: 3.5 } : {}) });
   };
 
   const applyPreset = presetId => {
@@ -298,6 +318,7 @@ export default function GraphObject({ id, item, selected = false, readOnly = fal
     if (!preset) return;
     const nextExprs = preset.expressions.map((e, i) => normalizeGraphExpression({ ...e, id: createId() }, i));
     const nextView = normalizeGraphView({ ...view, ...preset.view });
+    unsavedRef.current = {};
     setLiveExprs(nextExprs);
     setLiveView(nextView);
     setActiveExprId(nextExprs[0]?.id || '');
@@ -313,8 +334,8 @@ export default function GraphObject({ id, item, selected = false, readOnly = fal
     const target = pendingFocus.current;
     if (!target) return;
     pendingFocus.current = null;
-    const input = Array.from(rootRef.current.querySelectorAll('.graph-expr-input'))
-      .find(el => el.dataset.exprId === target.id);
+    // The editor is elsewhere in the page (GraphPanel).
+    const input = document.getElementById(`${fieldId}-expr-${target.id}`);
     if (!input) return;
     input.focus({ preventScroll: true });
     input.setSelectionRange(target.start, target.end);
@@ -424,7 +445,7 @@ export default function GraphObject({ id, item, selected = false, readOnly = fal
   return (
     <div
       ref={rootRef}
-      className={`graph-object-surface${selected ? ' is-selected' : ''}${mode === '3d' ? ' is-3d' : ''}`}
+      className={`graph-object-surface${selected ? ' is-selected' : ''}`}
       data-graph-mode={mode}
       data-graph-renderer={rendererBackend}
     >
@@ -437,6 +458,7 @@ export default function GraphObject({ id, item, selected = false, readOnly = fal
         onPointerMove={handleSurfacePointerMove}
         onPointerUp={handleSurfacePointerUp}
         onPointerCancel={handleSurfacePointerUp}
+        onLostPointerCapture={handleSurfacePointerUp}
         onPointerLeave={() => setHoverTrace(null)}
       />
 
@@ -454,15 +476,10 @@ export default function GraphObject({ id, item, selected = false, readOnly = fal
         </div>
       )}
 
-      {/* Compact Floating Toolbar (only visible when selected!) */}
+      {/* Beside the graph on the screen, over everything else (only while selected) */}
       {selected && (
-        <div
-          className="graph-floating-bar"
-          data-object-action="graph"
-          onPointerDown={stop}
-          onDoubleClick={stop}
-          onKeyDown={stop}
-        >
+        <GraphPanel anchorRef={rootRef}>
+        <div className="graph-floating-bar">
           <div className="graph-mode-pill" role="group" aria-label={ui('그래프 차원')}>
             <button
               type="button"
@@ -485,29 +502,29 @@ export default function GraphObject({ id, item, selected = false, readOnly = fal
           <button
             type="button"
             className={`graph-mini-btn${dockOpen ? ' is-active' : ''}`}
+            aria-expanded={dockOpen}
             title={ui('수식 편집기 토글')}
             onClick={() => setDockOpen(v => !v)}
           >
             <Icon name="math" size={12} />
             <span>{ui('수식')}</span>
           </button>
-          <span className="graph-backend-pill" title={ui(mode === '3d' ? '드래그로 3D 회전' : 'Shift+드래그로 좌표 이동')}>
-            {rendererBackend === 'webgpu' ? 'WebGPU' : '2D'}
-          </span>
+          {mode === '3d' && (
+            <button
+              type="button"
+              className={`graph-mini-btn${turning ? ' is-active' : ''}`}
+              aria-pressed={turning}
+              title={ui('드래그로 3D 회전')}
+              onClick={() => setTurning(v => !v)}
+            >
+              {ui('회전')}
+            </button>
+          )}
         </div>
-      )}
-
-      {/* Floating Desmos-style Expression & Slider Dock (only mounted when selected!) */}
-      {selected && dockOpen && (
-        <aside
-          className="graph-editor-dock"
-          data-object-action="graph"
-          aria-label={ui('수식 그래프 편집기')}
-          onPointerDown={stop}
-          onDoubleClick={stop}
-          onKeyDown={stop}
-          onWheel={stop}
-        >
+        <p className="graph-panel-hint">{ui(mode !== '3d' ? '드래그: 좌표 이동 · 휠: 확대·축소'
+          : turning ? '드래그: 회전 · Shift+드래그: 좌표 이동 · 휠: 확대·축소' : '드래그: 좌표 이동 · Shift+드래그: 회전 · 휠: 확대·축소')}</p>
+        {dockOpen && (
+        <section className="graph-editor-dock" aria-label={ui('수식 그래프 편집기')}>
           <header className="graph-dock-header">
             <select
               id={`${fieldId}-preset`}
@@ -717,7 +734,9 @@ export default function GraphObject({ id, item, selected = false, readOnly = fal
               </label>
             )}
           </footer>
-        </aside>
+        </section>
+        )}
+        </GraphPanel>
       )}
     </div>
   );

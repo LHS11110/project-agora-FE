@@ -3,6 +3,9 @@ import { createMotionParticles, paintMotionField } from './motionFieldPainter.js
 
 export function useMotionField(canvasRef, quiet) {
   useEffect(() => {
+    // Quiet (canvas) mode creates zero particles and attaches no pointer listeners,
+    // so skip allocating a full-viewport 2D canvas backing store and observers.
+    if (quiet) return undefined;
     const canvas = canvasRef.current;
     const scope = canvas?.parentElement?.parentElement;
     const ctx = canvas?.getContext('2d');

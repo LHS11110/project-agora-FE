@@ -3,6 +3,11 @@ import { contentMode, isTextContent } from '../content/contentPresentation.js';
 export const isBlueprintCode = item => isTextContent(item) && contentMode(item) === 'code';
 export const isBlueprintNode = item => item?.kind === 'shape' && ['executor', 'output'].includes(item.runtimeRole);
 
+const holdsResult = item => item?.runtimeRole === 'output' || item?.kind === 'value';
+/** Whether a connector from `source` to `target` orders code: code → code, or through objects that receive results. */
+export const isFlow = (source, target) => ((isBlueprintCode(source) || holdsResult(source)) && isBlueprintCode(target))
+  || ((isBlueprintCode(source) || source?.runtimeRole === 'output') && holdsResult(target));
+
 /** Directed control flow is a DAG; output nodes may forward to more output nodes. */
 export function resolveBlueprint(items, executorId) { return resolveGraph(items,executorId,false); }
 export function resolveCode(items, codeId) { return resolveGraph(items,codeId,true); }
@@ -13,9 +18,8 @@ function resolveGraph(items, executorId, codeOnly) {
   const adjacent = new Map();
   for (const [, edge] of Object.entries(items).filter(([, item]) => item?.kind === 'connector').sort(([a], [b]) => a.localeCompare(b))) {
     const from = String(edge.from), to = String(edge.to), source = items[from], target = items[to];
-    const allowed = (!codeOnly && (from === executorId || isBlueprintCode(source)) && isBlueprintCode(target))
-      || ((source?.runtimeRole === 'output'||source?.kind==='value') && isBlueprintCode(target))
-      || ((isBlueprintCode(source) || source?.runtimeRole === 'output') && (target?.runtimeRole === 'output'||target?.kind==='value'));
+    const allowed = isBlueprintCode(target) && isBlueprintCode(source) ? !codeOnly
+      : isFlow(source, target) || (!codeOnly && from === executorId && isBlueprintCode(target));
     if (allowed) {
       if (!adjacent.has(from)) adjacent.set(from, new Set());
       adjacent.get(from).add(to);
@@ -45,7 +49,7 @@ function resolveGraph(items, executorId, codeOnly) {
   return codes.map(codeId => {
     const outputIds = new Set();
     const collect = id => {
-      for (const next of adjacent.get(id) || []) if ((items[next]?.runtimeRole === 'output'||items[next]?.kind==='value') && !outputIds.has(next)) {
+      for (const next of adjacent.get(id) || []) if (holdsResult(items[next]) && !outputIds.has(next)) {
         outputIds.add(next); collect(next);
       }
     };

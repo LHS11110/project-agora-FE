@@ -1,7 +1,39 @@
 import {createDirectWgpuRenderer} from './wgpuBindings.js';
 import {hasHardwareWebGPU} from './webgpuSupport.js';
 import {uploadStrokeMesh} from './strokeMesh.js';
+import {isTransparentBitmap} from '../deviceProfile.js';
 let renderer,canvas;
+const WEBGL_OPTS={antialias:false,depth:false,stencil:false,preserveDrawingBuffer:false,premultipliedAlpha:true,alpha:true};
+async function initAndProbe(useWebgpu,width,height){
+  const target=new OffscreenCanvas(4,4);
+  if(!useWebgpu){
+    const gl=target.getContext('webgl2',WEBGL_OPTS);
+    if(!gl)throw Error('WebGL2 unavailable');
+  }
+  const instance=await createDirectWgpuRenderer(target,4,4,!useWebgpu);
+  try{
+    // Verify both initial clear and post-resize clear preserve alpha; some mobile
+    // Vulkan/WebGPU OffscreenCanvas drivers output opaque black (0,0,0,255).
+    const makeProbe=(w,h)=>new OffscreenCanvas(w,h);
+    if(!instance.render_frame(0,0,1,4,4))throw Error(instance.last_error()||'GPU probe failed');
+    const first=target.transferToImageBitmap();
+    const firstOk=isTransparentBitmap(first,makeProbe);
+    first.close();
+    if(!firstOk)throw Error(`GPU_${instance.backend_kind().toUpperCase()}_SURFACE_OPAQUE`);
+    instance.resize(8,8);
+    if(!instance.render_frame(0,0,1,8,8))throw Error(instance.last_error()||'GPU resize probe failed');
+    const probeBitmap=target.transferToImageBitmap();
+    if(!isTransparentBitmap(probeBitmap,makeProbe)){
+      probeBitmap.close();
+      throw Error(`GPU_${instance.backend_kind().toUpperCase()}_RESIZE_SURFACE_OPAQUE`);
+    }
+    instance.resize(Math.max(1,width),Math.max(1,height));
+    return {renderer:instance,canvas:target,probeBitmap};
+  }catch(error){
+    try{instance.destroy();instance.free?.();}catch{}
+    throw error;
+  }
+}
 // Textures each layer uploaded, so releasing a layer frees exactly its own.
 // WebGL copies an uploaded image only when a frame is submitted; it stays open until then.
 const uploadedBitmaps=[];
@@ -9,16 +41,19 @@ const layerTextures=new Map(),layerMeshes=new Map();
 self.onmessage=async({data})=>{
   try{
     if(data.type==='init'){
-      canvas=new OffscreenCanvas(Math.max(1,data.width),Math.max(1,data.height));
-      // wgpu's WebGL backend asks only for antialias:false, so WebGL's defaults add a
-      // depth buffer the renderer never uses (one full-surface buffer per worker).
-      // A context created first with lean options is the one wgpu then receives.
-      const webgpu=!data.preferWebgl&&await hasHardwareWebGPU();
-      if(!webgpu)canvas.getContext('webgl2',{antialias:false,depth:false,stencil:false,preserveDrawingBuffer:false,premultipliedAlpha:true,alpha:true});
-      renderer=await createDirectWgpuRenderer(canvas,data.width,data.height,!webgpu);
+      const preferWebgl=Boolean(data.preferWebgl);
+      const tryWebgpu=!preferWebgl&&await hasHardwareWebGPU();
+      let initialized;
+      if(tryWebgpu){
+        try{initialized=await initAndProbe(true,data.width,data.height);}
+        catch{initialized=await initAndProbe(false,data.width,data.height);}
+      }else{
+        initialized=await initAndProbe(false,data.width,data.height);
+      }
+      renderer=initialized.renderer;canvas=initialized.canvas;
       const gl=renderer.backend_kind()==='webgl'?canvas.getContext('webgl2'):null;
       canvas.addEventListener('webglcontextlost',()=>self.postMessage({type:'failed',error:'GPU_CONTEXT_LOST'}));
-      self.postMessage({type:'ready',backend:renderer.backend_kind(),adapter:renderer.adapter_name(),contextAttributes:gl?.getContextAttributes?.()||null});
+      self.postMessage({type:'ready',backend:renderer.backend_kind(),adapter:renderer.adapter_name(),contextAttributes:gl?.getContextAttributes?.()||null,probeBitmap:initialized.probeBitmap},[initialized.probeBitmap]);
     }else if(data.type==='frame'||data.type==='upload'){
       if(!renderer)throw Error('GPU worker not initialized');
       const start=performance.now();

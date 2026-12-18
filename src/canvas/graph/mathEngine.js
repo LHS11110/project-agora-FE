@@ -1039,7 +1039,8 @@ export function compileGraphExpressions(expressions = [], mode = '2d') {
 
     // Function definitions with 1 var (2D) or 2 vars (3D) are ALSO plotted automatically like Desmos!
     if (stmt.kind === 'func_def') {
-      if (mode === '2d' && stmt.params.length === 1) {
+      // In 3D, f(x) is the surface y = f(x), like the equation.
+      if (stmt.params.length === 1) {
         const p = stmt.params[0];
         const normalizedAst = p === 'x' ? expr : substituteVar(expr, p, { type: 'Symbol', name: 'x' });
         const normalizedRestr = stmt.restriction && p !== 'x'
@@ -1099,7 +1100,7 @@ export function compileGraphExpressions(expressions = [], mode = '2d') {
           entry.readout = formatEvalReadout(val);
           const a = evalAst(expr.lower, env, Object.create(null));
           const b = evalAst(expr.upper, env, Object.create(null));
-          if (mode === '2d' && item.visible !== false && typeof a === 'number' && typeof b === 'number' && Number.isFinite(a) && Number.isFinite(b)) {
+          if (item.visible !== false && typeof a === 'number' && typeof b === 'number' && Number.isFinite(a) && Number.isFinite(b)) {
             const integrandX = expr.varName === 'x'
               ? expr.expr
               : substituteVar(expr.expr, expr.varName, { type: 'Symbol', name: 'x' });
@@ -1209,5 +1210,5 @@ export function compileGraphExpressions(expressions = [], mode = '2d') {
     }
   }
 
-  return { env, parsed, plotEntries };
+  return { mode, env, parsed, plotEntries };
 }

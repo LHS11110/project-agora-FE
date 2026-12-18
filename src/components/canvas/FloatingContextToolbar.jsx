@@ -73,8 +73,11 @@ function computeBarCoords(worldBounds, cam, viewport, layout) {
   // Selected frames expose their external caption drag handle above the top edge.
   const captionOffset = worldBounds.hasFrame ? Math.max(24, Math.ceil(32 * (cam.scale || 1))) : 0;
   const aboveTop = minY - captionOffset - barHeight - 6;
-  const placeBelow = aboveTop < 14;
-  const topPx = placeBelow ? Math.min(vh - (barHeight + 18), maxY + 12) : aboveTop;
+  // The top cards and the dock are always on screen: stay between them, over the object itself if need be.
+  const highest = layout.topbar ? layout.topbar.bottom + 8 : 14;
+  const lowest = (layout.dock ? layout.dock.top : vh - 10) - barHeight - 8;
+  const below = maxY + 12;
+  const topPx = aboveTop >= highest ? Math.min(aboveTop, Math.max(highest, lowest)) : below >= highest && below <= lowest ? below : highest;
   const overlapsBarY = (r) => Boolean(r && (topPx + barHeight) > r.top && topPx < r.bottom);
   const safeMinX = overlapsBarY(layout.tools) ? Math.max(12, Math.round(layout.tools.right) + 12) : 12;
   const safeMaxX = overlapsBarY(layout.inspector) ? Math.min(vw - 12, Math.round(layout.inspector.left) - 12) : vw - 12;
@@ -87,7 +90,7 @@ function computeBarCoords(worldBounds, cam, viewport, layout) {
   return { centerX, topPx };
 }
 
-let cachedToolbarLayoutMetrics = { barWidth: 560, barHeight: 42, tools: null, inspector: null };
+let cachedToolbarLayoutMetrics = { barWidth: 560, barHeight: 42, tools: null, inspector: null, topbar: null, dock: null };
 
 const FloatingContextToolbar = memo(function FloatingContextToolbar({
   selectedIds,
@@ -127,6 +130,8 @@ const FloatingContextToolbar = memo(function FloatingContextToolbar({
     const scopeEl = stageEl.closest?.('.canvas-app-page') || document;
     const toolsEl = scopeEl.querySelector?.('.canvas-panel-slot-tools');
     const inspectorEl = scopeEl.querySelector?.('.canvas-panel-slot-inspector');
+    const topbarEl = scopeEl.querySelector?.('.canvas-topbar');
+    const dockEl = scopeEl.querySelector?.('.canvas-quick-dock');
 
     const measure = () => {
       const stageRect = stageEl.getBoundingClientRect();
@@ -145,10 +150,12 @@ const FloatingContextToolbar = memo(function FloatingContextToolbar({
       const barHeight = node.offsetHeight || 42;
       const tools = relRect(toolsEl);
       const inspector = relRect(inspectorEl);
+      const topbar = relRect(topbarEl);
+      const dock = relRect(dockEl);
       const prev = layoutMetricsRef.current;
       const sameRect = (a, b) => a === b || (a && b && a.top === b.top && a.bottom === b.bottom && a.left === b.left && a.right === b.right);
-      if (Math.abs(barWidth - prev.barWidth) > 2 || Math.abs(barHeight - prev.barHeight) > 2 || !sameRect(tools, prev.tools) || !sameRect(inspector, prev.inspector)) {
-        const nextMetrics = { barWidth, barHeight, tools, inspector };
+      if (Math.abs(barWidth - prev.barWidth) > 2 || Math.abs(barHeight - prev.barHeight) > 2 || !sameRect(tools, prev.tools) || !sameRect(inspector, prev.inspector) || !sameRect(topbar, prev.topbar) || !sameRect(dock, prev.dock)) {
+        const nextMetrics = { barWidth, barHeight, tools, inspector, topbar, dock };
         cachedToolbarLayoutMetrics = nextMetrics;
         setLayoutMetrics(nextMetrics);
       }
@@ -163,6 +170,8 @@ const FloatingContextToolbar = memo(function FloatingContextToolbar({
     ro.observe(stageEl);
     if (toolsEl) ro.observe(toolsEl);
     if (inspectorEl) ro.observe(inspectorEl);
+    if (topbarEl) ro.observe(topbarEl);
+    if (dockEl) ro.observe(dockEl);
     return () => ro.disconnect();
   }, [Boolean(worldBounds && selectedIds?.length)]);
 
@@ -405,7 +414,7 @@ const FloatingContextToolbar = memo(function FloatingContextToolbar({
         aria-label={anyLocked ? ui('빠른 잠금 해제') : ui('빠른 잠금')}
         onClick={() => onToggleLock(selectedIds, !anyLocked)}
       >
-        {anyLocked ? '🔒' : '🔓'}
+        <Icon name={anyLocked ? 'lock' : 'unlock'} size={13} />
       </button>
       {onToggleHidden && hideableIds.length > 0 && (
         <button

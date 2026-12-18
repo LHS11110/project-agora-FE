@@ -3,13 +3,15 @@ import Icon from '../../components/Icon.jsx';
 import { ui } from '../../i18n/locale.js';
 import { useUiLocale } from '../../i18n/useUiLocale.js';
 import { CONTAINER_PHASE_LABELS } from '../containers/containerModel.js';
-import { FRAME_ROLES, frameRoles } from './frameModel.js';
+import { BuildButton, BuildSection, BuildStatus } from '../build/BuildControls.jsx';
+import { FRAME_ROLES, frameRoles, hasFrameControls } from './frameModel.js';
 import './frame-controls.css';
 
 const ROLE_LABELS = {
   presentation: ['발표', '이 프레임을 발표 화면으로 씁니다.'],
   containers: ['컨테이너 제어', '프레임 안의 컨테이너를 한 번에 시작하고 중지합니다.'],
   objects: ['객체 상태', '프레임 안의 객체를 한 번에 잠그거나 숨깁니다.'],
+  build: ['코드 빌드', '프레임 안의 코드를 실행 순서대로 묶어 컨테이너 이미지로 빌드합니다.'],
 };
 const BATCH_LABELS = { start: '모두 시작', stop: '모두 중지', restart: '모두 재시작' };
 const BATCH_ICONS = { start: 'play', stop: 'pause', restart: 'reset' };
@@ -37,8 +39,9 @@ function StateButtons({ id, view, controls, canWrite }) {
 export function FrameBar({ id, item, controls, canExecute, canWrite }) {
   useUiLocale();
   const view = useFrameView(controls, id), roles = frameRoles(item);
-  if (!view || !(roles.includes('containers') || roles.includes('objects'))) return null;
+  if (!view || !hasFrameControls(item)) return null;
   return <div className="frame-control-bar" role="group" aria-label={ui('프레임 기능')}>
+    {roles.includes('build') && view.build && <><BuildStatus build={view.build} /><BuildButton id={id} view={view} controls={controls} canExecute={canExecute} canWrite={canWrite} /></>}
     {roles.includes('containers') && <><span className="frame-control-count" data-running={view.running > 0}><Icon name="container" size={13} />{ui('{v0}/{v1} 실행 중', { v0: view.running, v1: view.total })}</span>
       <BatchButtons id={id} view={view} controls={controls} canExecute={canExecute} actions={['start', 'stop']} /></>}
     {roles.includes('objects') && <StateButtons id={id} view={view} controls={controls} canWrite={canWrite} />}
@@ -55,6 +58,7 @@ export function FrameRoleControls({ id, item, controls, canExecute, canWrite, di
       {FRAME_ROLES.map(role => <label key={role} className="portfolio-checkbox"><input id={`${fieldId}-${role}`} name={`frame-role-${role}`} type="checkbox" checked={roles.includes(role)} onChange={() => toggle(role)} />
         <span><strong>{ui(ROLE_LABELS[role][0])}</strong><small>{ui(ROLE_LABELS[role][1])}</small></span></label>)}
     </fieldset>
+    {view?.build && roles.includes('build') && <BuildSection id={id} title={item.title || ''} view={view} controls={controls} canExecute={canExecute} canWrite={canWrite} />}
     {view && roles.includes('containers') && <section aria-label={ui('컨테이너 제어')}>
       <strong className="inspector-label">{ui('프레임 안의 컨테이너')} · {ui('{v0}/{v1} 실행 중', { v0: view.running, v1: view.total })}</strong>
       {view.total ? <ul className="frame-container-list">{view.containers.map(entry => <li key={entry.id}><span title={entry.name}>{entry.name}</span><small data-phase={entry.phase}>{ui(CONTAINER_PHASE_LABELS[entry.phase] || entry.phase)}</small></li>)}</ul>

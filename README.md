@@ -22,6 +22,14 @@ python3 scripts/setup-projects.py --tls-dir /path/to/certificates
 
 [파일과 GitHub 관리, 사용자별 MCP 공유, VM 수명 및 운영 콘솔](docs/IDE_OPERATIONS.md)
 
+## 논리 회로
+
+[게이트 배선, 입력값 시뮬레이션, 파형과 명령어 사용법](docs/LOGIC_LAB.md)
+
+## Docker PaaS
+
+[캔버스 VM에서 Docker 앱을 배포하고 관리하는 방법](docs/PAAS.md)
+
 ## Kubernetes
 
 [컨테이너 배포와 MCP 제어](docs/KUBERNETES.md)

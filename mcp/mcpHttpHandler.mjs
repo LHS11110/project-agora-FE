@@ -75,12 +75,29 @@ const tools = CANVAS_MCP_TOOLS.filter(tool => !['canvas_select_objects','canvas_
 
 tools.push({
   name: 'canvas_kubernetes',
-  description: 'Manage the Kubernetes deployment of a container object. Read status first. Pass its version for every mutation (empty string for a new deployment). Apply uses the linked registry image and the saved command and environment. Scale to zero to stop.',
+  description: 'Manage a Kubernetes Deployment, Service or Pod object, or the deployment of a container object. Read status first: it lists the pods and why they do not run. Pass its version to apply, scale, restart and delete (empty string for a first apply). Apply uses the saved settings and the connected image (for a Service: the connected Deployment or Pod). logs and pod_delete take a pod name from the status; request sends a GET to a Service. Scale to zero to stop.',
   inputSchema: {
     type: 'object', additionalProperties: false, required: ['id','operation'],
     properties: {
-      id: { type: 'string' }, operation: { type: 'string', enum: ['status','apply','scale','restart','delete'] },
+      id: { type: 'string' }, operation: { type: 'string', enum: ['status','apply','scale','restart','delete','logs','pod_delete','request'] },
       version: { type: 'string' }, replicas: { type: 'integer', minimum: 0, maximum: 12 },
+      pod: { type: 'string' }, path: { type: 'string' },
+    },
+  },
+});
+
+tools.push({
+  name: 'canvas_assembly',
+  description: 'Code orders of assembler objects (조립 객체). "list" returns the open orders: what to write, the language, and for a revision the feedback and the current code. "claim" shows an order as being coded. "submit" delivers the code: a code object appears beside the assembler and waits for a person to check it; once approved it rides the connected conveyor belts to a placer. After a revision request, submit again to update the same object. Write complete, runnable code for one order per submit.',
+  inputSchema: {
+    type: 'object', additionalProperties: false, required: ['operation'],
+    properties: {
+      operation: { type: 'string', enum: ['list', 'claim', 'submit'] },
+      id: { type: 'string', description: 'Assembler object ID (optional for list).' },
+      order: { type: 'string', description: 'Order ID from list.' },
+      code: { type: 'string', description: 'Source code for submit.' },
+      filename: { type: 'string', description: 'File name for the code object, e.g. stats.py.' },
+      language: { type: 'string', description: 'Language id (python, javascript, java, cpp, …); defaults to the order language.' },
     },
   },
 });

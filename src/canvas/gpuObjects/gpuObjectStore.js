@@ -1,4 +1,5 @@
 import { hasFrameControls } from '../portfolio/frameModel.js';
+import { imageLabel, isBuildSource } from '../containers/containerModel.js';
 import { objectContentView } from '../objectContentCache.js';
 import { renderValueEqual } from '../canvasRenderEquality.js';
 import { inheritConnectorObjectSize } from '../connectors/objectMetrics.js';
@@ -11,8 +12,9 @@ import { isVectorItem, isRasterImage } from '../vectorHitTest.js';
 const MAX_ENTRIES = 4000, MAX_BYTES = 192_000_000;
 const CONFIRM_TIMEOUT_MS = 5000;
 const EMPTY = new Map();
-// Runtime objects that hold still between runs. Others (a terminal) stay DOM.
-const STILL_ROLES = new Set(['timer', 'notebook', 'notebook-cell', 'executor', 'output', 'container', 'container-image', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'ide', 'graph']);
+// Runtime objects that hold still between runs. Others (a terminal, a conveyor belt
+// whose surface runs) stay DOM.
+const STILL_ROLES = new Set(['timer', 'notebook', 'notebook-cell', 'executor', 'output', 'container', 'container-image', 'paas-app', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'kube-deployment', 'kube-service', 'kube-pod', 'assembler', 'placer', 'ide', 'graph', 'cad-3d']);
 let nextKey = 1;
 
 /** Captured images by key, for the rasterizer. Descriptors carry only the key. */
@@ -39,20 +41,23 @@ export const isPressable = item => Boolean(item?.runtimeRole) || hasFrameControl
   || (['text', 'code'].includes(item?.kind) && Boolean(item.language));
 /** Objects drawn from other canvas items as well as their own. */
 export const hasOutsideContent = item => ['notebook', 'notebook-cell'].includes(item?.runtimeRole);
-// Objects that draw what is connected to them (images, switches, backends).
-const LINKED_ROLES = ['container', 'network-switch', 'network-router', 'network-lb', 'network-acl'];
+// Objects that draw what is connected to them (images, switches, backends, service targets)
+// or what they hold (a placer counts its objects).
+const LINKED_ROLES = ['container', 'paas-app', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'kube-deployment', 'kube-service', 'kube-pod', 'placer'];
 export const showsConnectedImages = item => LINKED_ROLES.includes(item?.runtimeRole);
+// Of code that is built, a container names only the object: typing in it changes nothing there.
+const sameImage = (a, b) => (isBuildSource(a) && isBuildSource(b) ? imageLabel(a) === imageLabel(b) : renderValueEqual(objectContentView(a), objectContentView(b)));
 /**
  * Whether what is connected to `id` still looks the same. `links`: container id to its
  * image objects (createContainerLinks); `views`: the network around each object
- * (createNetworkIndex). Moving a connected object changes nothing.
+ * (createNetworkIndex, createKubeIndex). Moving a connected object changes nothing.
  */
 export function sameSurroundings(before, after, id) {
   if (before === after) return true;
   if (before?.views?.get(id) !== after?.views?.get(id)) return false;
   const was = before?.links?.get(id) || [], now = after?.links?.get(id) || [];
   return was === now || was.length === now.length
-    && now.every((link, index) => link.id === was[index].id && renderValueEqual(objectContentView(was[index].item), objectContentView(link.item)));
+    && now.every((link, index) => link.id === was[index].id && sameImage(was[index].item, link.item));
 }
 
 /**

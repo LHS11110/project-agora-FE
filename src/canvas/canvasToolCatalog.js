@@ -29,7 +29,9 @@ export const canvasToolCategories = [
     { id: 'question', label: '문제 객체', description: '객관식·주관식 문제와 수동 채점', icon: 'document' },
   ] },
   { id: 'structure', label: '데이터·시각화', tools: [
+    { id: 'logic-lab', label: '논리 회로', description: '게이트 배선 · 값 입력 · 파형과 진리표 · 명령어', icon: 'networkSwitch' },
     { id: 'graph', label: '수식 그래프', description: '2D·3D 수식·배열·조건부·미적분 그래프 (WebGPU)', icon: 'math' },
+    { id: 'cad-3d', label: '3D 모델링', description: 'Tinkercad 스타일 3D 도형·CSG 불리언·STL 내보내기 (WebGPU)', icon: 'cube3d' },
     { id: 'continuous-value', label: '연속 값', description: '실수 슬라이더와 수치 입력', icon: 'settings' },
     { id: 'discrete-value', label: '이산 값', description: '정수·버튼·선택·문자 입력', icon: 'table' },
     { id: 'table', label: '테이블', icon: 'table' },
@@ -43,6 +45,7 @@ export const canvasToolCategories = [
     { id: 'executor', label: '실행 객체', description: '연결된 코드 실행', icon: 'code' },
     { id: 'execution-output', label: '실행 결과 객체', description: '연결된 코드의 출력 표시', icon: 'document' },
     { id: 'container', label: '컨테이너', description: '캔버스 VM의 Docker 호환 컨테이너 · 이미지를 연결해 시작', icon: 'container' },
+    { id: 'paas-app', label: 'Docker PaaS 앱', description: '이미지 연결 · 캔버스 VM의 Docker 배포와 인스턴스 조절', icon: 'container' },
     { id: 'container-image', label: '컨테이너 이미지', description: '레지스트리 이미지 또는 Dockerfile', icon: 'layers' },
   ] },
   { id: 'network', label: '네트워크', tools: [
@@ -50,6 +53,16 @@ export const canvasToolCategories = [
     { id: 'network-router', label: '라우터', description: '서브넷 사이 라우팅 · NAT 인터넷 연결', icon: 'router' },
     { id: 'network-lb', label: '로드 밸런서', description: '가상 주소로 받아 연결된 컨테이너에 분산', icon: 'balancer' },
     { id: 'network-acl', label: '네트워크 ACL', description: '스위치와 객체 사이 연결의 트래픽 필터', icon: 'shield' },
+  ] },
+  { id: 'kubernetes', label: 'Kubernetes', tools: [
+    { id: 'kube-deployment', label: 'Deployment', description: '이미지를 연결해 Pod 여러 개로 배포 · 복제본 조절과 롤링 업데이트', icon: 'kubeDeployment' },
+    { id: 'kube-service', label: 'Service', description: '연결한 Deployment나 Pod로 요청을 나누는 고정 주소', icon: 'kubeService' },
+    { id: 'kube-pod', label: 'Pod', description: '이미지를 연결해 하나만 실행하는 Pod', icon: 'kubePod' },
+  ] },
+  { id: 'automation', label: '자동화', tools: [
+    { id: 'assembler', label: '조립 객체', description: '주문을 받아 에이전트가 코드 객체를 만들고, 검증 후 컨베이어로 내보냄', icon: 'assembler' },
+    { id: 'conveyor', label: '컨베이어 벨트', description: '승인된 결과물을 연결된 다음 객체로 옮기는 벨트', icon: 'conveyor' },
+    { id: 'placer', label: '배치 객체', description: '도착한 객체를 격자·가로·세로로 정렬해 배치', icon: 'placer' },
   ] },
   { id: 'media', label: '미디어', tools: [
     {id:'media-file',label:'동영상·GIF',description:'동영상·GIF 업로드',icon:'image',upload:true,accept:'.gif,.mp4,.m4v,.mov,.webm,.ogv,image/gif,video/*'},

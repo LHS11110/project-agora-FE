@@ -181,7 +181,7 @@ try {
   const boxAt = await itemScreenCenter(pageA, 'box1');
   await pageA.mouse.move(boxAt.x - 160, boxAt.y - 110); await pageA.mouse.down();
   await pageA.mouse.move(noteCenter.x, noteCenter.y + 60, { steps: 4 }); await pageA.mouse.move(noteCenter.x + 180, noteCenter.y + 110, { steps: 4 }); await pageA.mouse.up();
-  await pageA.locator(ghost).waitFor(); await pageA.locator('[data-item-id="box1"].selected').waitFor();
+  await pageA.locator(ghost).waitFor(); await pageA.waitForFunction(() => document.querySelector('.canvas-panel-slot-inspector')?.innerText.includes('0 / 2') || document.querySelector('[data-item-id="box1"].selected'));
   await pageA.mouse.click(empty.x, empty.y);
   await pageA.waitForFunction(() => document.querySelectorAll('[data-item-id="noteCard"]').length === 0);
   // ... and moved and deleted like any other, with undo

@@ -1,4 +1,5 @@
-export function groupLayout(scene, ids, items, viewSize) {
+/** `pictureOf(id)`: what the GPU draws for an object without DOM; it knows an automatic height. */
+export function groupLayout(scene, ids, items, viewSize, pictureOf = () => null) {
   if (!scene) return null;
   const elements = new Map([...scene.querySelectorAll('[data-item-id]')].map(element => [element.dataset.itemId, element]));
   const rects = {};
@@ -6,9 +7,9 @@ export function groupLayout(scene, ids, items, viewSize) {
   for (const id of ids) {
     const item = items[id], element = elements.get(String(id));
     if (!item) continue;
-    const width = element?.offsetWidth || (Number(item.width) || .2) * viewSize.width;
+    const width = element?.offsetWidth || (Number(item.width) * viewSize.width || pictureOf(id)?.width || .2 * viewSize.width);
     const defaultHeight = { shape: .12, math: .09, text: .12, note: .15, table: .32, link: .15 }[item.kind] || .2;
-    const height = element?.offsetHeight || (Number(item.height) || defaultHeight) * viewSize.height;
+    const height = element?.offsetHeight || (Number(item.height) * viewSize.height || pictureOf(id)?.height || defaultHeight * viewSize.height);
     const cx = (Number(item.x) || 0) * viewSize.width + width / 2;
     const cy = (Number(item.y) || 0) * viewSize.height + height / 2;
     const angle = (Number(item.rotation) || 0) * Math.PI / 180;

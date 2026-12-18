@@ -1,0 +1,5 @@
+.paas-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px }
+.paas-map { display:grid; justify-items:center; gap:5px; padding:9px; margin-bottom:9px; background:var(--box-head); border-radius:9px; overflow-wrap:anywhere }
+.paas-map div { display:flex; flex-wrap:wrap; gap:4px; justify-content:center }
+.paas-map div span { padding:4px 9px; border:1px dashed var(--box-muted); border-radius:6px; font:inherit }
+.paas-map [data-state="running"] { background:#116855; color:white; border-color:transparent }

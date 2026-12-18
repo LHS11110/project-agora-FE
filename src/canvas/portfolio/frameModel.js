@@ -1,13 +1,15 @@
 import {hasAnimation} from './portfolioModel.js';
 export const newFrame=()=>({kind:'frame',title:'프레임',text:'',frameOrder:0,fill:'#ffffff',x:0,y:0,width:.8,height:.72,rotation:0});
 // What a frame does, chosen by whoever edits it. A frame that does not say is a slide.
-export const FRAME_ROLES=['presentation','containers','objects'];
+export const FRAME_ROLES=['presentation','containers','objects','build'];
 const DEFAULT_FRAME_ROLES=['presentation'];
 export const validFrameRoles=roles=>Array.isArray(roles)&&roles.every(role=>FRAME_ROLES.includes(role))&&new Set(roles).size===roles.length;
 export const frameRoles=item=>item?.kind!=='frame'?[]:validFrameRoles(item.frameRoles)?item.frameRoles:DEFAULT_FRAME_ROLES;
 export const hasFrameRole=(item,role)=>frameRoles(item).includes(role);
+/** Builds the code inside it into an image that containers can start from. */
+export const isBuildFrame=item=>hasFrameRole(item,'build');
 /** Frames that carry buttons for what is inside them. */
-export const hasFrameControls=item=>hasFrameRole(item,'containers')||hasFrameRole(item,'objects');
+export const hasFrameControls=item=>hasFrameRole(item,'containers')||hasFrameRole(item,'objects')||isBuildFrame(item);
 export const validFrame=item=>item?.kind==='frame'&&typeof item.title==='string'&&item.title.length<=200&&typeof item.text==='string'&&item.text.length<=4000&&Number.isInteger(item.frameOrder)&&item.frameOrder>=0&&item.frameOrder<=1000000&&(!item.rotation||item.rotation===0)&&(item.frameRoles===undefined||validFrameRoles(item.frameRoles));
 export const validFrameField=(key,value)=>key==='frameId'?typeof value==='string'&&value.length>0&&value.length<=128:Number.isInteger(value)&&value>=0&&value<=(key==='frameOrder'?1000000:9999);
 export function isColorDark(hex){

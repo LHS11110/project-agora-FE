@@ -18,7 +18,7 @@ export const CANVAS_MCP_TOOLS = Object.freeze([
       type: 'object',
       properties: {
         kind: { type: 'string', description: 'Optional object kind filter (e.g. shape, text, note, code, connector).' },
-        runtimeRole: { type: 'string', description: 'Optional runtimeRole filter (e.g. terminal, notebook, executor, output, timer, container, container-image, network-switch, network-router, network-lb, network-acl).' },
+        runtimeRole: { type: 'string', description: 'Optional runtimeRole filter (e.g. terminal, notebook, executor, output, timer, container, container-image, network-switch, network-router, network-lb, network-acl, kube-deployment, kube-service, kube-pod, assembler, conveyor, placer).' },
         query: { type: 'string', description: 'Case-insensitive text/title/id substring filter.' },
         limit: { type: 'integer', minimum: 1, maximum: 500, description: 'Maximum objects to return (default 100).' },
       },

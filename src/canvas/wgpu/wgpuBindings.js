@@ -16,5 +16,11 @@ export function ensureWgpuWasm() {
 
 export async function createDirectWgpuRenderer(canvas, width, height, preferWebgl = false) {
   const [webgpu] = await Promise.all([preferWebgl ? false : hasHardwareWebGPU(), ensureWgpuWasm()]);
+  if (!webgpu && typeof canvas?.getContext === 'function') {
+    const gl = canvas.getContext('webgl2', { antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false, premultipliedAlpha: true, alpha: true });
+    if (gl && gl.getContextAttributes?.()?.alpha === false) {
+      throw new Error('GPU_WEBGL_ALPHA_UNAVAILABLE');
+    }
+  }
   return WgpuCanvasRenderer.create(canvas, Math.max(1, Math.round(width)), Math.max(1, Math.round(height)), !webgpu);
 }

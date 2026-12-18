@@ -9,6 +9,7 @@ export function useCanvasViewport({ boardRef, setCamera, refreshKey }) {
     const host = boardRef.current;
     if (!host) return undefined;
     const measure = () => {
+      if (host.clientWidth <= 0 || host.clientHeight <= 0) return;
       const next = { width: Math.max(1, host.clientWidth), height: Math.max(1, host.clientHeight) };
       const previous = previousRef.current;
       if (previous?.width === next.width && previous?.height === next.height) return;

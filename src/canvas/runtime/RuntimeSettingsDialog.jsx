@@ -120,5 +120,5 @@ export default function RuntimeSettingsDialog({canvasId,token,user,request,initi
     </>}
     {error&&<p className="runtime-settings-error" role="alert">{ui(error)}</p>}{message&&<p role="status">{ui(message)}</p>}
     <footer><button type="button" disabled={loading||saving} onClick={load}>{ui('다시 불러오기')}</button><button className="runtime-settings-apply" type="button" disabled={!canManage||loading||saving||!dirty} onClick={apply}>{ui(saving?'적용 중…':'이 언어에 적용')}</button></footer>
-  </section></div>,document.body);
+  </section></div>,document.querySelector('.canvas-app-page')||document.body);
 }

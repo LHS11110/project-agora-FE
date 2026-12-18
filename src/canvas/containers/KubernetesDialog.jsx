@@ -4,7 +4,7 @@ import { ui } from '../../i18n/locale.js';
 import { useUiLocale } from '../../i18n/useUiLocale.js';
 import { kubernetesRequest } from './containerApi.js';
 import { deploymentRequest } from './kubernetes.js';
-import { validateImage } from './containerModel.js';
+import { isContainerImage, validateImage } from './containerModel.js';
 import { replicaRenderer } from './replicaGpu.js';
 import './kubernetes.css';
 
@@ -52,7 +52,7 @@ export default function KubernetesDialog({ canvasId, token, user, objectId, item
   const [busy, setBusy] = useState(''), [error, setError] = useState('');
   const [pollError, setPollError] = useState('');
   const image = links?.length === 1 ? links[0].item : null;
-  const deployable = image && image.imageSource !== 'dockerfile' && !validateImage(image);
+  const deployable = isContainerImage(image) && image.imageSource !== 'dockerfile' && !validateImage(image);
   const replicas = count ?? (state?.phase === 'missing' ? 1 : state?.desired ?? 1);
   const exists = state && state.phase !== 'missing';
   const blocked = !writable || busy !== '' || !state || state.phase === 'deleting';
@@ -122,5 +122,5 @@ export default function KubernetesDialog({ canvasId, token, user, objectId, item
     </div>
     <p>{ui('배포 적용 시 연결된 이미지와 컨테이너의 명령·환경 변수가 클러스터로 전송됩니다. 객체를 지우기 전에 배포를 삭제하세요.')}</p>
     {(error || pollError) && <p role="alert">{error || pollError}</p>}
-  </dialog>, document.body);
+  </dialog>, document.querySelector('.canvas-app-page') || document.body);
 }

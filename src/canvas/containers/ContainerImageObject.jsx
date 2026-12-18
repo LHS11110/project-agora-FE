@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import Icon from '../../components/Icon.jsx';
 import { ui } from '../../i18n/locale.js';
 import { useUiLocale } from '../../i18n/useUiLocale.js';
-import { CANCELLABLE_JOBS, IMAGE_PHASE_LABELS, formatBytes, imageLabel, imagePhase, isBusy, validateImage } from './containerModel.js';
+import { CANCELLABLE_JOBS, IMAGE_PHASE_LABELS, errorText, formatBytes, imageLabel, imagePhase, isBusy, validateImage } from './containerModel.js';
 import './containers.css';
 
 const stop = event => event.stopPropagation();
@@ -54,7 +54,7 @@ export default function ContainerImageObject({ id, item, store, selected = false
         {draft.imageSource === 'dockerfile'
           ? <label>Dockerfile<textarea id={`${fieldId}-file`} name="image-dockerfile" className="container-code" rows={7} spellCheck={false} value={draft.dockerfile} onChange={event => setDraft({ ...draft, dockerfile: event.target.value })} /></label>
           : <label>{ui('이미지 이름 · 예: python:3.12-slim, ghcr.io/owner/app:1')}<input id={`${fieldId}-name`} name="image-name" maxLength={255} spellCheck={false} value={draft.imageName} placeholder="python:3.12-slim" onChange={event => setDraft({ ...draft, imageName: event.target.value })} /></label>}
-        <p className="container-hint">{ui('Dockerfile의 COPY·ADD에는 로컬 파일이 없으므로 RUN으로 환경을 구성하세요.')}</p>
+        <p className="container-hint">{ui('이 Dockerfile의 COPY·ADD에는 로컬 파일이 없습니다. 코드를 함께 넣으려면 프레임의 코드 빌드 기능을 쓰세요.')}</p>
         <div className="container-actions"><button type="submit" data-object-action="container-image">{ui('저장')}</button><button type="button" className="is-quiet" data-object-action="container-image" onClick={() => setDraft(null)}>{ui('취소')}</button></div>
       </form> : <>
         <dl className="container-facts">
@@ -71,7 +71,7 @@ export default function ContainerImageObject({ id, item, store, selected = false
         </div>
         {invalid && !readOnly && <p className="container-hint">{ui(invalid)}</p>}
       </>}
-      {error && <p className="container-error" role="alert">{ui(error)}</p>}
+      {error && <p className="container-error" role="alert">{errorText(error)}</p>}
     </div>
     <footer>{ui('컨테이너 객체에 연결하면 그 컨테이너가 이 이미지로 시작합니다.')}</footer>
   </section>;

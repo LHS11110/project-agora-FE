@@ -37,8 +37,15 @@ import RawContainerObject from './containers/ContainerObject.jsx';
 import RawContainerImageObject from './containers/ContainerImageObject.jsx';
 import RawNetworkObject from './containers/NetworkObject.jsx';
 import { NETWORK_ROLES } from './containers/networkModel.js';
+import { KUBE_ROLES } from './containers/kubeModel.js';
+import { AssemblerObject, ConveyorObject, PlacerObject } from './assembly/AssemblyObjects.jsx';
+import { CANVAS_SPACE } from './canvasSpace.js';
+import LogicLab from './logic/LogicLab.jsx';
+import PaasObject from './containers/PaasObject.jsx';
+import RawKubeObject from './containers/KubeObject.jsx';
 import RawCanvasIdeObject from './ide/CanvasIdeObject.jsx';
 import RawGraphObject from './graph/GraphObject.jsx';
+import RawCadObject from './cad/CadObject.jsx';
 import RuntimeCodeFrame from './runtime/RuntimeCodeFrame.jsx';
 import { contentMode, isTextContent } from './content/contentPresentation.js';
 import RawConnectorLabel from '../components/canvas/ConnectorLabel.jsx';
@@ -78,8 +85,10 @@ const BlueprintNode=memo(RawBlueprintNode,objectContentPropsEqual);
 const ContainerObject=memo(RawContainerObject,objectContentPropsEqual);
 const ContainerImageObject=memo(RawContainerImageObject,objectContentPropsEqual);
 const NetworkObject=memo(RawNetworkObject,objectContentPropsEqual);
+const KubeObject=memo(RawKubeObject,objectContentPropsEqual);
 const CanvasIdeObject=memo(RawCanvasIdeObject,objectContentPropsEqual);
 const GraphObject=memo(RawGraphObject,objectContentPropsEqual);
+const CadObject=memo(RawCadObject,objectContentPropsEqual);
 const UnifiedTextContent=memo(RawUnifiedTextContent,objectContentPropsEqual);
 const EditableTable=memo(RawEditableTable,objectContentPropsEqual);
 const ChartView=memo(RawChartView,objectContentPropsEqual);
@@ -184,7 +193,7 @@ function CanvasObjectView({ presentationHidden=false, mediaWritable, readOnly=fa
   });
   const width = Number(item.width) || ({ image: 0.3, code: 0.32, shape: 0.14, math: 0.2, text: 0.22, note: 0.22, table: 0.42, link: 0.3 }[item.kind] || 0.2);
   const height = Number(item.height) || ({ shape: 0.12, math: 0.09, text: 0.12, note: 0.15, table: 0.32, link: 0.15 }[item.kind] || 0.2);
-  const shadowStyle = (item?.kind === 'user-group' || item?.runtimeRole === 'graph') && item.shadowEnabled !== true
+  const shadowStyle = (item?.kind === 'user-group' || item?.runtimeRole === 'graph' || item?.runtimeRole === 'cad-3d') && item.shadowEnabled !== true
     ? { '--object-shadow-box': 'none', '--object-shadow-filter': 'none' }
     : objectShadowStyle(item);
   const isVectorShape = item.kind === 'shape' && !item.runtimeRole;
@@ -302,8 +311,23 @@ function CanvasObjectView({ presentationHidden=false, mediaWritable, readOnly=fa
   if (item.kind === 'shape' && item.runtimeRole==='container') return withResizeHandles(<div className={`${classes} container-object`} style={style} {...handlers}><ContainerObject id={id} item={item} store={runtimeStore} links={containerImages} networkView={networkView} selected={selected && activeTool==='select'} readOnly={readOnly||item.locked} canExecute={canExecute} onChange={onQuestionChange}/></div>);
   if (item.kind === 'shape' && item.runtimeRole==='container-image') return withResizeHandles(<div className={`${classes} container-object container-image-object`} style={style} {...handlers}><ContainerImageObject id={id} item={item} store={runtimeStore} selected={selected && activeTool==='select'} readOnly={readOnly||item.locked} canExecute={canExecute} onChange={onQuestionChange}/></div>);
   if (item.kind === 'shape' && NETWORK_ROLES.includes(item.runtimeRole)) return withResizeHandles(<div className={`${classes} container-object network-object`} data-network-role={item.runtimeRole} style={style} {...handlers}><NetworkObject id={id} item={item} store={runtimeStore} view={networkView} selected={selected && activeTool==='select'} readOnly={readOnly||item.locked} canExecute={canExecute} onChange={onQuestionChange}/></div>);
+  if (item.kind === 'shape' && item.runtimeRole === 'logic-lab') return withResizeHandles(
+    <div className={`${classes} logic-lab-object`} style={style} {...handlers}>
+      <LogicLab id={id} circuit={item.circuit} getItems={runtimeStore.logicItems} selected={selected && activeTool==='select'}
+        readOnly={readOnly||item.locked} onChange={onQuestionChange}/>
+    </div>);
+  if (item.kind === 'shape' && item.runtimeRole === 'paas-app') return withResizeHandles(
+    <div className={`${classes} container-object paas-object`} style={style} {...handlers}>
+      <PaasObject key={runtimeStore.canvasId} request={runtimeStore.paas} id={id} item={item} links={containerImages}
+        selected={selected && activeTool==='select'} readOnly={readOnly||item.locked} canExecute={canExecute} onChange={onQuestionChange}/>
+    </div>);
+  if (item.kind === 'shape' && KUBE_ROLES.includes(item.runtimeRole)) return withResizeHandles(<div className={`${classes} container-object kube-object`} data-kube-role={item.runtimeRole} style={style} {...handlers}><KubeObject id={id} item={item} store={runtimeStore} links={containerImages} view={networkView} selected={selected && activeTool==='select'} readOnly={readOnly||item.locked} canExecute={canExecute} onChange={onQuestionChange}/></div>);
+  if (item.kind === 'shape' && item.runtimeRole==='assembler') return withResizeHandles(<div className={`${classes} container-object assembly-object-frame`} style={style} {...handlers}><AssemblerObject id={id} item={item} store={runtimeStore} selected={selected && activeTool==='select'} readOnly={readOnly||item.locked} /></div>);
+  if (item.kind === 'shape' && item.runtimeRole==='conveyor') return withResizeHandles(<div className={`${classes} conveyor-object`} style={style} {...handlers}><ConveyorObject id={id} item={item} store={runtimeStore} selected={selected && allowSingleSelectionControls && activeTool==='select'} readOnly={readOnly||item.locked} vertical={height * CANVAS_SPACE.height > width * CANVAS_SPACE.width} /></div>);
+  if (item.kind === 'shape' && item.runtimeRole==='placer') return withResizeHandles(<div className={`${classes} placer-object`} style={style} {...handlers}><PlacerObject id={id} item={item} store={runtimeStore} selected={selected && allowSingleSelectionControls && activeTool==='select'} readOnly={readOnly||item.locked} count={networkView?.count || 0} /></div>);
   if (item.kind === 'shape' && item.runtimeRole==='ide') return withResizeHandles(<div className={`${classes} ide-object`} style={style} {...handlers}><CanvasIdeObject id={id} item={item} store={runtimeStore} selected={selected && activeTool==='select'} readOnly={readOnly||item.locked} canExecute={canExecute} onChange={onQuestionChange}/></div>);
-  if (item.kind === 'shape' && item.runtimeRole==='graph') return withResizeHandles(<div className={`${classes} graph-object frameless-graph-object`} style={style} {...handlers}><GraphObject id={id} item={item} selected={selected && activeTool==='select'} readOnly={readOnly||item.locked} onChange={onQuestionChange}/></div>);
+  if (item.kind === 'shape' && item.runtimeRole==='graph') return withResizeHandles(<div className={`${classes} graph-object frameless-graph-object`} style={style} {...handlers}><GraphObject id={id} item={item} selected={selected && allowSingleSelectionControls && activeTool==='select'} readOnly={readOnly||item.locked} onChange={onQuestionChange}/></div>);
+  if (item.kind === 'shape' && item.runtimeRole==='cad-3d') return withResizeHandles(<div className={`${classes} cad-object frameless-cad-object`} style={style} {...handlers}><CadObject id={id} item={item} selected={selected && allowSingleSelectionControls && activeTool==='select'} readOnly={readOnly||item.locked} onChange={onQuestionChange}/></div>);
   if (item.kind === 'shape' && ['executor', 'output'].includes(item.runtimeRole)) return withResizeHandles(<div className={`${classes} blueprint-object${item.runtimeRole==='executor'?' blueprint-executor-object':''}`} style={style} {...handlers}><BlueprintNode id={id} item={item} store={runtimeStore} selected={selected} canExecute={canExecute} canReset={canExecute&&!readOnly} /></div>);
   if (item.kind === 'pdf') return withResizeHandles(<div className={`${classes} pdf-object`} style={style} {...handlers}><PdfDocumentContent item={item} token={token} interactive={selected && activeTool === 'select'} canChangePage={mediaWritable??(!readOnly&&!item.locked)} onPageChange={contentActions.page}/></div>);
   if (item.kind === 'user-group') return withResizeHandles(<div className={`${classes} user-group-object`} style={style} {...handlers}><UserGroupContent item={item} token={token} /></div>);

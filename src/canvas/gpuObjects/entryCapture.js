@@ -85,3 +85,26 @@ export function waitingForCapture(entries, { store, omit, tiny, previous, limit 
   }
   return ids;
 }
+
+/**
+ * Minimal GPU-only DOM handover set: mounts DOM only for objects that already
+ * transitioned through interactive DOM (`phase === 'dom'`), live connected-state
+ * updates (`showsConnectedImages`), or an in-flight `both` presentation handover.
+ * Uncaptured static objects stay 0-DOM and render via WebGPU `loadingProxy` while
+ * `.canvas-capture-host` captures them in bounded offscreen batches.
+ */
+export function handoverWaitingIds(entries, { store, omit, previous }) {
+  const ids = [];
+  for (const entry of entries || []) {
+    const id = String(entry.id), item = entry.item;
+    if (!item || !canUseGpuObject(item) || omit?.(item)) continue;
+    if (store.refused.get(id) === item || store.failed?.get(id) === item) continue;
+    const capture = store.get(id, item);
+    const last = capture || store.peek(id);
+    if (!last) continue;
+    if (last.phase === 'dom' || (last.stale && showsConnectedImages(item)) || (capture?.phase === 'both' && previous?.has(id))) {
+      ids.push(id);
+    }
+  }
+  return ids;
+}

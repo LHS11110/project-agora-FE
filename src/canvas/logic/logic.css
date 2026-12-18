@@ -1,0 +1,69 @@
+.canvas-stage .canvas-object.logic-lab-object {
+  --panel:#fff; --ink:#183147; --muted:#5b7086; --line:#d6e0e9; --tint:#edf4fc;
+  --accent:#315eb7; --high:#058462; --low:#657e9e; --unknown:#bc6321; --board:#f7fafc;
+  background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:13px;
+  overflow:hidden; min-width:280px; min-height:220px; box-sizing:border-box;
+}
+.canvas-app-page[data-theme="dark"] .canvas-object.logic-lab-object {
+  --panel:#182635; --ink:#e2edf6; --muted:#a1b2c3; --line:#34485c; --tint:#213d59;
+  --accent:#5685e3; --high:#54d9af; --low:#93aac9; --unknown:#ffb770; --board:#12202c;
+}
+.ll {display:flex; flex-direction:column; height:100%; font:12px/1.4 var(--display); text-align:left; color:var(--ink)}
+.ll * {box-sizing:border-box}
+.ll header,.ll-tools,.ll fieldset,.ll form {display:flex;align-items:center;gap:6px}
+.ll header {padding:10px 16px 10px 40px; background:#172f49; color:#cee0f5; gap:12px; cursor:grab; white-space:nowrap}
+.ll header strong {color:white; font-size:14px}
+.ll-time {margin-right:auto; font:12px var(--mono);color:white;background:#2a465f;padding:3px 8px;border-radius:6px}
+.ll-key {color:#67e4bb}.ll-x {color:#ffc27c}
+.ll-body {flex:1; min-height:0; display:flex; flex-direction:column; overflow:auto; overscroll-behavior:contain}
+.ll-tools,.ll fieldset {flex-wrap:wrap;flex-shrink:0}
+.ll-tools {padding:7px 10px;border-bottom:1px solid var(--line)}
+.ll fieldset {border:none; margin:0; padding:0; min-width:0}
+.ll-tools>fieldset:first-child {margin-right:auto}
+.ll-tools>fieldset:last-child {margin-left:auto}
+.ll :is(button,select,input,textarea) {color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px; padding:4px 8px; font:500 12px/1.4 var(--display); min-height:27px}
+.ll :is(button,select){cursor:pointer}
+.ll button:enabled:hover {border-color:var(--accent)}
+.ll :disabled {opacity:.55;cursor:default}
+.ll button.ll-primary {background:var(--accent); border-color:var(--accent);color:white}
+.ll button[aria-pressed=true] {background:var(--tint);border-color:var(--accent)}
+.ll .ll-tools input {width:60px}
+.ll-scroll {overflow:auto; scrollbar-width:thin; overscroll-behavior:contain}
+.ll-main {display:grid;grid-template-columns:minmax(180px,1fr) 178px;flex:1.7 0 230px;min-height:0}
+.ll-board {background:radial-gradient(var(--line) 1px,transparent 1px) 0 0/16px 16px,var(--board);display:flex;touch-action:none}
+.ll svg {flex:none;display:block;max-width:none;margin:auto;fill:var(--ink);font:12px var(--mono);user-select:none}
+.ll svg text {pointer-events:none; paint-order:stroke;stroke:var(--board);stroke-width:3;stroke-linejoin:round}
+.ll .ll-kind {fill:var(--muted);font-size:11px}
+.ll-node {cursor:grab}.ll-pin {cursor:crosshair}.ll-pin:hover circle:last-of-type {stroke:var(--accent);stroke-width:3}
+.ll aside {padding:10px 12px; border-left:1px solid var(--line)}
+.ll h4 {margin:12px 0 5px;color:var(--muted);font-size:11px}
+.ll h4:first-child {margin-top:0}
+.ll form, .ll-output {margin:4px 0; font:12px var(--mono);overflow-wrap:anywhere}
+.ll form label {flex:1;max-width:75px}
+.ll form input {width:0;flex:1;min-width:42px;font:12px var(--mono)}
+.ll form button[data-input] {margin-left:auto;min-width:52px;font:600 13px var(--mono)}
+.ll form button[aria-pressed=true] {background:var(--high);border-color:transparent;color:var(--panel)}
+.ll-output {display:flex; flex-wrap:wrap; justify-content:space-between; padding:5px 0; border-bottom:1px solid var(--line)}
+.ll-output b {font-size:15px; color:var(--high)}
+.ll [data-value="0"] {color:var(--low)}
+.ll small {color:var(--muted);width:100%;font-size:10px}
+.ll-message {flex-shrink:0;padding:5px 12px;background:var(--tint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ll-message[data-error=true],.ll-error {color:var(--unknown)}
+.ll-trace,.ll-console {flex:1 0 112px; min-height:0; background:var(--board)}
+.ll-trace svg {margin:4px 0}
+.ll table {border-collapse:collapse;width:100%;text-align:center;font:12px var(--mono)}
+.ll td,.ll th {padding:4px 8px;border:1px solid var(--line)}
+.ll th {background:var(--tint);position:sticky;top:0}
+.ll td[data-value="1"] {color:var(--high);font-weight:bold}
+.ll-console {display:grid;grid-template-columns:minmax(180px,1fr) minmax(150px,1.2fr);grid-template-rows:1fr auto;gap:6px 12px;padding:9px;overflow:auto}
+.ll-console textarea {font:12px/1.6 var(--mono); resize:none; user-select:text}
+.ll-console pre {grid-area:1/2/3/3; margin:0;white-space:pre-wrap;overflow:auto;color:var(--muted);font:11px/1.65 var(--mono);user-select:text}
+
+.ll tr.is-current {background:var(--tint)}
+.ll td button {min-height:20px;padding:1px 7px}
+.ll .ll-board {scroll-padding:16px}
+.ll .ll-main aside {padding-right:18px}
+
+.ll-wave {display:flex; align-items:flex-start}
+.ll-signal-names {position:sticky;left:0;flex:0 0 122px; padding:22px 6px 0; background:var(--board); z-index:1;min-width:0}
+.ll-signal-names span {display:block; font:12px/28px var(--mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}

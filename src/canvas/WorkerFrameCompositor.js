@@ -8,7 +8,7 @@ export default class WorkerFrameCompositor {
     if(workers>=4 || typeof Worker==='undefined' || typeof createImageBitmap!=='function' || typeof OffscreenCanvas==='undefined')return;
     try{
       this.canvas=document.createElement('canvas');this.canvas.className='vector-worker-surface';this.canvas.style.display='none';host.insertBefore(this.canvas,fallback);
-      this.context=this.canvas.getContext('bitmaprenderer');
+      this.context=this.canvas.getContext('bitmaprenderer',{alpha:true});
       if(!this.context)throw Error('Bitmap presentation unavailable');
       this.worker=new Worker(new URL('./frameCompositor.worker.js',import.meta.url),{type:'module'});
       workers++;this.counted=true;
