@@ -1,7 +1,7 @@
 
 const RUNTIME_TIMEOUT_MS = 260_000;
 
-export async function executeCanvasCode({ canvasId, token, user, objectId, notebookId, cellId, language, code, stdin, action, sendRaw, pendingRequests, management, operation, service }, onOutput) {
+export async function executeCanvasCode({ canvasId, token, user, objectId, notebookId, cellId, language, code, stdin, env, action, sendRaw, pendingRequests, management, operation, service }, onOutput) {
 
   if (typeof sendRaw !== 'function' || !(pendingRequests instanceof Map)) {
     throw new Error('실시간 캔버스 연결에서 실행 요청을 보낼 수 없습니다.');
@@ -18,7 +18,7 @@ export async function executeCanvasCode({ canvasId, token, user, objectId, noteb
     code: String(code || ''),
     ...(action === 'notebook'
       ? { notebook_id: String(notebookId || ''), cell_id: String(cellId || '') }
-      : { language: String(language || 'javascript'), ...(typeof stdin === 'string' ? { stdin } : {}) }),
+      : { language: String(language || 'javascript'), ...(typeof stdin === 'string' ? { stdin } : {}), ...(env && Object.keys(env).length ? { env } : {}) }),
   };
 
   return new Promise((resolve, reject) => {

@@ -11,10 +11,10 @@ export const sdkSections = [
   ['sdk-sync','실시간 동기화와 오류 처리'],
 ];
 export const botEndpoints = [
-  ['POST','/api/canvases/{canvasId}/bots','캔버스 관리자','JSON { name }. 봇 계정과 한 번만 공개되는 token을 반환합니다. 생성 후 participant_add로 초대해야 하며, SDK의 create_bot()은 두 단계를 처리합니다.'],
+  ['POST','/api/canvases/{canvasId}/bots','캔버스 관리자','JSON { name }. 봇 계정과 한 번만 공개되는 token을 반환합니다. 생성 후 participant_add로 초대해야 하며, 봇 패키지의 create_bot()은 두 단계를 처리합니다.'],
   ['GET','/api/canvases/{canvasId}/bots','캔버스 관리자','봇 목록 { user_id, nickname, tag_number, canvas_id, active }. 비밀 토큰과 해시는 반환하지 않습니다.'],
   ['POST','/api/canvases/{canvasId}/bots/{botId}/rotate','캔버스 관리자','봇 자격 증명을 교체하고 새 token을 한 번 반환합니다. 기존 토큰으로 새 요청을 보낼 수 없습니다.'],
-  ['DELETE','/api/canvases/{canvasId}/bots/{botId}','캔버스 관리자','봇 토큰을 폐기합니다. 이미 열린 WSS는 최대 60초 임대 종료 시 차단됩니다. SDK의 revoke_bot()은 먼저 참여자를 제거해 연결도 종료합니다.'],
+  ['DELETE','/api/canvases/{canvasId}/bots/{botId}','캔버스 관리자','봇 토큰을 폐기합니다. 이미 열린 WSS는 최대 60초 임대 종료 시 차단됩니다. 봇 패키지의 revoke_bot()은 먼저 참여자를 제거해 연결도 종료합니다.'],
 ];
 const authCode = `import os
 from agora_canvas import AgoraClient, MFARequired
@@ -30,15 +30,15 @@ with AgoraClient("https://frelog.p-e.kr") as client:
         items = canvas.refresh()
         print(len(items))`;
 const botCode = `import os
-from agora_canvas import AgoraClient
+from agora_bot import BotClient
 
-with AgoraClient(token=os.environ["AGORA_USER_TOKEN"]) as owner:
+with BotClient(token=os.environ["AGORA_USER_TOKEN"]) as owner:
     with owner.canvas(42) as canvas:
         created = canvas.create_bot("automation")
         bot_id = created["bot"]["user_id"]
         bot_token = created["token"]  # Save in a secret store.
 
-with AgoraClient.from_bot(bot_token) as bot:
+with BotClient.from_bot(bot_token) as bot:
     with bot.canvas(42) as canvas:
         print(len(canvas.items))
 
@@ -96,8 +96,8 @@ export default function PythonSdkDocs(){return <section className="docs-section 
   <div className="docs-section-title"><span className="section-kicker">PYTHON / AUTOMATION</span><h2>Python SDK</h2><p>{ui('기존 HTTPS API와 WSS 브로커를 이용해 캔버스를 자동화합니다. 익명 접속이나 DB·내부 포트 접근 없이 사용자 또는 봇의 권한으로 작업합니다.')}</p></div>
   <Heading id="sdk-install">{ui('설치와 연결')}</Heading>
   <p>{ui('Python 3.10 이상이 필요합니다. 패키지는 아직 PyPI에 게시하지 않았으므로 wheel을 내려받거나 백엔드 저장소의 sdk/python 경로에서 설치하세요.')}</p>
-  <a className="button button-outline sdk-download" href="/downloads/agora_canvas-0.1.5-py3-none-any.whl" download>{ui('Python 모듈 다운로드')} <span>0.1.5 · MIT</span></a>
-  <Code>{'python -m pip install ./agora_canvas-0.1.5-py3-none-any.whl\n\n# Or install from the cloned backend repository:\npython -m pip install ./project-agora-BE/sdk/python'}</Code>
+  <a className="button button-outline sdk-download" href="/downloads/agora_canvas-0.2.0-py3-none-any.whl" download>{ui('Python 모듈 다운로드')} <span>0.2.0 · MIT</span></a>
+  <Code>{'python -m pip install ./agora_canvas-0.2.0-py3-none-any.whl\n\n# Or install from the cloned backend repository:\npython -m pip install ./project-agora-BE/sdk/python'}</Code>
   <p>{ui('외부 주소는 https://frelog.p-e.kr입니다. TLS 인증서 검증은 항상 활성화되며 내부 CA가 필요한 환경에서는 ca_file을 지정합니다. with 블록이 끝나면 연결을 정리합니다.')}</p>
   <Heading id="sdk-auth">{ui('사용자 인증과 MFA')}</Heading>
   <p>{ui('이메일·비밀번호 로그인은 MFA를 그대로 적용하고, 15분마다 만료되는 사용자 토큰을 세션 쿠키로 자동 갱신합니다. OAuth·패스키 로그인으로 받은 사용자 토큰을 AgoraClient(token=...)에 전달하면 갱신 없이 만료 시점까지만 사용할 수 있으므로, 장시간 실행하는 스크립트에는 봇 토큰을 사용하세요. 사용자 토큰은 발급받은 네트워크의 IP에 묶입니다.')}</p>
@@ -105,8 +105,11 @@ export default function PythonSdkDocs(){return <section className="docs-section 
   <div className="docs-note"><strong>{ui('권한은 서버가 검증합니다.')}</strong><p>{ui('사용자와 봇 모두 읽기 권한이 있어야 접속할 수 있습니다. 생성·수정·삭제는 쓰기 권한, 코드 실행은 실행 권한이 필요합니다. 객체별 그룹과 잠금도 적용하며 캔버스 비밀번호가 있으면 password 인자로 전달합니다.')}</p></div>
   <Heading id="sdk-bots">{ui('봇 참여자')}</Heading>
   <p>{ui('캔버스 소유자·관리자 그룹 사용자만 봇을 생성·관리할 수 있습니다. create_bot()은 전용 계정을 생성한 뒤 현재 캔버스에 초대합니다. 봇은 초대된 초기 그룹의 권한을 따르며 다른 캔버스나 계정 관리 API에 접근할 수 없습니다.')}</p>
+  <p>{ui('봇 생성·관리와 통화 채널 음성 송출은 SDK 위에 설치하는 별도 패키지 agora-canvas-bot에 있습니다. 소스는 project-agora-Bot 저장소에 있으며, 0.2.0부터 SDK의 from_bot()·create_bot() 등은 이 패키지의 BotClient로 옮겼습니다.')}</p>
+  <a className="button button-outline sdk-download" href="/downloads/agora_canvas_bot-0.1.0-py3-none-any.whl" download>{ui('봇 모듈 다운로드')} <span>0.1.0 · MIT</span></a>
+  <Code>{'python -m pip install ./agora_canvas-0.2.0-py3-none-any.whl ./agora_canvas_bot-0.1.0-py3-none-any.whl\n\n# https://github.com/LHS11110/project-agora-Bot'}</Code>
   <Code>{botCode}</Code>
-  <div className="docs-note"><strong>{ui('토큰 보관과 회수')}</strong><p>{ui('봇 토큰은 생성·교체 응답에서 한 번만 공개됩니다. 서버에는 해시만 저장하므로 토큰을 비밀 저장소에 보관하고 객체·채팅·Git에 넣지 마세요. CanvasSession.revoke_bot()은 참여자 제거와 토큰 폐기를 처리합니다. HTTP 폐기만 호출하면 기존 WSS는 최대 60초 후 종료되며 SDK는 정상 임대를 자동 갱신합니다.')}</p></div>
+  <div className="docs-note"><strong>{ui('토큰 보관과 회수')}</strong><p>{ui('봇 토큰은 생성·교체 응답에서 한 번만 공개됩니다. 서버에는 해시만 저장하므로 토큰을 비밀 저장소에 보관하고 객체·채팅·Git에 넣지 마세요. BotSession.revoke_bot()은 참여자 제거와 토큰 폐기를 처리합니다. HTTP 폐기만 호출하면 기존 WSS는 최대 60초 후 종료되며 SDK는 정상 임대를 자동 갱신합니다.')}</p></div>
   <Heading id="sdk-objects">{ui('객체 생성·편집·삭제')}</Heading>
   <p>{ui('객체 필드는 기존 캔버스 문서 스키마를 사용하고 좌표는 정규화 좌표입니다. 예제의 캔버스 42와 환경 변수는 실제 접근 권한이 있는 값으로 바꿔 사용하세요.')}</p>
   <p>{ui('permission을 생략하면 모든 소속 그룹에 공유됩니다. 읽기 전용 그룹도 포함되며, 편집 권한은 별도로 검사합니다.')}</p>

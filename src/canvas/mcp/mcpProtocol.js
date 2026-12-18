@@ -18,7 +18,7 @@ export const CANVAS_MCP_TOOLS = Object.freeze([
       type: 'object',
       properties: {
         kind: { type: 'string', description: 'Optional object kind filter (e.g. shape, text, note, code, connector).' },
-        runtimeRole: { type: 'string', description: 'Optional runtimeRole filter (e.g. terminal, notebook, executor, output, timer, container, container-image, network-switch, network-router, network-lb, network-acl, kube-deployment, kube-service, kube-pod, assembler, conveyor, placer).' },
+        runtimeRole: { type: 'string', description: 'Optional runtimeRole filter (e.g. terminal, notebook, executor, output, timer, ide, agent-rules, code-viz, graph, cad-3d, logic-lab, container, container-image, network-switch, network-router, network-lb, network-acl, kube-deployment, kube-service, kube-pod, assembler, conveyor, placer).' },
         query: { type: 'string', description: 'Case-insensitive text/title/id substring filter.' },
         limit: { type: 'integer', minimum: 1, maximum: 500, description: 'Maximum objects to return (default 100).' },
       },
@@ -85,7 +85,7 @@ export const CANVAS_MCP_TOOLS = Object.freeze([
       type: 'object',
       properties: {
         id: { type: 'string', description: 'Optional custom ID (auto-generated if omitted).' },
-        kind: { type: 'string', description: 'Object kind (shape, text, note, code, math, table, chart, frame, value, question, link, user-group, terminal).' },
+        kind: { type: 'string', description: 'Object kind (shape, text, note, code, math, table, chart, frame, value, question, link, user-group, terminal, agent-rules, code-viz).' },
         fields: { type: 'object', description: 'Additional object fields (x, y, width, height, text, code, language, shapeType, fill, color, title, runtimeRole, etc.).' },
       },
       required: ['kind'],
@@ -248,6 +248,44 @@ export const CANVAS_MCP_TOOLS = Object.freeze([
       additionalProperties: false,
     },
   },
+  {
+    name: 'canvas_agent_rules',
+    description: 'Read, search, export, and manage structured CLI/AI agent rule directories and files (Markdown prose & custom-column requirements matrix, JSON, YAML, XML, TXT) stored on canvas agent-rules objects.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        operation: {
+          type: 'string',
+          enum: ['list_sets', 'list_files', 'get_file', 'search', 'export_bundle', 'create_set', 'upsert_file', 'create_folder', 'rename_entry', 'delete_entry'],
+          description: 'Agent rules operation to perform.',
+        },
+        id: { type: 'string', description: 'Target agent-rules object ID (optional for list_sets, list_files, get_file, search, export_bundle, create_set).' },
+        path: { type: 'string', description: 'Rule file or folder path (e.g. /rules/requirements.md, /config/policy.yaml).' },
+        newPath: { type: 'string', description: 'Destination path for rename_entry.' },
+        prefix: { type: 'string', description: 'Optional directory prefix filter for list_files.' },
+        format: { type: 'string', enum: ['markdown', 'json', 'yaml', 'xml', 'text'], description: 'Optional document format filter for list_files.' },
+        query: { type: 'string', description: 'Search substring for search operation.' },
+        content: { type: 'string', description: 'Raw file content for upsert_file.' },
+        mode: { type: 'string', enum: ['prose', 'matrix', 'code'], description: 'Optional Markdown editor mode for upsert_file.' },
+        matrix: {
+          type: 'object',
+          description: 'Structured requirements matrix payload ({ columns, rows, heading?, description?, frontmatter? }) serialized into Markdown for upsert_file.',
+        },
+        data: {
+          description: 'Structured JSON or YAML data payload automatically serialized for .json/.yaml files in upsert_file.',
+        },
+        title: { type: 'string', description: 'Rule set title for create_set.' },
+        root: { type: 'string', description: 'VM sync root path (e.g. /.agents/rules) for create_set.' },
+        defaultMode: { type: 'string', enum: ['prose', 'matrix'], description: 'Default Markdown mode for create_set.' },
+        x: { type: 'number', description: 'Canvas X pixel coordinate for create_set.' },
+        y: { type: 'number', description: 'Canvas Y pixel coordinate for create_set.' },
+        width: { type: 'number', description: 'Canvas width in pixels for create_set.' },
+        height: { type: 'number', description: 'Canvas height in pixels for create_set.' },
+      },
+      required: ['operation'],
+      additionalProperties: false,
+    },
+  },
 ]);
 
 export const CANVAS_MCP_RESOURCES = Object.freeze([
@@ -256,6 +294,7 @@ export const CANVAS_MCP_RESOURCES = Object.freeze([
   { uri: 'canvas://selection', name: 'Current Selection', description: 'Currently selected object IDs and payloads', mimeType: 'application/json' },
   { uri: 'canvas://settings', name: 'Canvas Settings', description: 'Canvas settings, visibility, and group permissions', mimeType: 'application/json' },
   { uri: 'canvas://participants', name: 'Canvas Participants', description: 'Online and registered canvas participants', mimeType: 'application/json' },
+  { uri: 'canvas://agent-rules', name: 'Agent Rules', description: 'Structured directory trees, raw documents, and parsed Markdown matrices / JSON / YAML / XML rules for CLI and AI agents', mimeType: 'application/json' },
 ]);
 
 export function jsonRpcResult(id, result) {

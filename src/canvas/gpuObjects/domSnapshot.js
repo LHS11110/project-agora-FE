@@ -35,6 +35,8 @@ const ALWAYS = ['display', 'box-sizing', 'margin-top', 'margin-right', 'margin-b
 const ALWAYS_SET = new Set(ALWAYS);
 const UA_STYLED = new Set(['p', 'ul', 'ol', 'li', 'dl', 'dd', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'pre', 'blockquote', 'figure', 'hr', 'button', 'input', 'select', 'textarea', 'fieldset', 'legend', 'table', 'th', 'td', 'a', 'mark', 'details', 'summary', 'progress', 'meter', 'img', 'svg', 'u', 's', 'del', 'ins']);
 const FORM = new Set(['button', 'input', 'select', 'textarea', 'progress', 'meter']);
+// The browser draws a border on these itself: one the page removed has to be removed in the copy.
+const UA_BORDERED = new Set([...FORM, 'fieldset', 'hr']);
 
 function declarations(computed, parentInherited, tag, isRoot) {
   const out = [];
@@ -58,7 +60,7 @@ function declarations(computed, parentInherited, tag, isRoot) {
     const side = SIDES[i];
     const style = computed.getPropertyValue(`border-${side}-style`);
     if (style !== 'none') out.push(`border-${side}:${computed.getPropertyValue(`border-${side}-width`)} ${style} ${computed.getPropertyValue(`border-${side}-color`)}`);
-    else if (FORM.has(tag)) out.push(`border-${side}:none`);
+    else if (UA_BORDERED.has(tag)) out.push(`border-${side}:none`);
   }
   if (computed.outlineStyle !== 'none') out.push(`outline:${computed.outlineWidth} ${computed.outlineStyle} ${computed.outlineColor};outline-offset:${computed.outlineOffset}`);
   if (computed.transform !== 'none' || computed.rotate !== 'none' || computed.scale !== 'none') out.push(`transform-origin:${computed.transformOrigin}`);

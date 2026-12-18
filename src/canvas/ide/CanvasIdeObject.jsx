@@ -89,6 +89,8 @@ export default function CanvasIdeObject({
   const [clock, setClock] = useState(Date.now());
   const textareaRef = useRef(null);
   const gutterRef = useRef(null);
+  const attemptedDirRef = useRef('');
+  const attemptedFileRef = useRef('');
 
   useEffect(() => {
     setLocalPath(persistedOpenPath);
@@ -102,6 +104,13 @@ export default function CanvasIdeObject({
     setExpandedDirs(prev => (prev.has(rootPath) ? prev : new Set([...prev, rootPath])));
   }, [rootPath]);
 
+  useEffect(() => {
+    if (!ideState.connected) {
+      attemptedDirRef.current = '';
+      attemptedFileRef.current = '';
+    }
+  }, [ideState.connected]);
+
   // Only tick countdown while actively selected so idle objects stay mutation-free for WebGPU capture.
   useEffect(() => {
     if (!selected) return undefined;
@@ -113,9 +122,15 @@ export default function CanvasIdeObject({
   // A passive canvas thumbnail must not boot the VM.
   useEffect(() => {
     if (!selected || !ideStore || !ideState.connected) return;
-    if (!ideState.directories[rootPath] && !ideState.loadingDirs[rootPath]) {
-      ideStore.listDirectory(rootPath).catch(() => {});
+    if (ideState.directories[rootPath]) {
+      attemptedDirRef.current = '';
+      return;
     }
+    if (ideState.loadingDirs[rootPath] || attemptedDirRef.current === rootPath) return;
+    attemptedDirRef.current = rootPath;
+    ideStore.listDirectory(rootPath).catch(err => {
+      if (err?.message) setError(err.message);
+    });
   }, [selected, ideStore, ideState.connected, ideState.directories, ideState.loadingDirs, rootPath]);
 
   const activePath = localPath || persistedOpenPath || localTabs[0] || '';
@@ -135,12 +150,22 @@ export default function CanvasIdeObject({
   // - Otherwise load a read-only disk preview (do NOT auto-stage evicted/idle files!).
   useEffect(() => {
     if (!selected || !ideStore || !ideState.connected || !activePath) return;
-    if (ideState.openFiles[activePath]) return;
-    if (ideState.stagedSummary[activePath]) {
-      ideStore.openFile(activePath).catch(() => {});
-    } else if (!ideState.previewCache[activePath]) {
-      ideStore.loadPreview(activePath).catch(() => {});
+    if (ideState.openFiles[activePath]) {
+      attemptedFileRef.current = '';
+      return;
     }
+    const mode = ideState.stagedSummary[activePath] ? 'open' : 'preview';
+    if (mode === 'preview' && ideState.previewCache[activePath]) {
+      attemptedFileRef.current = '';
+      return;
+    }
+    const attemptKey = `${mode}:${activePath}`;
+    if (attemptedFileRef.current === attemptKey) return;
+    attemptedFileRef.current = attemptKey;
+    const task = mode === 'open' ? ideStore.openFile(activePath) : ideStore.loadPreview(activePath);
+    task.catch(err => {
+      if (err?.message) setError(err.message);
+    });
   }, [selected, ideStore, ideState.connected, ideState.openFiles, ideState.stagedSummary, ideState.previewCache, activePath]);
 
   const persistSelection = useCallback((nextPath, nextTabs) => {
@@ -199,6 +224,8 @@ export default function CanvasIdeObject({
 
   const handleRefresh = useCallback(async () => {
     if (!ideStore) return;
+    attemptedDirRef.current = '';
+    attemptedFileRef.current = '';
     setError('');
     try {
       await Promise.allSettled([

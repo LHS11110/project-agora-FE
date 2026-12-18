@@ -8,6 +8,7 @@ import {
   isChannelItem,
   listCategories,
   listChannels,
+  mixedChannels,
   moveChannelPatch,
   newCategory,
   newCategoryId,
@@ -185,4 +186,17 @@ test('channel creation and access group UI strings have English translations', (
   for (const key of keys) {
     assert.ok(typeof en[key] === 'string' && en[key].length > 0, `Missing en translation for: ${key}`);
   }
+});
+
+test('mixed channel categories keep both defaults distinct and allow cross-type reordering', () => {
+  const items = {
+    team: newCategory('팀', ['all'], 1),
+    chat: newChannel('text', '회의록', ['all'], 1, 'team'),
+    call: newChannel('voice', '회의', ['all'], 1),
+  };
+  Object.assign(items, moveChannelPatch(items, 'call', 'team', 'chat'));
+  const channels = mixedChannels(listChannels(items, 'text', '일반'), listChannels(items, 'voice', '통화'));
+  const groups = groupChannelsByCategory(channels, listCategories(items));
+  assert.deepEqual(groups.uncategorized.map(c => [c.type, c.id]), [['text', 'general'], ['voice', 'general']]);
+  assert.deepEqual(groups.sections[0].channels.map(c => c.id), ['call', 'chat']);
 });

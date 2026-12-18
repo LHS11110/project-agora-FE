@@ -52,10 +52,16 @@ export function listChannels(items, type, defaultName) {
       const categoryId = typeof item.categoryId === 'string' && validCategory(source[item.categoryId])
         ? item.categoryId
         : null;
-      return { id, name: item.name, order: item.order, categoryId, item };
+      return { id, type, name: item.name, order: item.order, categoryId, item };
     })
     .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-  return [{ id: type === 'text' ? DEFAULT_TEXT_CHANNEL : DEFAULT_VOICE_CHANNEL, name: defaultName, order: -Infinity, categoryId: null, item: null, builtIn: true }, ...custom];
+  return [{ type, id: type === 'text' ? DEFAULT_TEXT_CHANNEL : DEFAULT_VOICE_CHANNEL, name: defaultName, order: -Infinity, categoryId: null, item: null, builtIn: true }, ...custom];
+}
+
+// Both built-ins have ID "general". Keep their type for selection and React keys.
+export function mixedChannels(text, voice) {
+  return [...text, ...voice].sort((a, b) =>
+    a.order - b.order || (a.builtIn && b.builtIn ? 0 : a.name.localeCompare(b.name) || a.id.localeCompare(b.id)));
 }
 
 /** Groups a channel list into uncategorized channels and ordered category sections. */
@@ -130,7 +136,7 @@ export function moveChannelPatch(items, channelId, targetCategoryId = null, targ
     ? targetCategoryId
     : null;
   const siblings = Object.entries(source)
-    .filter(([id, item]) => id !== channelId && validChannel(item) && item.channelType === moved.channelType)
+    .filter(([id, item]) => id !== channelId && validChannel(item))
     .map(([id, item]) => ({
       id,
       item,

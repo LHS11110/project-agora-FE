@@ -70,8 +70,11 @@ try {
   const section = page.getByRole('region', { name: '코드 빌드' }), action = name => section.locator(`[data-frame-action="${name}"]`);
   const state = () => read('f', 'imageState'), shown = phase => until(`phase ${phase}`, async () => await section.getAttribute('data-build-phase') === phase);
 
-  await page.locator('.portfolio-frame-caption').first().click();
-  await section.waitFor();
+  // A frame at rest is a picture on the GPU: its title is clicked where it is drawn.
+  const stage = await page.locator('.canvas-stage').boundingBox();
+  // The first click after loading can come before the board takes input.
+  for (let i = 0; i < 8 && !await section.isVisible(); i++) { await page.mouse.click(stage.x + stage.width * latest.f.x + 30, stage.y + stage.height / 2 + stage.width * (latest.f.y - .5) / 1.6 - 14); await page.waitForTimeout(700); }
+  await section.waitFor({ timeout: 5000 });
   // The order of the connectors, not of the places.
   assert.deepEqual((await section.locator('ol li').allInnerTexts()).map(text => text.split(/\s+/).slice(0, 2).join(' ')), ['1 sum.py', '2 report.js']);
   await shown('missing');
@@ -111,12 +114,14 @@ try {
   assert.ok(latest[box].x > latest.f.x + latest.f.width, 'beside the frame');
   await page.mouse.click(600, 790); await section.waitFor({ state: 'hidden' }); await page.waitForTimeout(1500);
   await page.screenshot({ path: `${shots}/frame-build-idle.png` });
-  const object = page.locator(`.canvas-object[data-item-id="${box}"]`).last(), place = await object.boundingBox();
-  await page.mouse.click(place.x + place.width / 2, place.y + 14);
-  await object.getByRole('button', { name: '시작', exact: true }).first().click();
+  // The container rests on the GPU too, until it is selected.
+  const object = page.locator(`.canvas-object[data-item-id="${box}"]`).last(), start = object.getByRole('button', { name: '시작', exact: true }).first();
+  const item = latest[box], onBoard = y => stage.y + stage.height / 2 + stage.width * (y - .5) / 1.6;
+  for (let i = 0; i < 8 && !await start.isVisible(); i++) { await page.mouse.click(stage.x + stage.width * (item.x + item.width / 2), onBoard(item.y) + 14); await page.waitForTimeout(700); }
+  await start.click();
   await until('started', () => requests.some(body => body.operation === 'start'));
-  const start = requests.find(body => body.operation === 'start');
-  assert.equal(await dockerfileReference(start.image), Object.keys(images)[0], 'the container runs the image that was built');
+  const request = requests.find(body => body.operation === 'start');
+  assert.equal(await dockerfileReference(request.image), Object.keys(images)[0], 'the container runs the image that was built');
   await page.screenshot({ path: `${shots}/frame-build-container.png` });
   assert.deepEqual(errors, []);
   console.log('PASS a frame builds its code for containers');

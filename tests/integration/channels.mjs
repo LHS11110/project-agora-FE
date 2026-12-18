@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';const {chromium}=await import(process.env.AGORA_E2E_PLAYWRIGHT_MODULE||'playwright-core');const b=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox']});
 try{const p=await b.newPage({ignoreHTTPSErrors:true}),errors=[];p.on('pageerror',e=>errors.push(e.message));
 await p.goto((process.env.AGORA_E2E_ORIGIN||'https://localhost:5191')+'/tests/browser/channels.html');
-const channelButton=(scope,name)=>scope.locator('.channel-select',{has:p.locator('.channel-name',{hasText:new RegExp('^'+name+'$')})});const chat=p.getByRole('navigation',{name:'채팅 채널'});await channelButton(chat,'일반').waitFor();
+const channelButton=(scope,name)=>scope.locator('.channel-select',{has:p.locator('.channel-name',{hasText:new RegExp('^'+name+'$')})});const chat=p.getByRole('navigation',{name:'채팅 · 통화'});await channelButton(chat,'일반').waitFor();
 assert.equal(await channelButton(chat,'일반').getAttribute('aria-current'),'true');
 await chat.getByRole('button',{name:'채널 추가',exact:true}).click();await chat.getByRole('radio',{name:'채팅 채널'}).click();await chat.getByRole('textbox').fill('  디자인   팀 ');await chat.getByRole('button',{name:'추가',exact:true}).click();
 await channelButton(chat,'디자인 팀').waitFor();assert.equal(await channelButton(chat,'디자인 팀').getAttribute('aria-current'),'true');
@@ -9,7 +9,7 @@ assert.match(await p.getByRole('textbox',{name:'채팅 메시지 입력'}).getAt
 await channelButton(chat,'디자인 팀').hover();await chat.getByRole('button',{name:'이름 변경: 디자인 팀'}).click();await chat.getByRole('textbox').fill('디자인');await chat.getByRole('textbox').press('Enter');
 await channelButton(chat,'디자인').waitFor();
 await channelButton(chat,'일반').click();assert.equal(await p.evaluate(()=>window.channelFixture.active),'general');
-await p.getByRole('tab',{name:'통화'}).click();const vc=p.getByRole('navigation',{name:'통화 채널'});
+await p.getByRole('tab',{name:'통화'}).click();const vc=p.getByRole('navigation',{name:'채팅 · 통화'});
 await vc.getByText('Kim#1').waitFor();
 await vc.getByRole('button',{name:'채널 추가',exact:true}).click();await vc.getByRole('radio',{name:'음성 채널'}).click();await vc.getByRole('textbox').fill('회의');await vc.getByRole('button',{name:'추가',exact:true}).click();
 await channelButton(vc,'회의').click();

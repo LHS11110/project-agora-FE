@@ -106,7 +106,8 @@ test('canvasMcpEngine handles MCP JSON-RPC initialize, ping, tools/list, and res
   assert.ok(toolsRes.result.tools.length >= 20);
 
   const resourcesRes = await engine.handleJsonRpc({ jsonrpc: '2.0', id: 3, method: 'resources/list' });
-  assert.equal(resourcesRes.result.resources.length, 5);
+  assert.equal(resourcesRes.result.resources.length, 6);
+  assert.ok(resourcesRes.result.resources.some(r => r.uri === 'canvas://agent-rules'));
 
   const summaryRes = await engine.handleJsonRpc({
     jsonrpc: '2.0',

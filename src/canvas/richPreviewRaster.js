@@ -336,6 +336,8 @@ export function richPreviewSignature(item = {}) {
   else if (kind === 'user-group') parts.push(item.groupTitle || item.title || '', Array.isArray(item.members) ? item.members.length : 0);
   else if (kind === 'math') parts.push(contentSource(item));
   else if (kind === 'runtime:ide') parts.push(item.ideTitle || '', item.ideRootPath || '/', item.ideOpenPath || '');
+  else if (kind === 'runtime:agent-rules') parts.push(item.agentRulesTitle || '', item.agentRulesRoot || '', item.agentRulesActivePath || '', Array.isArray(item.agentRulesFiles) ? item.agentRulesFiles.map(f => `${f.path}:${(f.content || '').length}`).join(';') : '');
+  else if (kind === 'runtime:code-viz') parts.push(item.vizTitle || '', item.vizLanguage || '', item.vizPreset || '', item.vizTab || '', item.vizStep ?? 0, String(item.vizCode || '').length);
   else if (kind === 'runtime:graph') parts.push(item.graphMode || '2d', Array.isArray(item.graphExpressions) ? item.graphExpressions.map(e => `${e.latex}:${e.color}:${e.visible}`).join(';') : '');
   else if (kind === 'runtime:cad-3d') parts.push(Array.isArray(item.cadShapes) ? item.cadShapes.map(s => `${s.type}:${s.mode}:${s.color}`).join(';') : '');
   else if (kind.startsWith('runtime:')) parts.push(item.title || '', item.filename || '', item.text || '', item.code || '', item.format || '', item.runtimeState?.status || '');
@@ -525,6 +527,43 @@ export function drawRichOverview(ctx, item, world, textAppearance = {}, imagePre
       ctx.fillStyle = i % 3 === 0 ? palette.accent + '88' : palette.border;
       ctx.fillRect(codeX, y, Math.max(8, codeW * (0.38 + ((i * 19) % 5) * 0.12)), 3.5);
     }
+    ctx.restore();
+    return;
+  }
+
+  if (kind === 'runtime:agent-rules') {
+    const top = drawHeadingBar(ctx, 'RULES', src.agentRulesTitle || src.agentRulesRoot || '/.agents/rules', w, pad, '#7055d6', ink, palette.muted, fontFamily);
+    const treeW = Math.max(18, Math.min(w * 0.28, 72));
+    const bodyH = Math.max(8, h - top - pad);
+    ctx.save();
+    ctx.fillStyle = palette.border + '44';
+    ctx.fillRect(pad, top, treeW, bodyH);
+    const tableX = pad + treeW + 6;
+    const tableW = Math.max(8, w - tableX - pad);
+    ctx.fillStyle = palette.accent + '33';
+    ctx.fillRect(tableX, top, tableW, Math.min(12, bodyH));
+    for (let y = top + 16; y < h - pad - 4; y += 11) {
+      ctx.fillStyle = palette.border;
+      ctx.fillRect(tableX, y, tableW, 3);
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (kind === 'runtime:code-viz') {
+    const badge = String(src.vizLanguage || 'PY').toUpperCase().slice(0, 5);
+    const top = drawHeadingBar(ctx, badge, src.vizTitle || 'Visualizer', w, pad, '#059669', ink, palette.muted, fontFamily);
+    const splitW = Math.max(20, w * 0.36);
+    const bodyH = Math.max(8, h - top - pad);
+    ctx.save();
+    ctx.fillStyle = palette.border + '44';
+    ctx.fillRect(pad, top, splitW, bodyH);
+    const vizX = pad + splitW + 6;
+    const vizW = Math.max(10, w - vizX - pad);
+    ctx.fillStyle = palette.accent + '28';
+    ctx.fillRect(vizX, top, vizW, Math.max(8, bodyH * 0.44));
+    ctx.fillStyle = palette.border + '55';
+    ctx.fillRect(vizX, top + bodyH * 0.5, vizW, Math.max(6, bodyH * 0.46));
     ctx.restore();
     return;
   }

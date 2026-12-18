@@ -16,6 +16,8 @@ import * as Automerge from '@automerge/automerge/slim';
 import { textColorRanges, colorRangesFromDoc } from '../content/textColors.js';
 import { loadItemDoc } from '../host/hostOperations.js';
 import { isValidWorkspacePath } from '../ide/ideModel.js';
+import { validAgentRulesItem } from '../agentRules/agentRulesModel.js';
+import { validCodeVizItem } from '../codeViz/codeVizModel.js';
 import { validateCircuit } from '../logic/simulator.js';
 import { validGraphItem } from '../graph/graphModel.js';
 import { validCadItem } from '../cad/cadModel.js';
@@ -24,8 +26,8 @@ import { ASSEMBLY_ROLES, assemblyProblem } from '../assembly/assemblyModel.js';
 import { MAX_WAYPOINTS, validWaypoints } from '../connectors/waypoints.js';
 
 const KINDS = new Set(['frame','portfolio','project','text', 'note', 'code', 'math', 'shape', 'table', 'chart', 'question', 'value', 'image', 'link', 'connector', 'stroke', 'pdf', 'user-group']);
-const NUMBERS = new Set(['timerDuration','timerRemaining','timerDeadline','order','valueNumber','valueMin','valueMax','valueStep','pdfPage','questionMaxScore', 'questionScore', 'shadowBlur', 'shadowOpacity', 'shadowOffsetX', 'shadowOffsetY', 'depth', 'x', 'y', 'width', 'height', 'rotation', 'fontSize', 'strokeWidth', 'bend', 'opacity', 'contentScale', 'contentScaleX', 'contentScaleY', 'bendPointCount', 'headSize', 'vertexCount', 'fillOpacity', 'sketchFillOpacity']);
-const CONTAINER_STRINGS = ['containerName', 'containerCommand', 'containerEnv'], IMAGE_STRINGS = ['imageSource', 'imageName', 'dockerfile'], IDE_STRINGS = ['ideTitle', 'ideRootPath', 'ideOpenPath'];
+const NUMBERS = new Set(['vizStep','timerDuration','timerRemaining','timerDeadline','order','valueNumber','valueMin','valueMax','valueStep','pdfPage','questionMaxScore', 'questionScore', 'shadowBlur', 'shadowOpacity', 'shadowOffsetX', 'shadowOffsetY', 'depth', 'x', 'y', 'width', 'height', 'rotation', 'fontSize', 'strokeWidth', 'bend', 'opacity', 'contentScale', 'contentScaleX', 'contentScaleY', 'bendPointCount', 'headSize', 'vertexCount', 'fillOpacity', 'sketchFillOpacity']);
+const CONTAINER_STRINGS = ['containerName', 'containerCommand', 'containerEnv'], IMAGE_STRINGS = ['imageSource', 'imageName', 'dockerfile'], IDE_STRINGS = ['ideTitle', 'ideRootPath', 'ideOpenPath'], AGENT_RULES_STRINGS = ['agentRulesTitle', 'agentRulesRoot', 'agentRulesActivePath', 'agentRulesDefaultMode'], CODE_VIZ_STRINGS = ['vizTitle', 'vizLanguage', 'vizPreset', 'vizCode', 'vizTab'];
 // Network objects: which settings each role may carry (networkName is shared).
 const NETWORK_STRINGS = { 'network-switch': ['networkCidr'], 'network-router': [], 'network-lb': ['lbAlgorithm', 'lbPorts'], 'network-acl': ['aclDefault', 'aclRules'] };
 const NETWORK_BOOLEANS = { 'network-router': ['routerNat'], 'network-lb': ['lbHealth'] };
@@ -34,10 +36,10 @@ const PAAS_LIMITS = { paasPort: [1,65535], paasRoute: [1024,65535], paasMemory: 
 const KUBE_FIELDS = { 'kube-deployment': ['kubeName', 'kubeCommand', 'kubeEnv', 'kubeReplicas', 'kubePort'], 'kube-service': ['kubeName', 'kubePort', 'kubeTargetPort'], 'kube-pod': ['kubeName', 'kubeCommand', 'kubeEnv', 'kubePort'] };
 const KUBE_STRINGS = { kubeName: 80, kubeCommand: 4096, kubeEnv: 40000 }, KUBE_NUMBERS = { kubeReplicas: 12, kubePort: 65535, kubeTargetPort: 65535 };
 const NETWORK_ROLE_NAMES = Object.keys(NETWORK_STRINGS);
-const STRINGS = new Set(['paasEnv', ...CONTAINER_STRINGS, ...IMAGE_STRINGS, ...IDE_STRINGS, ...Object.keys(KUBE_STRINGS), 'networkName', ...Object.values(NETWORK_STRINGS).flat(), 'graphMode', 'valueType','valueText','questionType', 'questionPrompt', 'questionAnswer', 'questionFeedback', 'questionVersion', 'questionGradedVersion', 'kind', 'text', 'code', 'formula', 'format', 'filename', 'language', 'shapeType', 'visualStyle', 'volumeStyle', 'chartType', 'color', 'fill', 'groupId', 'src', 'url', 'title', 'mediaType', 'from', 'to', 'fromPort', 'toPort', 'startHead', 'endHead', 'brush', 'embedUrl', 'videoId', 'renderMode', 'label', 'labelMode', 'groupTitle', 'thumbnail', 'cornerStyle', 'runtimeRole','notebookId','channelType','name','categoryId']);
+const STRINGS = new Set(['paasEnv', 'frameEnv', ...CONTAINER_STRINGS, ...IMAGE_STRINGS, ...IDE_STRINGS, ...AGENT_RULES_STRINGS, ...CODE_VIZ_STRINGS, ...Object.keys(KUBE_STRINGS), 'networkName', ...Object.values(NETWORK_STRINGS).flat(), 'graphMode', 'valueType','valueText','questionType', 'questionPrompt', 'questionAnswer', 'questionFeedback', 'questionVersion', 'questionGradedVersion', 'kind', 'text', 'code', 'formula', 'format', 'filename', 'language', 'shapeType', 'visualStyle', 'volumeStyle', 'chartType', 'color', 'fill', 'groupId', 'src', 'url', 'title', 'mediaType', 'from', 'to', 'fromPort', 'toPort', 'startHead', 'endHead', 'brush', 'embedUrl', 'videoId', 'renderMode', 'label', 'labelMode', 'groupTitle', 'thumbnail', 'cornerStyle', 'runtimeRole','notebookId','channelType','name','categoryId']);
 // Assembly objects: orders and their products, belts and placers (assemblyModel.js checks them).
 const ASSEMBLY_FIELDS = ['assemblyLanguage', 'assemblyOrders', 'assemblyProduct', 'conveyorSpeed', 'layoutMode', 'layoutColumns', 'layoutGap', 'layoutFit'];
-const FIELDS = new Set(['circuit', 'waypoints', ...Object.keys(PAAS_LIMITS), ...ASSEMBLY_FIELDS, 'frameId','frameRoles','animationPriority','frameOrder','frameLinkPriority','portfolioCursor','animation','animationPlayback','portfolioPages','portfolioDescription',...PROJECT_FIELDS,...NUMBERS, ...STRINGS, 'notebookCells','notebookResults','notebookCellIds','notebookCell','notebookResult','valueOptions', 'mediaState', 'mediaLoop', 'runtimeState', 'permission', 'points', 'rows', 'columns', 'simulatePressure', 'complete', 'strokeEnabled', 'shadowEnabled', 'locked', 'imageFrameEnabled', 'bendPoints', 'members', 'textColors', 'runtimeResults', 'questionOptions', 'questionSubmitted', 'containerState', 'imageState', 'networkState', 'kubeState', ...Object.keys(KUBE_NUMBERS), ...Object.values(NETWORK_BOOLEANS).flat(), 'ideOpenTabs', 'graphExpressions', 'graphView', 'cadShapes', 'cadView']);
+const FIELDS = new Set(['circuit', 'waypoints', ...Object.keys(PAAS_LIMITS), ...ASSEMBLY_FIELDS, 'frameId','frameRoles','animationPriority','frameOrder','frameLinkPriority','portfolioCursor','animation','animationPlayback','portfolioPages','portfolioDescription',...PROJECT_FIELDS,...NUMBERS, ...STRINGS, 'notebookCells','notebookResults','notebookCellIds','notebookCell','notebookResult','valueOptions', 'mediaState', 'mediaLoop', 'runtimeState', 'permission', 'points', 'rows', 'columns', 'simulatePressure', 'complete', 'strokeEnabled', 'shadowEnabled', 'locked', 'imageFrameEnabled', 'bendPoints', 'members', 'textColors', 'runtimeResults', 'questionOptions', 'questionSubmitted', 'containerState', 'imageState', 'networkState', 'kubeState', ...Object.keys(KUBE_NUMBERS), ...Object.values(NETWORK_BOOLEANS).flat(), 'ideOpenTabs', 'agentRulesFiles', 'graphExpressions', 'graphView', 'cadShapes', 'cadView']);
 export const CANVAS_ITEM_FIELDS = new Set([...FIELDS].filter(field => field !== 'textColors'));
 const unsafeId = id => !id || ['__proto__', 'constructor', 'prototype'].includes(id);
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -109,7 +111,7 @@ export function exportManifest(items) {
 function validateItem(id, item) {
   if (unsafeId(id) || !plain(item)) fail(`${id}: 올바른 객체 ID와 객체 정의가 필요합니다.`);
   for(const key of ['frameId','animationPriority','frameOrder','frameLinkPriority'])if(item[key]!==undefined&&!validFrameField(key,item[key]))fail(`${id}: 프레임 또는 우선순위 설정을 확인해주세요.`);
-  if(item.kind==='frame'&&!validFrame(item))fail(`${id}: 프레임 설정을 확인해주세요.`);
+  if(item.kind==='frame'&&!validFrame(item)||item.kind!=='frame'&&item.frameEnv!==undefined)fail(`${id}: 프레임 설정을 확인해주세요.`);
   if(item.portfolioCursor!==undefined&&(item.kind!=='portfolio'||!validCursor(item.portfolioCursor)))fail(`${id}: 발표 진행 정보를 확인해주세요.`);
   if(item.animation!==undefined&&!validAnimation(item.animation))fail(`${id}: 애니메이션 설정을 확인해주세요.`);
   if(item.animationPlayback!==undefined&&!validPlayback(item.animationPlayback))fail(`${id}: 애니메이션 재생 정보를 확인해주세요.`);
@@ -183,13 +185,17 @@ function validateItem(id, item) {
   if (item.ideRootPath != null && (item.ideRootPath.length > 512 || !isValidWorkspacePath(item.ideRootPath))) fail(`${id}.ideRootPath: 올바른 워크스페이스 경로가 필요합니다.`);
   if (item.ideOpenPath != null && item.ideOpenPath !== '' && (item.ideOpenPath.length > 512 || !isValidWorkspacePath(item.ideOpenPath))) fail(`${id}.ideOpenPath: 올바른 워크스페이스 파일 경로가 필요합니다.`);
   if (item.ideOpenTabs != null && (!Array.isArray(item.ideOpenTabs) || item.ideOpenTabs.length > 16 || item.ideOpenTabs.some(tab => typeof tab !== 'string' || tab.length > 512 || !isValidWorkspacePath(tab)))) fail(`${id}.ideOpenTabs: 올바른 열린 파일 경로 목록이 필요합니다.`);
+  if ((AGENT_RULES_STRINGS.some(field => item[field] !== undefined) || item.agentRulesFiles !== undefined) && item.runtimeRole !== 'agent-rules') fail(`${id}: 에이전트 규칙 설정은 에이전트 규칙 객체에만 둘 수 있습니다.`);
+  if (item.runtimeRole === 'agent-rules' && !validAgentRulesItem(item)) fail(`${id}: 올바른 에이전트 규칙 디렉터리 및 문서 데이터가 필요합니다.`);
+  if ((CODE_VIZ_STRINGS.some(field => item[field] !== undefined) || item.vizStep !== undefined) && item.runtimeRole !== 'code-viz') fail(`${id}: 코드 시각화 설정은 코드 시각화 객체에만 둘 수 있습니다.`);
+  if (item.runtimeRole === 'code-viz' && !validCodeVizItem(item)) fail(`${id}: 올바른 코드·증명 시각화 데이터가 필요합니다.`);
   if ((item.graphMode !== undefined || item.graphExpressions !== undefined || item.graphView !== undefined) && item.runtimeRole !== 'graph') fail(`${id}: 수식 그래프 설정은 그래프 객체에만 둘 수 있습니다.`);
   if (item.runtimeRole === 'graph' && !validGraphItem(item)) fail(`${id}: 올바른 수식 그래프 데이터가 필요합니다.`);
   if ((item.cadShapes !== undefined || item.cadView !== undefined) && item.runtimeRole !== 'cad-3d') fail(`${id}: 3D 모델링 설정은 3D 모델링 객체에만 둘 수 있습니다.`);
   if (item.runtimeRole === 'cad-3d' && !validCadItem(item)) fail(`${id}: 올바른 3D 모델링 데이터가 필요합니다.`);
   const assembly = assemblyProblem(item);
   if (assembly) fail(`${id}: ${assembly}`);
-  if (item.runtimeRole != null && (item.kind !== 'shape' || !['executor', 'output', 'terminal','notebook','notebook-cell','timer','container','container-image','logic-lab','paas-app',...NETWORK_ROLE_NAMES,...Object.keys(KUBE_FIELDS),...ASSEMBLY_ROLES,'ide','graph','cad-3d'].includes(item.runtimeRole))) fail(`${id}.runtimeRole: 도형에서 지원하는 실행 객체 종류를 선택해주세요.`);
+  if (item.runtimeRole != null && (item.kind !== 'shape' || !['executor', 'output', 'terminal','notebook','notebook-cell','timer','container','container-image','logic-lab','paas-app',...NETWORK_ROLE_NAMES,...Object.keys(KUBE_FIELDS),...ASSEMBLY_ROLES,'ide','agent-rules','code-viz','graph','cad-3d'].includes(item.runtimeRole))) fail(`${id}.runtimeRole: 도형에서 지원하는 실행 객체 종류를 선택해주세요.`);
   if (item.kind === 'question' && !validQuestion(item)) fail(`${id}: 올바른 문제·답안·수동 채점 데이터가 필요합니다.`);
   if (item.kind === 'chart') {
     if (!CHART_TYPES.includes(item.chartType)) fail(`${id}.chartType: 지원하는 그래프 종류가 필요합니다.`);

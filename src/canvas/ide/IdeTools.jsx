@@ -37,10 +37,17 @@ export function IdeDialog({ title, close, children }) {
 export function OpenPath({ root, store, folder, openFolder, openFile, close }) {
   const [path, setPath] = useState(root === '/' ? '/' : root + '/');
   const [entries, setEntries] = useState([]);
+  const [selected, setSelected] = useState('');
+  const navigate = value => {
+    setSelected('');
+    setPath(value);
+    setError('');
+  };
   const [error, setError] = useState('');
   const dir = path.slice(0, path.lastIndexOf('/') + 1) || '/';
   useEffect(() => {
     let live = true;
+    setEntries([]);
     const parent = dir.slice(0, -1) || '/';
     if (!isValidWorkspacePath(parent)) return;
     store
@@ -73,7 +80,7 @@ export function OpenPath({ root, store, folder, openFolder, openFile, close }) {
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          submit(path);
+          submit(selected || path);
         }}
       >
         <label>
@@ -81,33 +88,43 @@ export function OpenPath({ root, store, folder, openFolder, openFile, close }) {
           <input
             name="workspacePath"
             autoFocus
-            value={path}
-            onChange={(e) => {
-              setPath(e.target.value);
-              setError('');
-            }}
+            value={selected || path}
+            onChange={e => navigate(e.target.value)}
           />
         </label>
-        <button className="primary">{ui('열기')}</button>
+        <button className="primary">{ui(folder ? '폴더 선택' : '열기')}</button>
       </form>
       {error && <p role="alert">{error}</p>}
       {dir !== '/' && (
-        <button onClick={() => setPath(dir.slice(0, -1).split('/').slice(0, -1).join('/') + '/')}>
+        <button onClick={() => navigate(dir.slice(0, -1).split('/').slice(0, -1).join('/') + '/')}>
           {ui('↑ 상위 폴더')}
         </button>
       )}
       {entries
         .filter((e) => e.path.startsWith(path) && (!folder || e.type === 'directory'))
-        .map((e) => (
-          <button
-            className="entry"
-            key={e.path}
-            onClick={() => (e.type === 'directory' ? setPath(e.path + '/') : submit(e.path))}
-          >
-            {e.type === 'directory' ? '▸ ' : '📄 '}
-            {e.name}
-          </button>
-        ))}
+        .map(entry => {
+          const isDir = entry.type === 'directory';
+          const enter = () => navigate(entry.path + '/');
+          return (
+            <div className="ide-path-entry" key={entry.path}>
+              <button type="button" className="entry"
+                aria-pressed={folder ? selected === entry.path : undefined}
+                onClick={() => {
+                  if (!isDir) return submit(entry.path);
+                  if (!folder) return enter();
+                  setError('');
+                  setSelected(entry.path);
+                }}
+                onDoubleClick={folder ? enter : undefined}>
+                {isDir ? '📁 ' : '📄 '}{entry.name}
+              </button>
+              {folder && (
+                <button type="button" onClick={enter} title={ui('폴더 열기')}
+                  aria-label={ui('폴더 열기') + ' ' + entry.name}>›</button>
+              )}
+            </div>
+          );
+        })}
     </IdeDialog>
   );
 }

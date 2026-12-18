@@ -4,11 +4,12 @@ import {FitAddon} from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import {ui} from '../../i18n/locale.js';
 import {useUiLocale} from '../../i18n/useUiLocale.js';
+import TerminalTitle from './TerminalTitle.jsx';
 import './terminal.css';
 import {objectFontSize,MIN_OBJECT_FONT_SIZE,MAX_OBJECT_FONT_SIZE} from '../objectSize.js';
 import {correctTerminalCoordinates} from './terminalCoordinates.js';
 
- export default function TerminalObject({id,item,store,selected,canExecute}) {
+ export default function TerminalObject({id,item,store,selected,canExecute,onTitleChange,defaultTitle}) {
   useUiLocale();
   const root=useRef(null),session=useRef(null),latest=useRef({store,selected,canExecute});latest.current={store,selected,canExecute};
   const [state,setState]=useState('disconnected'),[error,setError]=useState(''),[account,setAccount]=useState(null);
@@ -102,7 +103,7 @@ import {correctTerminalCoordinates} from './terminalCoordinates.js';
 
  };
   return <div className="canvas-terminal" data-terminal-state={state} data-terminal-role="learning">
-  <header><strong>›_ {ui('학습용 VM 터미널')}</strong>{account?.exists&&<span className="canvas-terminal-account" data-admin={account.isAdmin?'true':'false'}><code>{account.username}</code></span>}<span role="status">{ui(state==='connected'?'연결됨':state==='connecting'?'연결 중':state==='exited'?'종료됨':state==='error'?'연결 오류':'연결 해제')}</span>
+  <header><TerminalTitle title={item.title} fallback={defaultTitle || ('›_ ' + ui('학습용 VM 터미널'))} onChange={onTitleChange}/>{account?.exists&&<span className="canvas-terminal-account" data-admin={account.isAdmin?'true':'false'}><code>{account.username}</code></span>}<span role="status">{ui(state==='connected'?'연결됨':state==='connecting'?'연결 중':state==='exited'?'종료됨':state==='error'?'연결 오류':'연결 해제')}</span>
    {store.getTerminalAccount&&store.openTerminalAccountModal&&<button data-object-action="terminal-account" disabled={!canExecute||state==='connecting'} onPointerDown={e=>e.stopPropagation()} onClick={()=>void openAccountSettings()}>{ui('계정')}</button>}
    {['disconnected','error','exited'].includes(state)?<button data-object-action="terminal" disabled={!canExecute} onPointerDown={e=>e.stopPropagation()} onClick={async()=>{await disconnect(false);void connect();}}>{ui('연결')}</button>:<button data-object-action="terminal" onPointerDown={e=>e.stopPropagation()} onClick={()=>void disconnect()}>{ui('연결 종료')}</button>}
   </header>

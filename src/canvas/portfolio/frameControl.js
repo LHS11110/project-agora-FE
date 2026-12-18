@@ -1,23 +1,15 @@
 import ItemSubset from '../ItemSubset.js';
 import { buildPhase, containerPhase, isBusy, isContainer } from '../containers/containerModel.js';
 import { ui } from '../../i18n/locale.js';
+import { isBlueprintCode } from '../runtime/blueprintGraph.js';
+import { entriesInFrame } from './frameContents.js';
+import { parseFrameEnv } from './frameEnvironment.js';
 import { hasFrameControls, hasFrameRole } from './frameModel.js';
 
-// A frame can act on what lies inside it: its range is what is drawn, so an object
-// belongs to it while the object's centre is within the frame.
-const PARALLEL = 3;
-const NOT_STATEFUL = new Set(['portfolio', 'channel']);
-const EMPTY = Object.freeze({ containers: [], total: 0, running: 0, busy: 0, objects: { total: 0, locked: 0, hidden: 0 }, build: null, batch: null, message: '' });
+export { entriesInFrame };
 
-/** Spatial index entries whose centre is inside `frame`. `query`: bounds → entries. */
-export function entriesInFrame(frameId, frame, query) {
-  const area = { minX: frame.x, minY: frame.y, maxX: frame.x + frame.width, maxY: frame.y + frame.height };
-  return query(area).filter(({ id, item, bounds }) => {
-    if (!item || !bounds || String(id) === String(frameId) || NOT_STATEFUL.has(item.kind)) return false;
-    const x = (bounds.minX + bounds.maxX) / 2, y = (bounds.minY + bounds.maxY) / 2;
-    return x >= area.minX && x <= area.maxX && y >= area.minY && y <= area.maxY;
-  });
-}
+const PARALLEL = 3;
+const EMPTY = Object.freeze({ containers: [], total: 0, running: 0, busy: 0, objects: { total: 0, locked: 0, hidden: 0 }, build: null, env: null, batch: null, message: '' });
 
 const nameOf = item => item?.containerName || ui('컨테이너');
 
@@ -41,6 +33,10 @@ function summarize(frameId, frame, query, isHidden, builds) {
       problem: plan?.entries.length && plan.problem ? ui(plan.problem, plan.problemValues) : '', notes: (plan?.notes || []).map(note => ui(note.text, note.values)),
       entries: (plan?.entries || []).map(({ id, name, language, role }) => ({ id, name, language, role, ...(role === 'step' ? { order: ++order } : {}) })),
     };
+  }
+  if (hasFrameRole(frame, 'env')) {
+    const { variables, problem } = parseFrameEnv(frame.frameEnv), codes = entries.filter(({ item }) => isBlueprintCode(item));
+    view.env = { names: Object.keys(variables), problem, codes: codes.length, languages: [...new Set(codes.map(({ item }) => item.language || 'javascript'))].sort() };
   }
   return view;
 }

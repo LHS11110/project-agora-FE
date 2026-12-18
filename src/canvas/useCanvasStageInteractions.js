@@ -454,13 +454,13 @@ export function useCanvasStageInteractions(options) {
       event.preventDefault();
       return;
     }
-    if (clickedEmptySpace) {
+    if (clickedEmptySpace || isBoxCreationTool(activeTool)) {
       finishEditing();
       setConnectionStartId(null);
     }
     if (event.button === 1 || spacePressedRef.current) { startPan(event); return; }
     if (activeTool === 'select' && clickedEmptySpace) { startMarqueeSelection(event); return; }
-    if (!canvasSnapshotLoadedRef.current || (!['pen', 'laser', 'anchor'].includes(activeTool) && event.target.closest?.('.canvas-object'))) return;
+    if (!canvasSnapshotLoadedRef.current || (!['pen', 'laser', 'anchor'].includes(activeTool) && !isBoxCreationTool(activeTool) && event.target.closest?.('.canvas-object'))) return;
     if (activeTool === 'anchor') { event.preventDefault(); const point = pointerPosition(event); window.dispatchEvent(new CustomEvent('canvas-open-anchors', { detail: { point: { x: point.x * boardSize.width - boardSize.width / 2, y: point.y * boardSize.height - boardSize.height / 2 } } })); setActiveTool('select'); return; }
     if (activeTool === 'eraser') {
       event.preventDefault();

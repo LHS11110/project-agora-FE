@@ -61,6 +61,8 @@ body .home-scroll-header nav a {font-size:13px;color:var(--fl-secondary);}
 body .home-scroll-header nav a:hover {color:var(--fl-accent);}
 body .home-header-login {background:var(--fl-ink);border-radius:7px;padding:10px 15px;color:#fff;font-size:12px;}
 body .home-header-actions {gap:15px;}
+/* The nav with this link is hidden on phones, so the tutorial gets its own link there. */
+body .home-header-tutorial {display:none;font-size:13px;font-weight:600;color:var(--fl-ink);white-space:nowrap;}
 body .home-scroll-hero {display:block;min-height:0;padding:75px 0 0;}
 body .home-hero-copy {max-width:800px;margin:0 auto;text-align:center;}
 body .home-product-pill {display:inline-flex;align-items:center;gap:9px;border:1px solid #e4dff8;background:#faf9ff;border-radius:30px;padding:6px 12px 6px 7px;color:#655786;font-size:11px;}
@@ -447,6 +449,7 @@ body .tutorial-footnote {background:#faf9fc;border-color:var(--fl-border);color:
  body .home-container {width:calc(100% - 40px);}
  body .home-scroll-header>.home-container {min-height:68px;gap:12px;}
  body .home-scroll-header nav {display:none;}
+ body .home-header-tutorial {display:inline-block;padding:8px 0;}
  body .home-header-actions {gap:10px;}
  body .home-header-login {font-size:11px;gap:7px;padding:9px 11px;}
  body .home-scroll-hero {padding-top:48px;}

@@ -17,6 +17,7 @@ import { rotateGroup } from './groupGeometry.js';
 import { inheritConnectorObjectSize } from './connectors/objectMetrics.js';
 import { boxFromBounds, GUIDE_SNAP_PX, nearestCandidates, resolveAlignment, unionBoxes } from './alignmentGuides.js';
 import { moveAnchor } from './sync/liveMove.js';
+import { isBoxCreationTool } from './objectCreation.js';
 import { OUTLINE_SELECTION_LIMIT, selectionBox } from './wgpu/moveGroups.js';
 // A drag of more objects than this is never redrawn item by item while it moves: a
 // connector with only one end moving is hidden until the drop instead.
@@ -79,7 +80,8 @@ export function useCanvasObjectInteractions(options) {
     if (event.button === 1 || spacePressedRef.current) { startPan(event); return; }
     if (event.button !== 0) return;
     const objectElement = event.currentTarget.closest?.('.canvas-object') || event.currentTarget;
-    if (activeTool === 'pen' || activeTool === 'laser') {
+    if (activeTool === 'pen' || activeTool === 'laser' || isBoxCreationTool(activeTool)) {
+      if (activeTool !== 'pen' && activeTool !== 'laser') return;
       if (event.target.closest('button, input, textarea, select')) event.stopPropagation();
       return;
     }

@@ -2,7 +2,7 @@ import { resolveBlueprint, resolveCode } from './blueprintGraph.js';
 import { contentSource } from '../content/contentPresentation.js';
 import { runBlueprint } from './runBlueprint.js';
 
-export function createBlueprintStore({ getItems, execute, saveOutput, saveState, saveValue }) {
+export function createBlueprintStore({ getItems, execute, saveOutput, saveState, saveValue, environmentOf }) {
   const states = new Map(), listeners = new Map();
   let active = null, disposed = false, activity = null;
   const activityListeners = new Set();
@@ -73,7 +73,7 @@ export function createBlueprintStore({ getItems, execute, saveOutput, saveState,
           while (records.length > 32 || new TextEncoder().encode(JSON.stringify(records)).length > 524288) records.shift();
           output.set(outputId, records);
           if (!saveOutput(outputId, records)) throw new Error('실행 결과를 저장하지 못했습니다. 연결을 확인하세요.');
-        },{codeOnly,buildOnly,
+        },{codeOnly,buildOnly,environmentOf,
           onStep: step => {
             publish(step.codeId,{...states.get(step.codeId),running:true,status:'running'});
             if(!codeOnly)publish(id,{running:true,status:'running',phase,runId});

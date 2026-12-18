@@ -595,15 +595,21 @@
 
 .channel-voice-grid {
   flex: 1;
-  min-height: 0;
+  min-height: 150px;
   overflow: auto;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  align-content: center;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: safe center;
+  padding: 8px;
   gap: 16px;
 }
 
 .voice-stage-card {
+  flex: 0 1 260px;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -627,11 +633,8 @@
   font-size: 24px;
 }
 
-.voice-stage-initial {
-  font-weight: 700;
-}
-
 .voice-stage-card-foot {
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -639,6 +642,10 @@
 }
 
 .voice-stage-card-foot strong {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 14px;
 }
 
@@ -680,6 +687,7 @@
 }
 
 .voice-stage-peer-controls input[type="range"] {
+  min-width: 0;
   flex: 1;
 }
 
@@ -698,7 +706,6 @@
 }
 
 .channel-voice-empty {
-  grid-column: 1 / -1;
   text-align: center;
   max-width: 420px;
   margin: auto;
@@ -969,9 +976,4 @@
   .channel-voice-stage { padding: 12px; }
   .channel-voice-stage-controls { padding: 8px; gap: 6px; }
   .channel-empty-welcome { padding: 24px 12px; }
-}
-.channel-voice-grid {
-  min-height: 150px;
-  align-content: safe center;
-  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
 }

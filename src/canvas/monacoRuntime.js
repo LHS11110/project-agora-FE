@@ -1,5 +1,6 @@
 import 'monaco-editor/editor/contrib/suggest/browser/suggestController.js';
 import 'monaco-editor/editor/contrib/snippet/browser/snippetController2.js';
+import 'monaco-editor/editor/contrib/codelens/browser/codeLensCache.js';
 // The editor's right-click menu (with the collaborative Undo action) is a
 // separate contribution that editor.api.js does not include.
 import 'monaco-editor/editor/contrib/contextmenu/browser/contextmenu.js';

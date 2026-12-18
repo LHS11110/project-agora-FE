@@ -8,6 +8,7 @@ import { MessageLinkPreviews } from '../../components/LinkPreview.jsx';
 import MentionComposer from '../comments/MentionComposer.jsx';
 import ChannelList from '../../components/canvas/ChannelList.jsx';
 import ChatMediaAttachments from '../../components/canvas/ChatMediaAttachments.jsx';
+import VoiceProfile from '../voice/VoiceProfile.jsx';
 import VoiceMeter from '../voice/VoiceMeter.jsx';
 import UserAvatar from '../../components/account/UserAvatar.jsx';
 import {
@@ -314,71 +315,28 @@ export default function ChannelServiceView({
 
         <div className="channel-sidebar-scroll">
           {channels && (
-            <>
-              <ChannelList
-                kind="text"
-                channels={filteredTextChannels}
-                categories={channels.categories}
-                activeId={pane === 'text' ? channels.activeText : null}
-                unread={channels.unread}
-                canManage={channels.canManage}
-                groupAccess={channels.groupAccess}
-                onSelect={id => {
+            <ChannelList
+              model={channels}
+              kind={pane}
+              text={filteredTextChannels}
+              voice={filteredVoiceChannels}
+              voiceState={voiceState}
+              onSelect={(type, id) => {
+                setDrawer('');
+                if (type === 'text') channels.selectText(id);
+                else if (voiceState?.active) voiceCall?.join(id);
+                else voiceCall?.setChannel(id);
+                setPane(type);
+              }}
+              onCreate={(type, ...args) => {
+                const ok = channels.create(type, ...args);
+                if (ok) {
                   setDrawer('');
-                  channels.selectText(id);
-                  setPane('text');
-                }}
-                onCreate={(type, name, categoryId, accessGroups) => {
-                  const ok = channels.create(type, name, categoryId, accessGroups);
-                  if (ok) {
-                    setDrawer('');
-                    setPane(type === 'voice' ? 'voice' : 'text');
-                  }
-                  return ok;
-                }}
-                onRename={channels.rename}
-                onUpdateGroups={channels.updateGroups}
-                onDelete={channels.remove}
-                onCreateCategory={channels.createCategory}
-                onRenameCategory={channels.renameCategory}
-                onDeleteCategory={channels.removeCategory}
-                onMoveChannel={channels.moveChannel}
-                onReorderCategory={channels.reorderCategory}
-              />
-
-              <ChannelList
-                kind="voice"
-                channels={filteredVoiceChannels}
-                categories={channels.categories}
-                activeId={pane === 'voice' ? voiceState?.channel : null}
-                joinedId={voiceState?.active ? voiceState.channel : null}
-                members={voiceState?.channelMembers || {}}
-                canManage={channels.canManage}
-                groupAccess={channels.groupAccess}
-                onSelect={id => {
-                  setDrawer('');
-                  if (voiceState?.active) voiceCall?.join(id);
-                  else voiceCall?.setChannel(id);
-                  setPane('voice');
-                }}
-                onCreate={(type, name, categoryId, accessGroups) => {
-                  const ok = channels.create(type, name, categoryId, accessGroups);
-                  if (ok) {
-                    setDrawer('');
-                    setPane(type === 'voice' ? 'voice' : 'text');
-                  }
-                  return ok;
-                }}
-                onRename={channels.rename}
-                onUpdateGroups={channels.updateGroups}
-                onDelete={channels.remove}
-                onCreateCategory={channels.createCategory}
-                onRenameCategory={channels.renameCategory}
-                onDeleteCategory={channels.removeCategory}
-                onMoveChannel={channels.moveChannel}
-                onReorderCategory={channels.reorderCategory}
-              />
-            </>
+                  setPane(type);
+                }
+                return ok;
+              }}
+            />
           )}
         </div>
 
@@ -744,13 +702,13 @@ export default function ChannelServiceView({
                 <article className="voice-stage-card is-self">
                   <div className="voice-stage-avatar-wrap">
                     <VoiceMeter call={voiceCall} self muted={voiceState.muted || voiceState.reconnecting}>
-                      <span className="voice-stage-initial">{(user?.nickname || '?').slice(0, 1).toUpperCase()}</span>
+                      <UserAvatar user={user} token={token} className="voice-profile" />
                     </VoiceMeter>
                   </div>
                   <div className="voice-stage-card-foot">
                     <strong>{user?.nickname || ui('나')} <small>({ui('나')})</small></strong>
                     <span className={`voice-stage-badge${voiceState.muted ? ' is-muted' : ' is-live'}`}>
-                      {ui(voiceState.muted ? '음소거' : voiceState.reconnecting ? '재연결 중' : '말하는 중 가능')}
+                      {ui(voiceState.muted ? '음소거' : voiceState.reconnecting ? '재연결 중' : '참여 중')}
                     </span>
                   </div>
                 </article>
@@ -760,7 +718,7 @@ export default function ChannelServiceView({
                 <article key={peer.peer_id} className="voice-stage-card">
                   <div className="voice-stage-avatar-wrap">
                     <VoiceMeter call={voiceCall} peerId={peer.peer_id} muted={!voiceState.active || peer.voice_muted || voiceState.reconnecting}>
-                      <span className="voice-stage-initial">{(peer.nickname || '?').slice(0, 1).toUpperCase()}</span>
+                      <VoiceProfile peer={peer} participants={settings?.participants?.length ? settings.participants : participants} token={token} />
                     </VoiceMeter>
                   </div>
                   <div className="voice-stage-card-foot">

@@ -13,6 +13,18 @@ test('runs connected code in order and sends output only to connected results', 
   assert.deepEqual(output,[['x','a','first'],['y','a','first'],['y','b','second']]);
 });
 
+test('each code runs with the variables around it, and building asks for none', async () => {
+  const items = { run:{runtimeRole:'executor'}, a:{kind:'code',code:'a',language:'python'}, b:{kind:'code',code:'b',language:'python'}, e1:{kind:'connector',from:'run',to:'a'}, e2:{kind:'connector',from:'run',to:'b'} };
+  const calls = [], execute = async request => { calls.push(request); return { exitCode: 0, output: '' }; }, environmentOf = id => (id === 'a' ? { MODE: 'dev' } : {});
+  await runBlueprint(items, 'run', execute, () => {}, { environmentOf });
+  assert.deepEqual(calls.map(call => call.env), [{ MODE: 'dev' }, undefined]);
+  await runBlueprint(items, 'run', execute, () => {}, { buildOnly: true, environmentOf: () => { throw new Error('unused'); } });
+  assert.equal(calls[2].env, undefined);
+  // Nothing runs, not even the code before it, when a frame's variables cannot be read.
+  await assert.rejects(runBlueprint(items, 'run', execute, () => {}, { environmentOf: id => { if (id === 'b') throw new Error('line 2'); return {}; } }), /line 2/);
+  assert.equal(calls.length, 4);
+});
+
 test('execution failure stops subsequent code and reports only to connected outputs', async () => {
   const items={run:{runtimeRole:'executor'},a:{kind:'code',code:'fail',language:'python'},b:{kind:'code',code:'later',language:'python'},out:{runtimeRole:'output'},
     e1:{kind:'connector',from:'run',to:'a'},e2:{kind:'connector',from:'run',to:'b'},e3:{kind:'connector',from:'a',to:'out'}};

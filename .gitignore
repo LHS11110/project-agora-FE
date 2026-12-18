@@ -73,3 +73,6 @@ docs/performance/traces/
 Trace-*.json
 Trace-*.json.gz
 *.cpuprofile
+
+# Local agent WebGPU rules
+.agents/rules/webgpu-canvas.md

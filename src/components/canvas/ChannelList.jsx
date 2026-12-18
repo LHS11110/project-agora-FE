@@ -5,6 +5,7 @@ import {
   CHANNEL_NAME_LIMIT,
   canRemoveChannelGroup,
   groupChannelsByCategory,
+  mixedChannels,
   normalizeChannelGroupsForSave,
   normalizeChannelName,
   resolveChannelGroupAccess,
@@ -219,40 +220,30 @@ function ChannelNameForm({
   );
 }
 
-/**
- * Discord/Slack-style channel list for chat (kind="text") or calls (kind="voice")
- * with collapsible categories, drag-and-drop organization, unread counts, and live call rosters.
- */
+/** One category tree for both kinds of channel in the canvas and channel service. */
 export default function ChannelList({
-  kind,
-  channels,
-  categories = [],
-  activeId,
-  unread = {},
-  members = {},
-  joinedId = null,
-  canManage = false,
-  groupAccess = null,
-  onSelect,
-  onCreate,
-  onRename,
-  onUpdateGroups,
-  onDelete,
-  onCreateCategory,
-  onRenameCategory,
-  onDeleteCategory,
-  onMoveChannel,
-  onReorderCategory,
+  model, kind, voiceState, onSelect, onCreate,
+  text = model.text, voice = model.voice,
 }) {
   useUiLocale();
+  const {
+    categories = [], unread = {}, canManage, groupAccess,
+    rename: onRename, updateGroups: onUpdateGroups, remove: onDelete,
+    createCategory: onCreateCategory, renameCategory: onRenameCategory,
+    removeCategory: onDeleteCategory, moveChannel: onMoveChannel,
+    reorderCategory: onReorderCategory,
+  } = model;
+  const members = voiceState?.channelMembers || {};
+  const activeId = kind === 'voice' ? voiceState?.channel : model.activeText;
+  const isActive = channel => channel.type === kind && channel.id === activeId;
+  const isJoined = channel => channel.type === 'voice' && voiceState?.active && channel.id === voiceState.channel;
   const [editing, setEditing] = useState(null);
   const [collapsed, setCollapsed] = useState(() => new Set());
   const [dragging, setDragging] = useState(null);
   const [dropTarget, setDropTarget] = useState(null);
 
-  const icon = kind === 'voice' ? 'volume' : 'hash';
-  const label = kind === 'voice' ? ui('통화 채널') : ui('채팅 채널');
-  const grouped = useMemo(() => groupChannelsByCategory(channels, categories), [channels, categories]);
+  const label = ui('채팅 · 통화');
+  const grouped = useMemo(() => groupChannelsByCategory(mixedChannels(text, voice), categories), [text, voice, categories]);
   const allAvailableGroups = useMemo(
     () => (groupAccess ? resolveChannelGroupAccess(groupAccess).available : []),
     [groupAccess],
@@ -283,15 +274,17 @@ export default function ChannelList({
   };
 
   const renderChannelRow = channel => {
-    const active = channel.id === activeId;
-    const count = unread[channel.id] || 0;
+    const active = isActive(channel);
+    const isVoice = channel.type === 'voice';
+    const icon = isVoice ? 'volume' : 'hash';
+    const count = isVoice ? 0 : unread[channel.id] || 0;
     const inCall = members[channel.id] || [];
     const isEditing = editing?.type === 'edit-channel' && editing.id === channel.id;
     const isDropHere = dropTarget?.type === 'channel' && dropTarget.id === channel.id;
 
     if (isEditing) {
       return (
-        <li key={channel.id}>
+        <li key={channel.type + channel.id}>
           <ChannelNameForm
             key={`edit-channel:${channel.id}`}
             initial={channel.name}
@@ -333,8 +326,8 @@ export default function ChannelList({
 
     return (
       <li
-        key={channel.id}
-        className={`channel-row${active ? ' is-active' : ''}${joinedId === channel.id ? ' is-joined' : ''}${isDropHere ? ' is-drop-target' : ''}`}
+        key={channel.type + channel.id}
+        className={`channel-row${active ? ' is-active' : ''}${isJoined(channel) ? ' is-joined' : ''}${isDropHere ? ' is-drop-target' : ''}`}
         draggable={canDrag}
         onDragStart={canDrag ? event => {
           event.stopPropagation();
@@ -362,8 +355,10 @@ export default function ChannelList({
         <button
           type="button"
           className="channel-select"
+          data-channel-type={channel.type}
+          title={isVoice ? ui('통화 채널') : ui('채팅 채널')}
           aria-current={active ? 'true' : undefined}
-          onClick={() => onSelect(channel.id)}
+          onClick={() => onSelect(channel.type, channel.id)}
         >
           <Icon name={icon} size={13} />
           <span className="channel-name">{channel.name}</span>
@@ -381,7 +376,7 @@ export default function ChannelList({
               {count > 99 ? '99+' : count}
             </span>
           )}
-          {kind === 'voice' && inCall.length > 0 && (
+          {isVoice && inCall.length > 0 && (
             <span className="channel-member-count" aria-label={`${ui('통화 참여자')} ${inCall.length}`}>
               {inCall.length}
             </span>
@@ -407,7 +402,7 @@ export default function ChannelList({
             </button>
           </span>
         )}
-        {kind === 'voice' && inCall.length > 0 && (
+        {isVoice && inCall.length > 0 && (
           <ul className="channel-members">
             {inCall.map(member => (
               <li key={member.peer_id}>
@@ -502,15 +497,13 @@ export default function ChannelList({
         const isEditingCat = editing?.type === 'edit-category' && editing.id === category.id;
         const isCreatingInCat = editing?.type === 'new-channel' && editing.categoryId === category.id;
         const isDropHere = dropTarget?.type === 'category' && dropTarget.id === category.id;
-        const collapsedUnread = kind === 'text'
-          ? categoryChannels.reduce((sum, channel) => sum + (channel.id !== activeId ? (unread[channel.id] || 0) : 0), 0)
-          : 0;
-        const collapsedVoiceMembers = kind === 'voice'
-          ? categoryChannels.reduce((sum, channel) => sum + (members[channel.id]?.length || 0), 0)
-          : 0;
-        const hasJoined = kind === 'voice' && categoryChannels.some(channel => channel.id === joinedId);
+        const collapsedUnread = categoryChannels.reduce((sum, channel) =>
+          sum + (channel.type === 'text' && !isActive(channel) ? unread[channel.id] || 0 : 0), 0);
+        const collapsedVoiceMembers = categoryChannels.reduce((sum, channel) =>
+          sum + (channel.type === 'voice' ? members[channel.id]?.length || 0 : 0), 0);
+        const hasJoined = categoryChannels.some(isJoined);
         const visibleChannels = isCollapsed
-          ? categoryChannels.filter(channel => channel.id === activeId || channel.id === joinedId)
+          ? categoryChannels.filter(channel => isActive(channel) || isJoined(channel))
           : categoryChannels;
         const canDragCategory = Boolean(canManage && onReorderCategory);
 

@@ -414,7 +414,8 @@ class GraphWebGpuEngine {
           this.failed = true;
           return false;
         }
-        const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+        const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
+          || await navigator.gpu.requestAdapter();
         if (!adapter) { this.failed = true; return false; }
         const device = await adapter.requestDevice();
         const canvas = document.createElement('canvas');
@@ -433,7 +434,10 @@ class GraphWebGpuEngine {
 
         // Some headless adapters accept a swap chain but drawImage receives blank pixels.
         // Probe the actual compositing path once, before selecting the GPU backend.
-        const probe = document.createElement('canvas').getContext('2d');
+        const probeCanvas = document.createElement('canvas');
+        probeCanvas.width = 2;
+        probeCanvas.height = 2;
+        const probe = probeCanvas.getContext('2d');
         const encoder = device.createCommandEncoder();
         encoder.beginRenderPass({ colorAttachments: [{
           view: context.getCurrentTexture().createView(),
@@ -442,6 +446,8 @@ class GraphWebGpuEngine {
         device.queue.submit([encoder.finish()]);
         probe.drawImage(canvas, 0, 0);
         const pixel = probe.getImageData(0, 0, 1, 1).data;
+        probeCanvas.width = 1;
+        probeCanvas.height = 1;
         if (pixel[0] < 200 || pixel[3] < 200) {
           context.unconfigure();
           device.destroy();

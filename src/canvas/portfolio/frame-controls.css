@@ -43,3 +43,11 @@ pre.frame-build-error{background:#fbeef1}
 .canvas-app-page[data-theme="dark"] .portfolio-controls .frame-build-error{color:#f3b3c1}
 .canvas-app-page[data-theme="dark"] pre.frame-build-error{background:#3a2028}
 .frame-role-controls input[type=checkbox]{flex-shrink:0}
+
+.frame-env-field{display:flex;flex-direction:column;gap:6px;font-size:11px;line-height:1.5}
+.frame-env-field textarea{width:100%;box-sizing:border-box;min-height:110px;padding:8px 10px;border:1px solid var(--line,#ded8eb);border-radius:7px;background:var(--surface,#fff);color:inherit;font:12px/1.6 var(--mono,ui-monospace,monospace);white-space:pre;overflow:auto;resize:vertical}
+.frame-env-usage{display:flex;flex-direction:column;gap:6px;margin:0}
+.frame-env-usage div{display:grid;grid-template-columns:74px minmax(0,1fr);gap:8px;align-items:baseline;font-size:11px}
+.frame-env-usage dt{color:var(--ink-muted,#7a7389)}
+.frame-env-usage dd{min-width:0;margin:0}
+.frame-env-usage code{white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.5 var(--mono,ui-monospace,monospace);user-select:text}

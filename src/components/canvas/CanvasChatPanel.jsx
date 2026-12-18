@@ -52,6 +52,7 @@ function revokeAttachmentPreviews(list) {
 
 const CanvasChatPanel = memo(function CanvasChatPanel({
   token,
+  user,
   voice,
   tab = 'chat',
   onTabChange,
@@ -349,6 +350,26 @@ const CanvasChatPanel = memo(function CanvasChatPanel({
         </div>
       </div>
 
+      {channels && (
+        <ChannelList
+          model={channels}
+          kind={tab === 'voice' ? 'voice' : 'text'}
+          voiceState={voice?.state}
+          voice={voice ? channels.voice : []}
+          onSelect={(type, id) => {
+            if (type === 'text') channels.selectText(id);
+            else if (voice.state.active) voice.call.join(id);
+            else voice.call.setChannel(id);
+            onTabChange?.(type === 'voice' ? 'voice' : 'chat');
+          }}
+          onCreate={(type, ...args) => {
+            const created = channels.create(type, ...args);
+            if (created) onTabChange?.(type === 'voice' ? 'voice' : 'chat');
+            return created;
+          }}
+        />
+      )}
+
       <div
         className={`communication-chat${dragActive ? ' is-drag-over' : ''}`}
         role="tabpanel"
@@ -360,32 +381,6 @@ const CanvasChatPanel = memo(function CanvasChatPanel({
         onDragLeave={handleChatDragLeave}
         onDrop={handleChatDrop}
       >
-        {channels && (
-          <ChannelList
-            kind="text"
-            channels={channels.text}
-            categories={channels.categories}
-            activeId={channels.activeText}
-            unread={channels.unread}
-            canManage={channels.canManage}
-            groupAccess={channels.groupAccess}
-            onSelect={channels.selectText}
-            onCreate={(type, name, categoryId, accessGroups) => {
-              const created = channels.create(type, name, categoryId, accessGroups);
-              if (created && type === 'voice') onTabChange?.('voice');
-              return created;
-            }}
-            onRename={channels.rename}
-            onUpdateGroups={channels.updateGroups}
-            onDelete={channels.remove}
-            onCreateCategory={channels.createCategory}
-            onRenameCategory={channels.renameCategory}
-            onDeleteCategory={channels.removeCategory}
-            onMoveChannel={channels.moveChannel}
-            onReorderCategory={channels.reorderCategory}
-          />
-        )}
-
         <div
           className="message-list"
           ref={list}
@@ -532,35 +527,12 @@ const CanvasChatPanel = memo(function CanvasChatPanel({
         aria-labelledby={`${tabId}-voice-tab`}
         hidden={tab !== 'voice'}
       >
-        {voice && channels && (
-          <ChannelList
-            kind="voice"
-            channels={channels.voice}
-            categories={channels.categories}
-            activeId={voice.state.channel}
-            joinedId={voice.state.active ? voice.state.channel : null}
-            members={voice.state.channelMembers}
-            canManage={channels.canManage}
-            groupAccess={channels.groupAccess}
-            onSelect={id => (voice.state.active ? voice.call.join(id) : voice.call.setChannel(id))}
-            onCreate={(type, name, categoryId, accessGroups) => {
-              const created = channels.create(type, name, categoryId, accessGroups);
-              if (created && type === 'text') onTabChange?.('chat');
-              return created;
-            }}
-            onRename={channels.rename}
-            onUpdateGroups={channels.updateGroups}
-            onDelete={channels.remove}
-            onCreateCategory={channels.createCategory}
-            onRenameCategory={channels.renameCategory}
-            onDeleteCategory={channels.removeCategory}
-            onMoveChannel={channels.moveChannel}
-            onReorderCategory={channels.reorderCategory}
-          />
-        )}
         {voice && (
           <CanvasVoicePanel
             voice={voice}
+            user={user}
+            participants={participants}
+            token={token}
             channelName={channels?.voice.find(channel => channel.id === voice.state.channel)?.name}
           />
         )}

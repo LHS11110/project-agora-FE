@@ -52,6 +52,17 @@ const layout = page => page.evaluate(() => {
 try {
   for (const locale of ['ko', 'en', 'fr', 'ja', 'zh']) {
     const page = await open(1920, 1080, locale);
+    if (locale === 'ko') {
+      const timer = page.locator('.inspector-timer-section');
+      assert.equal(await timer.evaluate(el => el.open), false);
+      for (const expected of [true, false]) {
+        await timer.locator('summary').click();
+        await page.waitForFunction(value => localStorage.getItem('agora_canvas_personal_timer_open') === String(value), expected);
+        await page.reload();
+        await timer.waitFor();
+        assert.equal(await timer.evaluate(el => el.open), expected);
+      }
+    }
     for (const [width, height] of [[1920, 1080], [1680, 950], [1600, 900], [1440, 900], [1280, 800], [1024, 768], [820, 1180], [390, 844]]) {
       await page.setViewportSize({ width, height }); await page.waitForTimeout(250);
       const problems = await layout(page);

@@ -4,6 +4,28 @@ import { isBlueprintCode } from '../runtime/blueprintGraph.js';
 import { canUseCanvas, canUseItem, EXECUTE_DENIED, WRITE_DENIED } from '../permissions/access.js';
 import { isObjectLocked, OBJECT_LOCK_MESSAGE } from '../locks/objectLock.js';
 import {
+  formatJsonRule,
+  ruleFileFormat,
+  serializeMarkdownMatrix,
+  serializeYamlRule,
+} from '../agentRules/agentRulesFormats.js';
+import {
+  DEFAULT_AGENT_RULES_ROOT,
+  createRuleFolder,
+  deleteRuleEntry,
+  describeRuleEntry,
+  findRuleEntry,
+  isAgentRulesObject,
+  joinRulePath,
+  newAgentRulesObject,
+  normalizeAgentRulesFiles,
+  normalizeRulePath,
+  renameRuleEntry,
+  searchRuleFiles,
+  upsertRuleFile,
+} from '../agentRules/agentRulesModel.js';
+import { newCodeVizObject } from '../codeViz/codeVizModel.js';
+import {
   CANVAS_MCP_RESOURCES,
   CANVAS_MCP_TOOLS,
   createMcpRpcDispatcher,
@@ -20,6 +42,8 @@ const DEFAULT_CREATE_FIELDS = Object.freeze({
   chart: { chartType: 'bar', title: 'Chart', columns: ['Label', 'Value'], rows: [['A', '10'], ['B', '20']], x: 240, y: 180, width: 420, height: 280 },
   value: { valueType: 'real', valueNumber: 0, valueMin: 0, valueMax: 100, valueStep: 1, x: 240, y: 180, width: 240, height: 120 },
   terminal: { kind: 'shape', shapeType: 'rectangle', runtimeRole: 'terminal', x: 240, y: 180, width: 672, height: 400 },
+  'agent-rules': { kind: 'shape', shapeType: 'rectangle', runtimeRole: 'agent-rules', ...newAgentRulesObject(), x: 220, y: 160, width: 928, height: 440 },
+  'code-viz': { kind: 'shape', shapeType: 'rectangle', runtimeRole: 'code-viz', ...newCodeVizObject(), x: 200, y: 150, width: 992, height: 480 },
 });
 
 function summarizeObject(id, item, exported) {
@@ -30,6 +54,8 @@ function summarizeObject(id, item, exported) {
     ...(item?.runtimeRole ? { runtimeRole: item.runtimeRole } : {}),
     ...(item?.shapeType ? { shapeType: item.shapeType } : {}),
     ...(item?.title ? { title: item.title } : {}),
+    ...(item?.agentRulesTitle ? { title: item.agentRulesTitle, agentRulesRoot: item.agentRulesRoot || DEFAULT_AGENT_RULES_ROOT, ruleFileCount: Array.isArray(item.agentRulesFiles) ? item.agentRulesFiles.filter(e => e.kind === 'file').length : 0 } : {}),
+    ...(item?.vizLanguage ? { title: item.vizTitle || 'Code & Proof Visualizer', vizLanguage: item.vizLanguage, vizPreset: item.vizPreset || '' } : {}),
     ...(item?.label ? { label: item.label } : {}),
     ...(item?.text ? { textPreview: String(item.text).slice(0, 120) } : {}),
     ...(item?.code ? { codePreview: String(item.code).slice(0, 120) } : {}),
@@ -58,6 +84,12 @@ function readableTextOf(id, item) {
     item?.url,
     item?.groupTitle,
     item?.questionPrompt,
+    item?.agentRulesTitle,
+    item?.agentRulesRoot,
+    ...(Array.isArray(item?.agentRulesFiles) ? item.agentRulesFiles.flatMap(e => [e.path, e.content]) : []),
+    item?.vizTitle,
+    item?.vizLanguage,
+    item?.vizCode,
   ]
     .filter(value => value != null && value !== '')
     .join(' ')
@@ -222,7 +254,13 @@ export function createCanvasMcpEngine(contextProvider) {
       const fields = args.fields && typeof args.fields === 'object' ? args.fields : {};
       const defaults = DEFAULT_CREATE_FIELDS[kind] || { x: 240, y: 180, width: 240, height: 140 };
       const id = args.id ? String(args.id) : makeObjectId(ctx);
-      const base = kind === 'terminal' ? { ...defaults, ...fields, kind: 'shape', runtimeRole: 'terminal' } : { kind, ...defaults, ...fields };
+      const base = kind === 'terminal'
+        ? { ...defaults, ...fields, kind: 'shape', runtimeRole: 'terminal' }
+        : kind === 'agent-rules'
+          ? { ...defaults, ...fields, kind: 'shape', runtimeRole: 'agent-rules' }
+          : kind === 'code-viz'
+            ? { ...defaults, ...fields, kind: 'shape', runtimeRole: 'code-viz' }
+            : { kind, ...defaults, ...fields };
       const preview = ctx.canvasCodeApi.plan({ version: 1, mode: 'merge', items: { [id]: base }, remove: [] });
       const applied = ctx.canvasCodeApi.apply(preview);
       return { id, ...applied };
@@ -393,6 +431,233 @@ export function createCanvasMcpEngine(contextProvider) {
       return { id: key, executed: true, state: ctx.runtimeStore.get(key) };
     }
 
+    if (name === 'canvas_agent_rules') {
+      const op = String(args.operation || '');
+      const readableRuleSets = () => readableEntries(ctx).filter(([, item]) => isAgentRulesObject(item));
+      const resolveRuleSet = (idArg, { writable = false } = {}) => {
+        if (idArg != null && String(idArg).trim()) {
+          const found = writable ? assertWritableObject(ctx, idArg) : assertReadableObject(ctx, idArg);
+          if (!isAgentRulesObject(found.item)) throw new Error(`에이전트 규칙 객체가 아닙니다: ${found.key}`);
+          return found;
+        }
+        const sets = readableRuleSets();
+        if (sets.length === 1) {
+          const [onlyId] = sets[0];
+          return writable ? assertWritableObject(ctx, onlyId) : assertReadableObject(ctx, onlyId);
+        }
+        if (!sets.length) throw new Error('캔버스에 에이전트 규칙 객체가 없습니다.');
+        throw new Error('여러 개의 에이전트 규칙 객체가 있습니다. id를 지정해주세요.');
+      };
+
+      if (op === 'list_sets') {
+        const sets = readableRuleSets().map(([id, item]) => {
+          const files = normalizeAgentRulesFiles(item.agentRulesFiles);
+          return {
+            id,
+            title: item.agentRulesTitle || 'Agent Rules',
+            root: item.agentRulesRoot || DEFAULT_AGENT_RULES_ROOT,
+            defaultMode: item.agentRulesDefaultMode || 'matrix',
+            activePath: item.agentRulesActivePath || '',
+            folderCount: files.filter(e => e.kind === 'folder').length,
+            fileCount: files.filter(e => e.kind === 'file').length,
+            paths: files.map(e => e.path),
+          };
+        });
+        return { count: sets.length, ruleSets: sets };
+      }
+
+      if (op === 'list_files') {
+        const targets = args.id ? [resolveRuleSet(args.id)] : readableRuleSets().map(([key, item]) => ({ key, item }));
+        const prefix = args.prefix ? normalizeRulePath(args.prefix) : '';
+        const fmt = args.format ? String(args.format) : '';
+        const ruleSets = targets.map(({ key, item }) => {
+          const entries = normalizeAgentRulesFiles(item.agentRulesFiles)
+            .filter(entry => {
+              if (prefix && prefix !== '/' && entry.path !== prefix && !entry.path.startsWith(`${prefix}/`)) return false;
+              if (fmt && (entry.kind !== 'file' || ruleFileFormat(entry.path) !== fmt)) return false;
+              return true;
+            })
+            .map(entry => describeRuleEntry(entry, { includeContent: false, includeParsed: false }));
+          return {
+            id: key,
+            title: item.agentRulesTitle || 'Agent Rules',
+            root: item.agentRulesRoot || DEFAULT_AGENT_RULES_ROOT,
+            entries,
+          };
+        });
+        return { count: ruleSets.length, ruleSets };
+      }
+
+      if (op === 'get_file') {
+        if (!args.path) throw new Error('path 문자열이 필요합니다.');
+        const cleanPath = normalizeRulePath(args.path);
+        const candidates = args.id ? [resolveRuleSet(args.id)] : readableRuleSets().map(([key, item]) => ({ key, item }));
+        for (const { key, item } of candidates) {
+          const entry = findRuleEntry(normalizeAgentRulesFiles(item.agentRulesFiles), cleanPath);
+          if (entry && entry.kind === 'file') {
+            return {
+              id: key,
+              title: item.agentRulesTitle || 'Agent Rules',
+              root: item.agentRulesRoot || DEFAULT_AGENT_RULES_ROOT,
+              workspacePath: joinRulePath(item.agentRulesRoot || DEFAULT_AGENT_RULES_ROOT, entry.path),
+              file: describeRuleEntry(entry, { includeContent: true, includeParsed: true }),
+            };
+          }
+        }
+        throw new Error(`규칙 파일을 찾을 수 없습니다: ${cleanPath}`);
+      }
+
+      if (op === 'search') {
+        const query = String(args.query || '');
+        const targets = args.id ? [resolveRuleSet(args.id)] : readableRuleSets().map(([key, item]) => ({ key, item }));
+        const matches = targets.flatMap(({ key, item }) =>
+          searchRuleFiles(item.agentRulesFiles, query).map(file => ({
+            id: key,
+            title: item.agentRulesTitle || 'Agent Rules',
+            root: item.agentRulesRoot || DEFAULT_AGENT_RULES_ROOT,
+            ...file,
+          })),
+        );
+        return { query, count: matches.length, matches };
+      }
+
+      if (op === 'export_bundle') {
+        const targets = args.id ? [resolveRuleSet(args.id)] : readableRuleSets().map(([key, item]) => ({ key, item }));
+        const filesMap = {};
+        const summaryBlocks = [];
+        const ruleSets = targets.map(({ key, item }) => {
+          const root = item.agentRulesRoot || DEFAULT_AGENT_RULES_ROOT;
+          const entries = normalizeAgentRulesFiles(item.agentRulesFiles);
+          const files = entries
+            .filter(e => e.kind === 'file')
+            .map(entry => {
+              const fullPath = joinRulePath(root, entry.path);
+              filesMap[fullPath] = entry.content || '';
+              summaryBlocks.push(`<!-- ${fullPath} -->\n${entry.content || ''}`);
+              return {
+                workspacePath: fullPath,
+                ...describeRuleEntry(entry, { includeContent: true, includeParsed: true }),
+              };
+            });
+          return {
+            id: key,
+            title: item.agentRulesTitle || 'Agent Rules',
+            root,
+            defaultMode: item.agentRulesDefaultMode || 'matrix',
+            activePath: item.agentRulesActivePath || '',
+            folders: entries.filter(e => e.kind === 'folder').map(e => e.path),
+            files,
+          };
+        });
+        return {
+          count: ruleSets.length,
+          ruleSets,
+          filesByWorkspacePath: filesMap,
+          combinedText: summaryBlocks.join('\n\n'),
+        };
+      }
+
+      if (op === 'create_set') {
+        assertWritableCanvas(ctx);
+        if (!ctx.canvasCodeApi?.plan || !ctx.canvasCodeApi?.apply) throw new Error('매니페스트 적용 기능이 연결되지 않았습니다.');
+        const id = args.id ? String(args.id) : makeObjectId(ctx);
+        const definition = {
+          kind: 'shape',
+          shapeType: 'rectangle',
+          runtimeRole: 'agent-rules',
+          ...newAgentRulesObject({
+            title: args.title,
+            root: args.root,
+            defaultMode: args.defaultMode,
+          }),
+          x: Number.isFinite(args.x) ? args.x : 220,
+          y: Number.isFinite(args.y) ? args.y : 160,
+          width: Number.isFinite(args.width) ? args.width : 928,
+          height: Number.isFinite(args.height) ? args.height : 440,
+          ...(ctx.permission != null ? { permission: ctx.permission } : {}),
+        };
+        const preview = ctx.canvasCodeApi.plan({ version: 1, mode: 'merge', items: { [id]: definition }, remove: [] });
+        return { id, ...ctx.canvasCodeApi.apply(preview) };
+      }
+
+      if (op === 'upsert_file') {
+        if (!args.path) throw new Error('path 문자열이 필요합니다.');
+        if (!ctx.canvasCodeApi?.plan || !ctx.canvasCodeApi?.apply) throw new Error('매니페스트 적용 기능이 연결되지 않았습니다.');
+        const { key, item } = resolveRuleSet(args.id, { writable: true });
+        const cleanPath = normalizeRulePath(args.path);
+        const fmt = ruleFileFormat(cleanPath);
+        let content;
+        let mode = args.mode;
+        if (args.matrix && typeof args.matrix === 'object') {
+          content = serializeMarkdownMatrix(args.matrix);
+          mode = mode || 'matrix';
+        } else if (args.data !== undefined && (fmt === 'json' || fmt === 'yaml')) {
+          content = fmt === 'json' ? formatJsonRule(args.data) : serializeYamlRule(args.data);
+        } else if (typeof args.content === 'string') {
+          content = args.content;
+        } else {
+          throw new Error('content, matrix 또는 data 중 하나가 필요합니다.');
+        }
+        const nextFiles = upsertRuleFile(item.agentRulesFiles, cleanPath, content, mode);
+        const preview = ctx.canvasCodeApi.plan({
+          version: 1,
+          mode: 'merge',
+          items: { [key]: { agentRulesFiles: nextFiles, agentRulesActivePath: cleanPath } },
+          remove: [],
+        });
+        const applied = ctx.canvasCodeApi.apply(preview);
+        const savedEntry = findRuleEntry(nextFiles, cleanPath);
+        return { id: key, path: cleanPath, file: describeRuleEntry(savedEntry, { includeContent: false, includeParsed: true }), ...applied };
+      }
+
+      if (op === 'create_folder') {
+        if (!args.path) throw new Error('path 문자열이 필요합니다.');
+        if (!ctx.canvasCodeApi?.plan || !ctx.canvasCodeApi?.apply) throw new Error('매니페스트 적용 기능이 연결되지 않았습니다.');
+        const { key, item } = resolveRuleSet(args.id, { writable: true });
+        const cleanPath = normalizeRulePath(args.path);
+        const nextFiles = createRuleFolder(item.agentRulesFiles, cleanPath);
+        const preview = ctx.canvasCodeApi.plan({ version: 1, mode: 'merge', items: { [key]: { agentRulesFiles: nextFiles } }, remove: [] });
+        return { id: key, path: cleanPath, ...ctx.canvasCodeApi.apply(preview) };
+      }
+
+      if (op === 'rename_entry') {
+        if (!args.path || !args.newPath) throw new Error('path와 newPath가 필요합니다.');
+        if (!ctx.canvasCodeApi?.plan || !ctx.canvasCodeApi?.apply) throw new Error('매니페스트 적용 기능이 연결되지 않았습니다.');
+        const { key, item } = resolveRuleSet(args.id, { writable: true });
+        const from = normalizeRulePath(args.path);
+        const to = normalizeRulePath(args.newPath);
+        const nextFiles = renameRuleEntry(item.agentRulesFiles, from, to);
+        const nextActive = item.agentRulesActivePath === from ? to : (item.agentRulesActivePath || '');
+        const preview = ctx.canvasCodeApi.plan({
+          version: 1,
+          mode: 'merge',
+          items: { [key]: { agentRulesFiles: nextFiles, ...(nextActive ? { agentRulesActivePath: nextActive } : {}) } },
+          remove: [],
+        });
+        return { id: key, from, to, ...ctx.canvasCodeApi.apply(preview) };
+      }
+
+      if (op === 'delete_entry') {
+        if (!args.path) throw new Error('path 문자열이 필요합니다.');
+        if (!ctx.canvasCodeApi?.plan || !ctx.canvasCodeApi?.apply) throw new Error('매니페스트 적용 기능이 연결되지 않았습니다.');
+        const { key, item } = resolveRuleSet(args.id, { writable: true });
+        const cleanPath = normalizeRulePath(args.path);
+        const nextFiles = deleteRuleEntry(item.agentRulesFiles, cleanPath);
+        const nextActive = nextFiles.some(e => e.kind === 'file' && e.path === item.agentRulesActivePath)
+          ? item.agentRulesActivePath
+          : (nextFiles.find(e => e.kind === 'file')?.path || '');
+        const preview = ctx.canvasCodeApi.plan({
+          version: 1,
+          mode: 'merge',
+          items: { [key]: { agentRulesFiles: nextFiles, agentRulesActivePath: nextActive } },
+          remove: [],
+        });
+        return { id: key, deletedPath: cleanPath, ...ctx.canvasCodeApi.apply(preview) };
+      }
+
+      throw new Error(`지원하지 않는 canvas_agent_rules operation입니다: ${op}`);
+    }
+
     throw new Error(`Unknown MCP tool: ${name}`);
   }
 
@@ -420,6 +685,9 @@ export function createCanvasMcpEngine(contextProvider) {
         participants: ctx.participants || ctx.settings?.participants || [],
         online: ctx.onlineParticipants || [],
       };
+    }
+    if (uri === 'canvas://agent-rules') {
+      return callTool('canvas_agent_rules', { operation: 'export_bundle' });
     }
     throw new Error(`Unknown MCP resource: ${uri}`);
   }

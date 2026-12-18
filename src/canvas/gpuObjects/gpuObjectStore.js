@@ -15,7 +15,7 @@ const CONFIRM_TIMEOUT_MS = 5000;
 const EMPTY = new Map();
 // Runtime objects that hold still between runs. Others (a terminal, a conveyor belt
 // whose surface runs) stay DOM.
-const STILL_ROLES = new Set(['timer', 'notebook', 'notebook-cell', 'executor', 'output', 'container', 'container-image', 'paas-app', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'kube-deployment', 'kube-service', 'kube-pod', 'assembler', 'placer', 'ide', 'graph', 'cad-3d', 'logic-lab']);
+const STILL_ROLES = new Set(['timer', 'notebook', 'notebook-cell', 'executor', 'output', 'container', 'container-image', 'paas-app', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'kube-deployment', 'kube-service', 'kube-pod', 'assembler', 'placer', 'ide', 'agent-rules', 'code-viz', 'graph', 'cad-3d', 'logic-lab']);
 let nextKey = 1;
 
 /** Captured images by key, for the rasterizer. Descriptors carry only the key. */
@@ -58,7 +58,7 @@ export function editsOnSingleSelect(item) {
 export const isPressable = item => Boolean(item?.runtimeRole) || hasFrameControls(item) || ['question', 'value', 'project', 'pdf', 'link', 'user-group'].includes(item?.kind)
   || (['text', 'code'].includes(item?.kind) && Boolean(item.language));
 /** Objects drawn from other canvas items as well as their own. */
-export const hasOutsideContent = item => ['notebook', 'notebook-cell'].includes(item?.runtimeRole);
+export const hasOutsideContent = item => ['notebook', 'notebook-cell', 'code-viz'].includes(item?.runtimeRole);
 // Objects that draw what is connected to them (images, switches, backends, service targets)
 // or what they hold (a placer counts its objects).
 const LINKED_ROLES = ['container', 'paas-app', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'kube-deployment', 'kube-service', 'kube-pod', 'placer'];

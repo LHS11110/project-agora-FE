@@ -17,7 +17,13 @@ context.setDefaultTimeout(60000);
 const settings=()=>({canvas_name:'Role fixture',settings_revision:revision,visibility:'private',participants:[],group_permissions:policies,can_manage:admin});
 await context.route(url=>url.pathname.startsWith('/api/'),r=>{const path=new URL(r.request().url()).pathname.replace(/\/runtime\/execute\/stream$/, '/runtime/execute');let data={canvas_id:999003,canvas_name:'Role fixture'};if(path.endsWith('/runtime/terminal/ticket'))data={path:'/api/terminal/ws',ticket:'fixture'};else if(path==='/api/auth/me')data=user;else if(path.endsWith('/access'))data={ws_port:8002,canvas_access_token:'fixture'};else if((path.endsWith('/runtime/execute')||path.endsWith('/runtime/build'))){executions++;data={output:'1\n',exitCode:0};}else if(path.endsWith('/runtime/settings'))data={revision:0,languages:{cpp:{engine:'clang21',standard:'c++17'}},catalog:{cpp:{label:'C++',engines:{clang21:{label:'Clang',mode:'shared'}},fields:{standard:{label:'언어 표준',values:['c++17']}}}}};else if(path.endsWith('/settings'))data=settings();return r.fulfill(new URL(r.request().url()).pathname.endsWith('/runtime/execute/stream')?{contentType:'application/x-ndjson',body:JSON.stringify({type:'result',result:data})+'\n'}:{json:data});});
 await context.routeWebSocket(/\/api\/terminal\/ws/,ws=>{ws.onMessage(raw=>{const d=JSON.parse(String(raw));if(d.type==='attach')ws.send(JSON.stringify({type:'ready',data:Buffer.from('ABCDEFGHIJKLMNO\r\nSecond line\r\n').toString('base64'),offset:30}));});});
-await context.routeWebSocket(/\/wss\/port\//,ws=>{const rtc=ws.url().includes('/rtc/');if(!rtc){peers.add(ws);ws.onClose(()=>peers.delete(ws));}const client=new URL(ws.url()).searchParams.get('client_id');setTimeout(()=>ws.send(JSON.stringify(rtc?{type:'rtc_ready'}:{type:'init_items',items:latest,...caps,groups:['default'],sync_protocol:2,sync_user_id:7,revision,accepted_count:0,rtc_canvas_connection_id:'fixture',rtc_canvas_connection_hash:'proof'})),100);ws.onMessage(raw=>{const data=JSON.parse(String(raw));packets.push(data);if(data.type==='canvas_sync')ws.send(JSON.stringify({type:'canvas_snapshot',client_id:data.client_id,items:latest,...caps,sync_protocol:2,sync_user_id:7,revision,accepted_count:receipts.get(data.client_id)||0}));if(data.type==='rtc_join')ws.send(JSON.stringify({type:'rtc_peers',self_peer_id:'peer',peers:[]}));if(data.type==='canvas_settings_update'){settingsUpdate=data;revision++;ws.send(JSON.stringify({type:'canvas_settings_result',ok:true,request_id:data.request_id,settings:settings()}));}if(data.type==='canvas_ops'){if((receipts.get(data.client_id)||0)>=data.request_count){ws.send(JSON.stringify({type:'canvas_result',request_id:data.request_id,ok:true,duplicate:true,server_revision:revision}));return;}const touched={};writes++;receipts.set(data.client_id,data.request_count);for(const op of data.operations){
+await context.routeWebSocket(/\/wss\/port\//,ws=>{const rtc=ws.url().includes('/rtc/');if(!rtc){peers.add(ws);ws.onClose(()=>peers.delete(ws));}const client=new URL(ws.url()).searchParams.get('client_id');setTimeout(()=>ws.send(JSON.stringify(rtc?{type:'rtc_ready'}:{type:'init_items',items:latest,...caps,groups:['default'],sync_protocol:2,sync_user_id:7,revision,accepted_count:0,rtc_canvas_connection_id:'fixture',rtc_canvas_connection_hash:'proof'})),100);ws.onMessage(raw=>{const data=JSON.parse(String(raw));packets.push(data);
+ if(data.type==='runtime_execute' && data.service?.path?.startsWith('/runtime/terminal/')){
+   const result=data.service.path.endsWith('/account')?{exists:true,username:'tester'}:{path:'/api/terminal/ws',ticket:'fixture'};
+   ws.send(JSON.stringify({type:'runtime_result',request_id:data.request_id,ok:true,result}));
+   return;
+ }
+ if(data.type==='canvas_sync')ws.send(JSON.stringify({type:'canvas_snapshot',client_id:data.client_id,items:latest,...caps,sync_protocol:2,sync_user_id:7,revision,accepted_count:receipts.get(data.client_id)||0}));if(data.type==='rtc_join')ws.send(JSON.stringify({type:'rtc_peers',self_peer_id:'peer',peers:[]}));if(data.type==='canvas_settings_update'){settingsUpdate=data;revision++;ws.send(JSON.stringify({type:'canvas_settings_result',ok:true,request_id:data.request_id,settings:settings()}));}if(data.type==='canvas_ops'){if((receipts.get(data.client_id)||0)>=data.request_count){ws.send(JSON.stringify({type:'canvas_result',request_id:data.request_id,ok:true,duplicate:true,server_revision:revision}));return;}const touched={};writes++;receipts.set(data.client_id,data.request_count);for(const op of data.operations){
  if(op.action==='delete'){delete latest[op.id];continue;}
  if(op.action==='translate'){for(const id of op.ids){latest[id]={...latest[id],x:latest[id].x+op.dx,y:latest[id].y+op.dy};touched[id]=latest[id];}continue;}
  latest[op.id]={...latest[op.id],...op.patch};for(const field of op.unset||[])delete latest[op.id][field];touched[op.id]=latest[op.id];
@@ -31,6 +37,15 @@ await notebook.locator('.notebook-markdown').dblclick();const editor=notebook.ge
 const scroll=notebook.locator('.notebook-cells');await scroll.evaluate(e=>{e.style.maxHeight='80px';});const stage=page.locator('.canvas-world-layer').first();const before=await stage.getAttribute('style');await scroll.hover();await page.mouse.wheel(0,160);await page.waitForTimeout(200);assert.ok(await scroll.evaluate(e=>e.scrollTop)>0);assert.equal(await stage.getAttribute('style'),before);
 const terminal=page.locator('[data-item-id="terminal"]');await terminal.locator('header strong').click();await terminal.getByRole('button',{name:'연결',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.canvas-terminal')?.dataset.terminalState==='connected');
 // Test the installed xterm selection hook against its actual measured cell size.
+await terminal.getByRole('button',{name:'터미널 이름 변경'}).click();
+const titleDialog=page.getByRole('dialog',{name:'터미널 이름 변경'});
+await titleDialog.getByRole('textbox').fill('API 서버');
+await titleDialog.getByRole('button',{name:'🚀'}).click();
+await titleDialog.getByRole('button',{name:'저장'}).click();
+await terminal.locator('header strong',{hasText:'🚀 API 서버'}).waitFor();
+await page.waitForFunction(()=>document.querySelector('.canvas-terminal')?.dataset.terminalState==='connected');
+for(let i=0; i<60 && latest.terminal.title!=='🚀 API 서버'; i++) await page.waitForTimeout(50);
+assert.equal(latest.terminal.title,'🚀 API 서버');
 const body=terminal.locator('.xterm-screen');await body.waitFor();
 for(const scale of [.55,1.6]){
  await terminal.evaluate((e,scale)=>{e.style.transform=`scale(${scale})`;e.style.transformOrigin='top left';},scale);
@@ -39,4 +54,6 @@ for(const scale of [.55,1.6]){
  const selected=await terminal.locator('.xterm-selection div').count();assert.ok(selected>0,'selection missing at scale '+scale);
  const selectedWidth=await terminal.locator('.xterm-selection div').first().evaluate(e=>e.getBoundingClientRect().width);assert.ok(Math.abs(selectedWidth/point.cw-5)<1.1,JSON.stringify({scale,selectedWidth,point}));
 }
-assert.deepEqual(errors,[]);console.log('PASS markdown edit/read views, selected object wheel containment, scaled terminal text selection');await context.close();}}finally{await browser.close();}
+await page.reload();
+await terminal.locator('header strong',{hasText:'🚀 API 서버'}).waitFor();
+assert.deepEqual(errors,[]);console.log('PASS terminal title sync, markdown edit/read views, selected object wheel containment, scaled terminal text selection');await context.close();}}finally{await browser.close();}

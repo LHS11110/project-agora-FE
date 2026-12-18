@@ -30,7 +30,7 @@ const channelItems=()=>Object.entries(latest).filter(([,v])=>v?.kind==='channel'
 const byName=name=>channelItems().find(([,v])=>v.name===name);
 const channelButton=(scope,name)=>scope.locator('.channel-select',{has:page.locator('.channel-name',{hasText:new RegExp('^'+name+'$')})});
 const until=async(check,label)=>{for(let i=0;i<100;i++){try{if(check())return;}catch{}await page.waitForTimeout(50);}assert.fail('server state: '+label);};
-const chat=page.getByRole('navigation',{name:'채팅 채널'});
+const chat=page.getByRole('navigation',{name:'채팅 · 통화'});
 if(!await chat.isVisible().catch(()=>false)){await page.getByRole('button',{name:'음성 통화'}).first().click();await page.getByRole('tab',{name:'채팅'}).click();}
 await chat.waitFor();
 // Row actions appear on hover, as for a pointer user.
@@ -51,6 +51,18 @@ await chat.locator(`[data-category-id="${categoryId}"] .channel-category-header`
 await channelButton(chat.locator(`[data-category-id="${categoryId}"]`),'디자인').waitFor();
 await until(()=>byName('디자인')[1].categoryId===categoryId,'channel in category');
 
+const team = chat.locator(`[data-category-id="${categoryId}"]`);
+await team.locator('.channel-category-header').hover();
+await team.getByRole('button',{name:'팀 채널 추가'}).click();
+await team.getByRole('radio',{name:'음성 채널'}).click();
+await submit(team,'팀 미팅');
+await until(()=>byName('팀 미팅')[1].categoryId===categoryId,'voice in shared category');
+await channelButton(team,'팀 미팅').click();
+await page.locator('.communication-call').waitFor();
+await channelButton(team,'디자인').click();
+await page.locator('.communication-chat').waitFor();
+assert.equal(await team.count(),1);
+
 // 3. Rename and move an uncategorized channel into the category.
 await rowAction(chat,'기획','이름 변경');
 await chat.getByRole('textbox').fill('기획실');await chat.getByLabel('카테고리 선택').selectOption(categoryId);await chat.getByRole('button',{name:'저장',exact:true}).click();
@@ -70,6 +82,7 @@ await page.reload();await page.waitForFunction(()=>window.frelogCanvas);
 if(!await chat.isVisible().catch(()=>false)){await page.getByRole('button',{name:'음성 통화'}).first().click();await page.getByRole('tab',{name:'채팅'}).click();}
 await channelButton(chat.locator(`[data-category-id="${categoryId}"]`),'디자인').waitFor();
 
+await channelButton(team,'팀 미팅').waitFor();
 // 6. Deleting the category keeps its channels as uncategorized; deleting a channel removes it.
 await chat.locator(`[data-category-id="${categoryId}"] .channel-category-header`).hover();await chat.getByRole('button',{name:'카테고리 삭제: 팀'}).click();
 await page.waitForFunction(()=>!document.querySelector('.channel-list-text [data-category-id]'));
@@ -78,7 +91,7 @@ await rowAction(chat,'디자인','채널 삭제');
 await channelButton(chat,'디자인').waitFor({state:'detached'});await until(()=>!byName('디자인'),'channel removed');
 
 // 7. Voice channel: created, listed, and selectable.
-await page.getByRole('tab',{name:'통화'}).click();const voiceNav=page.getByRole('navigation',{name:'통화 채널'});
+await page.getByRole('tab',{name:'통화',exact:true}).click();const voiceNav=page.getByRole('navigation',{name:'채팅 · 통화'});
 await voiceNav.getByRole('button',{name:'채널 추가',exact:true}).click();await voiceNav.getByRole('radio',{name:'음성 채널'}).click();await submit(voiceNav,'회의');
 await channelButton(voiceNav,'회의').waitFor();await until(()=>byName('회의')[1].channelType==='voice','voice channel');
 await channelButton(voiceNav,'회의').click();

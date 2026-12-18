@@ -498,7 +498,10 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         inkMeshes.synced(app.version ?? 0);
         for (const id of confirmedSnapshots.keys()) if (records.get(id)?.item.__snapshot !== confirmedSnapshots.get(id)) confirmedSnapshots.delete(id);
         for (const record of capturedRecords) {
-          if (confirmedSnapshots.get(record.id) !== record.item.__snapshot && !unconfirmedSnapshots.has(record.id)) unconfirmedSnapshots.set(record.id, { key: record.item.__snapshot, version: app.version ?? 0 });
+          const pendingSnapshot = unconfirmedSnapshots.get(record.id);
+          if (confirmedSnapshots.get(record.id) !== record.item.__snapshot && pendingSnapshot?.key !== record.item.__snapshot) {
+            unconfirmedSnapshots.set(record.id, { key: record.item.__snapshot, version: app.version ?? 0 });
+          }
         }
         gpuDragIds = useGpuDrag ? (dragPx?.ids || null) : null;
         let localDx = dragPx ? dragPx.dx : 0, localDy = dragPx ? dragPx.dy : 0;

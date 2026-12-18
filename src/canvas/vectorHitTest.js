@@ -1,3 +1,4 @@
+import { ui } from '../i18n/locale.js';
 import { hasFrameControls, frameRoles } from './portfolio/frameModel.js';
 import {hasRenderedAnimation} from './portfolio/portfolioModel.js';
 import {isRasterCode,codePreviewHeight} from './codePreviewMetrics.js';
@@ -26,8 +27,11 @@ function unrotate(point, cx, cy, degrees) {
   return {x:cx+dx*Math.cos(angle)-dy*Math.sin(angle), y:cy+dx*Math.sin(angle)+dy*Math.cos(angle)};
 }
 
-const FRAME_BAR={height:38,widths:{build:220,containers:330,objects:240}};
+const FRAME_BAR={height:38,widths:{build:220,containers:330,objects:240,env:170}};
 const frameBarWidth=item=>frameRoles(item).reduce((width,role)=>width+(FRAME_BAR.widths[role]||0),44);
+// The title above a frame (.portfolio-frame-caption): 12px text in a 9px padding.
+const CAPTION_HEIGHT=28;
+const captionWidth=item=>[...(item.title||ui('프레임'))].reduce((width,letter)=>width+(letter>'\u2e80'?12:6.6),18);
 // When connecting frames, their border stays reachable even if content overlaps it.
 export function hitTestFrameBorder(index, point, world, scale = 1) {
   const pad=10/Math.max(.01,scale), pixel={x:point.x*world.width,y:point.y*world.height};
@@ -46,7 +50,8 @@ export function hitTestFrameBorder(index, point, world, scale = 1) {
 export function hitTestVector(index, point, world, scale = 1, order = new Map(), representationScale = scale, gpuObject = () => null, { accept = null, undrawn = false } = {}) {
   const pad = 10 / Math.max(.01, scale);
   const candidates = index.query({minX:point.x-pad/world.width, minY:point.y-pad/world.height,
-    maxX:point.x+pad/world.width, maxY:point.y+pad/world.height});
+    // A frame's title lies above its box.
+    maxX:point.x+pad/world.width, maxY:point.y+Math.max(pad,CAPTION_HEIGHT)/world.height});
   const pixel = {x:point.x*world.width, y:point.y*world.height};
   const hits = candidates.filter(({id, item}) => {
     if (accept && !accept(item, id)) return false;
@@ -71,6 +76,7 @@ export function hitTestVector(index, point, world, scale = 1, order = new Map(),
     if (item.kind === 'frame') {
       const near=local.x>=x-pad&&local.x<=x+w+pad&&local.y>=y-pad&&local.y<=y+h+pad;
       const inside=local.x>x+pad&&local.x<x+w-pad&&local.y>y+pad&&local.y<y+h-pad;
+      if(local.x>=x&&local.x<=x+Math.min(w,captionWidth(item))&&local.y>=y-CAPTION_HEIGHT&&local.y<=y)return true;
       // A frame with controls carries them along its top edge.
       return near&&!inside||hasFrameControls(item)&&local.x>=x&&local.x<=x+Math.min(w,frameBarWidth(item))&&local.y>=y&&local.y<=y+Math.min(h,FRAME_BAR.height);
     }

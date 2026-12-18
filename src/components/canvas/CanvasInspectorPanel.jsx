@@ -21,6 +21,8 @@ import ObjectClipboardControls from '../../canvas/clipboard/ObjectClipboardContr
 import UserGroupControls from '../../canvas/userGroups/UserGroupControls.jsx';
 import GraphInspectorControls from '../../canvas/graph/GraphInspectorControls.jsx';
 import CadInspectorControls from '../../canvas/cad/CadInspectorControls.jsx';
+import AgentRulesInspectorControls from '../../canvas/agentRules/AgentRulesInspectorControls.jsx';
+import CodeVizInspectorControls from '../../canvas/codeViz/CodeVizInspectorControls.jsx';
 import UserGroupToolSettings from '../../canvas/userGroups/UserGroupToolSettings.jsx';
 import VectorStyleSelector from './styling/VectorStyleSelector.jsx';
 import ShapeBorderControls from '../../canvas/ShapeBorderControls.jsx';
@@ -49,6 +51,7 @@ import ArrowHeadControls from '../ArrowHeadControls.jsx';
 import { MAX_TABLE_COLUMNS, MAX_TABLE_ROWS } from '../tableModel.js';
 import { LASER_COLOR, MAX_STROKE_WIDTH, MAX_ZOOM_SENSITIVITY, MIN_STROKE_WIDTH, MIN_ZOOM_SENSITIVITY, stickyNoteColors } from '../../canvas/canvasConstants.js';
 
+const PERSONAL_TIMER_OPEN_KEY = 'agora_canvas_personal_timer_open';
 const KIND_EDIT_LABELS = {
   image: '이미지 편집', shape: '도형 편집', text: '텍스트 편집', note: '포스트잇 편집',
   code: '코드 편집', math: '수식 편집', table: '테이블 편집', chart: '그래프 편집',
@@ -61,6 +64,7 @@ const InspectorBody = memo(function CanvasInspectorPanel({
   canvasId,
   updateContentSetting,
   updateChartItem,
+  onOpenAgentRulesInIde,
   changeSelectionGroup,
   changeStrokeWidth,
   eraserWidth,
@@ -145,6 +149,16 @@ const InspectorBody = memo(function CanvasInspectorPanel({
   useUiLocale();
   const fieldId = useId();
   const [showEnvInSelection, setShowEnvInSelection] = useState(false);
+  const [timerOpen, setTimerOpen] = useState(() => {
+    try { return localStorage.getItem(PERSONAL_TIMER_OPEN_KEY) === 'true'; }
+    catch { return false; }
+  });
+  const handleTimerToggle = event => {
+    const open = event.currentTarget.open;
+    setTimerOpen(open);
+    try { localStorage.setItem(PERSONAL_TIMER_OPEN_KEY, String(open)); }
+    catch { /* Keep the in-memory preference when storage is unavailable. */ }
+  };
   const hasSelection = activeTool === 'select' && selectedObjectIds.length > 0;
   useEffect(() => { if (!hasSelection) setShowEnvInSelection(false); }, [hasSelection]);
   const selectedShapes = useMemo(() => (hasSelection ? selectedObjectIds.map(id => [id, items[id]]).filter(([, item]) => item?.kind === 'shape' && !item.runtimeRole) : []), [hasSelection, selectedObjectIds, items]);
@@ -196,14 +210,17 @@ const InspectorBody = memo(function CanvasInspectorPanel({
     ? { className: 'object-property-fields', disabled: true }
     : { className: 'object-property-fields' };
   const headingTitle = activeTool !== 'select'
-    ? ui('{tool} 설정', {tool:ui(({ anchor:'앵커',frame:'프레임',project:'프로젝트 관리',notebook:'주피터 노트북',terminal:'터미널','continuous-value':'연속 값','discrete-value':'이산 값','user-group': '사용자 그룹', pen: '드로잉', laser: '레이저 포인터', eraser: '지우개', connect: '연결', shape: '도형', chart: '그래프', question: '문제', text: '텍스트', note: '포스트잇', math: '수식', table: '테이블', code: '코드', link: '동영상·링크' })[activeTool] || ui("도구"))})
+    ? ui('{tool} 설정', {tool:ui(({ anchor:'앵커',frame:'프레임',project:'프로젝트 관리',notebook:'주피터 노트북',terminal:'터미널','continuous-value':'연속 값','discrete-value':'이산 값','user-group': '사용자 그룹', pen: '드로잉', laser: '레이저 포인터', eraser: '지우개', connect: '연결', shape: '도형', chart: '그래프', question: '문제', text: '텍스트', note: '포스트잇', math: '수식', table: '테이블', code: '코드', link: '동영상·링크', 'agent-rules': '에이전트 규칙', 'code-viz': '코드 시각화', ide: 'IDE' })[activeTool] || ui("도구"))})
     : !hasSelection
     ? ui('환경 설정')
     : selectedObjectIds.length === 1
-    ? ui(KIND_EDIT_LABELS[selectedItem?.kind] || '객체 편집')
+    ? ui(selectedItem?.runtimeRole === 'agent-rules' ? '에이전트 규칙 편집' : selectedItem?.runtimeRole === 'code-viz' ? '코드 시각화 편집' : (KIND_EDIT_LABELS[selectedItem?.kind] || '객체 편집'))
     : ui('객체 {count}개 편집', { count: selectedObjectIds.length });
   const envSections = <>
-    <details className="inspector-section inspector-timer-section" open><summary className="inspector-timer-summary"><span className="inspector-label">{ui('개인 타이머')}</span></summary>{personalTimer}</details>
+    <details className="inspector-section inspector-timer-section" open={timerOpen} onToggle={handleTimerToggle}>
+      <summary className="inspector-timer-summary"><span className="inspector-label">{ui('개인 타이머')}</span></summary>
+      {personalTimer}
+    </details>
     <ObjectRecoveryControls items={items} spatialIndex={spatialIndex} onDelete={deleteItem} />
     <section className="inspector-section"><div className="inspector-label">{ui("화면 모드")}</div><div className="theme-switch" role="group" aria-label={ui("테마 선택")}><button className={theme === 'light' ? 'active' : ''} aria-pressed={theme === 'light'} onClick={() => changeTheme('light')}><Icon name="sun" size={16} />{ui("라이트")}</button><button className={theme === 'dark' ? 'active' : ''} aria-pressed={theme === 'dark'} onClick={() => changeTheme('dark')}><Icon name="moon" size={16} />{ui("다크")}</button></div></section>
     <section className="inspector-section coordinate-guide-controls">{[['x','가로 격자 간격'],['y','세로 격자 간격']].map(([axis,label])=><label key={axis} className="inspector-switch-row"><span><strong>{ui(label)}</strong></span><input id={`${fieldId}-grid-spacing-${axis}`} name={`grid-spacing-${axis}`} className="inspector-grid-spacing" aria-label={ui(label)} type="number" min="1" max="10000" step="1" value={typeof gridSpacing==='object'?gridSpacing[axis]:gridSpacing} onChange={event=>{if(event.target.value&&event.target.validity.valid)changeGridSpacing?.(Number(event.target.value),axis);}}/></label>)}<div className="inspector-switch-row"><span><strong>{ui("격자에 맞춰 배치")}</strong></span><button className={`toggle-switch${snapToGrid?' on':''}`} role="switch" aria-label={ui("격자에 맞춰 배치")} aria-checked={snapToGrid} onClick={toggleSnapToGrid}><i/></button></div><div className="inspector-switch-row"><span><strong>{ui("배치 어시스턴트")}</strong><small>{ui(snapToGrid ? "격자에 맞춰 배치 중에는 꺼집니다." : "드래그할 때 정렬선과 간격을 표시합니다. Alt를 누르면 잠시 끕니다.")}</small></span><button className={`toggle-switch${alignmentGuides?' on':''}`} role="switch" aria-label={ui("배치 어시스턴트")} aria-checked={alignmentGuides} onClick={toggleAlignmentGuides}><i/></button></div><div className="inspector-switch-row"><span><strong>{ui("좌표 격자")}</strong></span><button className={`toggle-switch${showGrid ? ' on' : ''}`} role="switch" aria-label={ui("좌표 격자")} aria-checked={showGrid} onClick={toggleGrid}><i /></button></div><div className="inspector-switch-row"><span><strong>{ui("X축 표시")}</strong></span><button className={`toggle-switch${showXAxis ? ' on' : ''}`} role="switch" aria-label={ui("X축 표시")} aria-checked={showXAxis} onClick={toggleXAxis}><i /></button></div><div className="inspector-switch-row"><span><strong>{ui("Y축 표시")}</strong></span><button className={`toggle-switch${showYAxis ? ' on' : ''}`} role="switch" aria-label={ui("Y축 표시")} aria-checked={showYAxis} onClick={toggleYAxis}><i /></button></div></section>
@@ -251,6 +268,8 @@ const InspectorBody = memo(function CanvasInspectorPanel({
             {selectedItem?.kind === 'chart' && <ChartControls key={primarySelectedItemId} item={selectedItem} onChange={patch => updateChartItem(primarySelectedItemId, patch)} />}
             {selectedItem?.runtimeRole === 'graph' && <GraphInspectorControls key={primarySelectedItemId} item={selectedItem} onChange={patch => updateChartItem(primarySelectedItemId, patch)} />}
             {selectedItem?.runtimeRole === 'cad-3d' && <CadInspectorControls key={primarySelectedItemId} item={selectedItem} onChange={patch => updateChartItem(primarySelectedItemId, patch)} />}
+            {selectedItem?.runtimeRole === 'agent-rules' && <AgentRulesInspectorControls key={primarySelectedItemId} id={primarySelectedItemId} item={selectedItem} onChange={patch => updateChartItem(primarySelectedItemId, patch)} onOpenInIde={onOpenAgentRulesInIde} />}
+            {selectedItem?.runtimeRole === 'code-viz' && <CodeVizInspectorControls key={primarySelectedItemId} item={selectedItem} onChange={patch => updateChartItem(primarySelectedItemId, patch)} />}
             {portfolioActions && <PortfolioControls frameControls={frameControls} canExecuteItem={canExecuteItem} items={items} selectedIds={selectedObjectIds} canWriteItem={canWriteItem} frames={portfolioFrames} actions={portfolioActions} viewing={portfolioViewing} activeTool={activeTool} />}
             {showBatchCornerControls && <ObjectCornerControls item={selectedItem || items[cornerState.targetIds[0]]} value={cornerState.value} count={cornerState.targetIds.length} onChange={value => updateObjectCornerStyle(cornerState.targetIds, value)} />}
             {selectedItem?.kind === 'user-group' && <UserGroupControls key={primarySelectedItemId} item={selectedItem} token={token} user={user} canvasParticipants={canvasParticipants} settings={settings} onChange={patch => updateUserGroup(primarySelectedItemId, patch)} />}
@@ -333,11 +352,14 @@ const InspectorBody = memo(function CanvasInspectorPanel({
           {activeTool === 'graph' && <section className="inspector-section"><strong className="inspector-label">{ui('수식 그래프 (WebGPU)')}</strong><p className="inspector-hint">{ui('캔버스를 클릭하거나 드래그해 영역 테두리 없는 2D·3D 수식 그래프를 배치하세요.')}</p><p className="inspector-hint">{ui('배열([1...5]), 조건부({x<0:-x, x^2}), 미분(f\'(x), d/dx), 적분(int(f(t),t,0,x))을 WebGPU로 렌더링합니다.')}</p></section>}
           {activeTool === 'cad-3d' && <section className="inspector-section"><strong className="inspector-label">{ui('3D 모델링 (WebGPU)')}</strong><p className="inspector-hint">{ui('캔버스를 클릭하거나 드래그해 Tinkercad 스타일의 3D 모델링 작업평면을 배치하세요.')}</p><p className="inspector-hint">{ui('12종 3D 도형, 솔리드·구멍 CSG 불리언 그룹화, 정렬·대칭·기즈모 편집, STL·OBJ 내보내기를 WebGPU로 렌더링합니다.')}</p></section>}
           {activeTool === 'ide' && <section className="inspector-section"><strong className="inspector-label">{ui('VM IDE 객체')}</strong><p className="inspector-hint">{ui('캔버스를 클릭하거나 드래그해 VM 디렉터리 탐색과 실시간 Yjs 공동 편집 IDE 객체를 배치하세요.')}</p><p className="inspector-hint">{ui('스테이징 영역에서 편집한 파일은 저장 전까지 터미널의 원본 파일과 분리되며, 유휴 시간 경과 시 자동 저장됩니다.')}</p></section>}
+          {activeTool === 'agent-rules' && <section className="inspector-section"><strong className="inspector-label">{ui('에이전트 규칙 도구')}</strong><p className="inspector-hint">{ui('CLI·AI 에이전트를 위한 디렉터리·파일 구조의 규칙 문서를 캔버스와 IDE 페이지 모두에서 작성·설정할 수 있습니다.')}</p><p className="inspector-hint">{ui('마크다운 평문·요구사항 행렬 UI는 물론 JSON, YAML, XML 확장자별 전용 UI와 IDE 코드 편집, MCP 서버 조회·편집을 지원합니다.')}</p></section>}
+          {activeTool === 'code-viz' && <section className="inspector-section"><strong className="inspector-label">{ui('코드·메모리·증명 시각화')}</strong><p className="inspector-hint">{ui('Python·C++·Java·Lean 4의 표준 라이브러리 자료구조(벡터·덱·힙·맵·연결 리스트·그래프), 변수 및 스택·힙 메모리 상태, Lean 4 증명 목표 트리를 교육용으로 단계별 시각화합니다.')}</p><p className="inspector-hint">{ui('객체 안에서 직접 코드를 작성하거나, 기존 코드 객체를 연결 도구로 이어 실시간 시각화할 수 있습니다.')}</p></section>}
           {(['network-switch', 'network-router', 'network-lb', 'network-acl'].includes(activeTool)) && <section className="inspector-section"><strong className="inspector-label">{ui('가상 네트워크')}</strong><p className="inspector-hint">{ui('연결 도구로 컨테이너·라우터·로드 밸런서를 스위치에 이으세요. ACL은 스위치와 객체 사이에 두고 양쪽과 각각 연결합니다. 로드 밸런서와 컨테이너를 이으면 그 컨테이너가 백엔드가 됩니다.')}</p><p className="inspector-hint">{ui('스위치에 연결된 컨테이너는 다음 시작부터 자기 네트워크 네임스페이스에서 실행되고, 같은 네트워크의 다른 객체 이름으로 서로를 찾을 수 있습니다.')}</p></section>}
           {(['assembler', 'conveyor', 'placer'].includes(activeTool)) && <section className="inspector-section"><strong className="inspector-label">{ui('생성·배치 자동화')}</strong><p className="inspector-hint">{ui('조립 객체 → 컨베이어 벨트 → 배치 객체 순서로 연결 도구로 이으세요. 조립 객체에 주문을 넣으면 MCP 에이전트가 코드 객체를 만들고, 승인하면 벨트를 따라 배치 객체의 다음 칸으로 옮겨집니다.')}</p><p className="inspector-hint">{ui('벨트는 긴 쪽을 따라 움직입니다. 세로로 두거나 회전해도 경로에 맞춰 방향을 정합니다.')}</p></section>}
           {(['kube-deployment', 'kube-service', 'kube-pod'].includes(activeTool)) && <section className="inspector-section"><strong className="inspector-label">{ui('Kubernetes 배포')}</strong><p className="inspector-hint">{ui('연결 도구로 이미지 객체를 Deployment나 Pod에, Service를 Deployment나 Pod에 이으세요. 배포를 누르면 실제 클러스터에서 실행되고 Pod 상태가 객체에 표시됩니다.')}</p><p className="inspector-hint">{ui('같은 캔버스의 Pod끼리는 서비스 이름으로 접속합니다. 다른 캔버스와 인터넷에는 연결되지 않습니다.')}</p></section>}
           {(['container', 'container-image'].includes(activeTool)) && <section className="inspector-section"><strong className="inspector-label">{ui('컨테이너 환경')}</strong><p className="inspector-hint">{ui('연결 도구로 이미지 객체와 컨테이너 객체를 이으세요. 빈 컨테이너는 시작할 때 연결된 이미지로 환경을 구축합니다.')}</p><p className="inspector-hint">{ui('컨테이너는 이 캔버스의 VM 안에서만 실행되며 VM 리소스와 디스크를 함께 씁니다. 실행 중인 컨테이너가 있으면 VM은 꺼지지 않으며, 유지 시간은 실행 환경 설정에서 바꿀 수 있습니다.')}</p></section>}
           {(['executor', 'execution-output', 'code'].includes(activeTool)) && <section className="inspector-section"><strong className="inspector-label">{ui('블루프린트 실행')}</strong><p className="inspector-hint">{ui('실행 객체 → 코드 객체 → 결과 객체 순서로 연결하세요. 실행 객체의 코드 실행 버튼을 눌러 실행합니다.')}</p><p className="inspector-hint">{ui('연결 화살표의 방향을 따릅니다. 결과 객체끼리 연결하면 같은 출력을 여러 곳에서 볼 수 있습니다.')}</p></section>}
+          {activeTool === 'env-frame' && <section className="inspector-section"><strong className="inspector-label">{ui('환경 변수 프레임')}</strong><p className="inspector-hint">{ui('프레임을 놓고 선택해 변수를 적은 뒤, 코드 객체를 프레임 안으로 옮기세요. 코드는 os·process 같은 표준 모듈로 변수를 읽습니다.')}</p></section>}
           {activeTool === 'frame' && <section className="inspector-section"><strong className="inspector-label">{ui('프레임 기능')}</strong><p className="inspector-hint">{ui('프레임을 놓은 뒤 선택하면 발표, 컨테이너 일괄 제어, 객체 상태 설정 중 쓸 기능을 고를 수 있습니다.')}</p></section>}
           {activeTool === 'frame' && portfolioActions && <PortfolioControls frameControls={frameControls} canExecuteItem={canExecuteItem} items={items} selectedIds={selectedObjectIds} canWriteItem={canWriteItem} frames={portfolioFrames} actions={portfolioActions} viewing={portfolioViewing} activeTool={activeTool} />}
           {activeTool === 'shape' && <>

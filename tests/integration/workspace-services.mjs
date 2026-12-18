@@ -5,7 +5,7 @@ const origin = process.env.AGORA_E2E_ORIGIN || 'https://localhost:5191';
 const browser = await chromium.launch({
   executablePath: '/usr/bin/google-chrome',
   args: [
-    '--no-sandbox',
+    '--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
     ...(process.env.AGORA_E2E_HOST_RESOLVER
       ? ['--host-resolver-rules=' + process.env.AGORA_E2E_HOST_RESOLVER]
       : []),
@@ -23,7 +23,12 @@ const token =
   Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 600 })).toString('base64url') +
   '.workspace';
 const policies = { default: { read: true, write: true, execute: true } };
-const items = {};
+const channel = {kind:'channel', permission:['default'], x:0, y:0, width:.01, height:.01};
+const items = {
+  team: {...channel, channelType:'category', name:'Team', order:1},
+  discussion: {...channel, channelType:'text', name:'Discussion', categoryId:'team', order:1},
+  meeting: {...channel, channelType:'voice', name:'Meeting', categoryId:'team', order:2},
+};
 const errors = [];
 const contexts = [];
 const gitActions = [];
@@ -127,7 +132,7 @@ try {
             request_id: data.request_id,
             ok: true,
             result: {
-              entries: [['example.py', 'file'], ...(data.path === '/' ? [['src', 'directory']] : [])],
+              entries: [['example.py', 'file'], ...(data.path === '/' ? [['src', 'directory']] : data.path === '/src' ? [['lib', 'directory']] : [])],
             },
           }),
         );
@@ -192,6 +197,18 @@ try {
     assert.ok(await el.evaluate((node) => node.scrollWidth <= node.clientWidth + 1), selector + ' overflows');
   };
   await fits('.channel-main-header');
+  const team = shell.locator('[data-category-id="team"]');
+  await team.locator('[data-channel-type="voice"]').click();
+  assert.equal(await team.count(), 1);
+  await click('.voice-stage-primary-btn');
+  const solo = shell.locator('.voice-stage-card.is-self');
+  await solo.locator('.voice-profile').waitFor();
+  const card = await solo.boundingBox();
+  const grid = await shell.locator('.channel-voice-grid').boundingBox();
+  assert.ok(card.width <= 260 && card.height < 300);
+  assert.ok(Math.abs(card.x + card.width/2 - grid.x - grid.width/2) < 2);
+  await click(".voice-stage-round-btn.is-danger");
+  await team.locator('[data-channel-type="text"]').click();
   for (const width of [1440, 900, 665, 390, 320]) {
     await page.setViewportSize({ width, height: 750 });
     await page.waitForFunction(
@@ -233,11 +250,13 @@ try {
   await page.keyboard.press('Escape');
   await click('[title="폴더 열기"]');
   await click('.ide-tools .entry');
+  assert.equal(await shell.locator('.ide-tools .entry[aria-pressed=true]').count(), 1);
+  assert.equal(await shell.locator('[name=workspacePath]').inputValue(), '/src');
   await click('.ide-tools .primary');
   await shell.locator('.ide-sidebar-header strong').filter({ hasText: '/src' }).waitFor();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Control+p');
-  await click('.ide-tools .entry');
+  await shell.locator('.ide-tools .entry').filter({ hasText: 'example.py' }).click();
   await shell.locator('.ide-tab').filter({ hasText: 'example.py' }).waitFor();
   await click('[title="MCP 공유"]');
   await shell.locator('[name=targetId]').fill('45');
@@ -306,10 +325,44 @@ try {
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 1280, height: 820 });
   await fits('.ide-sidebar');
+  await click('.ide-activity-rail button');
+  const folder = shell.locator('.ide-tree-select').filter({ hasText: 'lib' });
+  await folder.click();
+  assert.equal(await folder.getAttribute('aria-pressed'), 'true');
+  await click('.ide-tree-toggle');
+  assert.equal(await folder.getAttribute('aria-pressed'), 'true');
+  await shell.locator('.ide-tab').filter({ hasText: 'example.py' }).waitFor();
+  for (const kind of ['새 파일', '새 폴더']) {
+    await click('.ide-sidebar-header [title="' + kind + '"]');
+    assert.match(await shell.locator('.ide-inline-form label').innerText(), /\/src\/lib/);
+    await click('.ide-inline-form [type=button]');
+  }
+  await click('.ide-root-select');
+  assert.equal(await folder.getAttribute('aria-pressed'), 'false');
   const terminal = await shell.locator('.ide-terminal-slot .canvas-terminal').boundingBox();
   assert.ok(terminal.width > 850);
+  await click('.ide-terminal-slot [data-object-action="terminal-title"]');
+  const titleDialog = page.getByRole('dialog', { name: '터미널 이름 변경' });
+  await titleDialog.getByRole('textbox').fill('Dev VM');
+  await titleDialog.getByRole('button', { name: '🐳' }).click();
+  await titleDialog.getByRole('button', { name: '저장' }).click();
+  await shell.locator('.ide-terminal-title', { hasText: '🐳 Dev VM' }).waitFor();
+  await shell.locator('.ide-terminal-slot header strong').dblclick();
+  await titleDialog.getByRole('textbox').fill('Discard');
+  await page.keyboard.press('Escape');
+  assert.equal(await shell.locator('.ide-terminal-title').innerText(), '🐳 Dev VM');
   await click('.ide-activity-rail button.is-active');
   await shell.locator('.ide-sidebar').waitFor({ state: 'hidden' });
+  await page.reload();
+  await shell.locator('.ide-terminal-title', { hasText: '🐳 Dev VM' }).waitFor();
+  await click('.ide-terminal-slot [data-object-action="terminal-title"]');
+  await titleDialog.getByRole('button', { name: '없음' }).click();
+  await titleDialog.getByRole('button', { name: '저장' }).click();
+  assert.equal(await shell.locator('.ide-terminal-title').innerText(), 'Dev VM');
+  await click('.ide-terminal-slot [data-object-action="terminal-title"]');
+  await titleDialog.getByRole('textbox').fill('');
+  await titleDialog.getByRole('button', { name: '저장' }).click();
+  assert.equal(await shell.locator('.ide-terminal-title').innerText(), 'VM 터미널');
   assert.deepEqual(errors, []);
   console.log('PASS workspace service layouts');
 } finally {

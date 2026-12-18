@@ -10,9 +10,10 @@ import { canUseGpuObject, hasOutsideContent, isPressable, sameSurroundings, show
 import { contentKey, keepCaptures, restoreCaptures } from './captureCache.js';
 import { isConstrainedDevice } from '../deviceProfile.js';
 
-const STABLE_MS = 700, ONLY_HANDOVER_STABLE_MS = 80, OFFSCREEN_STABLE_MS = 40, REMOTE_STABLE_MS = 4000, TICK_MS = 120, MAX_CAPTURES = 2, BATCH_OBJECTS = 32, BATCH_ELEMENTS = 400, QUIET_MS = 1200, ONLY_QUIET_MS = 220, RETRY_MS = 15_000, HOVER_MS = 140;
-// These load previews or pages after mounting; give them time to finish.
-const LOADS_LATER = new Set(['pdf', 'link', 'user-group']);
+const STABLE_MS = 700, ONLY_HANDOVER_STABLE_MS = 80, OFFSCREEN_STABLE_MS = 40, USER_GROUP_STABLE_MS = 260, REMOTE_STABLE_MS = 750, TICK_MS = 120, MAX_CAPTURES = 2, BATCH_OBJECTS = 32, BATCH_ELEMENTS = 400, QUIET_MS = 1200, ONLY_QUIET_MS = 220, RETRY_MS = 15_000, HOVER_MS = 140;
+// These load previews or pages after mounting; give them time to finish without
+// leaving newly created objects invisible for seconds.
+const LOADS_LATER = new Set(['pdf', 'link']);
 /** DOM whose contents are still to come. */
 export const BUSY = '[aria-busy="true"],[role="progressbar"],.mathjax-output:empty,.canvas-code-editor[data-status="loading"]';
 
@@ -185,13 +186,13 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
         if (!touched.has(element)) touched.set(element, now);
         pending = true;
         const isOffscreen = Boolean(element.closest('.canvas-capture-host'));
-        const wait = LOADS_LATER.has(item.kind) ? REMOTE_STABLE_MS : isOffscreen ? OFFSCREEN_STABLE_MS : (latest.current.gpuOnly ? ONLY_HANDOVER_STABLE_MS : STABLE_MS);
+        const wait = LOADS_LATER.has(item.kind) ? REMOTE_STABLE_MS : item.kind === 'user-group' ? USER_GROUP_STABLE_MS : isOffscreen ? OFFSCREEN_STABLE_MS : (latest.current.gpuOnly ? ONLY_HANDOVER_STABLE_MS : STABLE_MS);
         if (now - touched.get(element) < wait || now < (retryAt.get(element) || 0)) continue;
         if (obstacleChecks >= maxObstacleChecks) break;
         obstacleChecks++;
         const obstacle = element.matches(BUSY) || element.querySelector(BUSY) ? 'busy' : snapshotObstacle(element);
         if (obstacle) {
-          retryAt.set(element, now + (obstacle === 'busy' || obstacle === 'loading' ? 120 : 2000));
+          retryAt.set(element, now + (obstacle === 'busy' || obstacle === 'loading' || obstacle === 'animated' || obstacle === 'unmeasured' ? 140 : 2000));
           // Live or oversized content never becomes a picture as it is.
           if (obstacle === 'live' || obstacle === 'large') store.markFailed(id, item);
           continue;

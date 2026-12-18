@@ -5,7 +5,7 @@ import { newProject } from './projects/projectModel.js';
 import { notebookCell } from './notebook/notebookData.js';
 import { createValue } from './values/valueData.js';
 import { hasPolygonVertices } from './shapeAppearance.js';
-import { groupMember } from './userGroups/userGroupModel.js';
+import { groupMember, sanitizeGroupMembers } from './userGroups/userGroupModel.js';
 import { shapeCreationSize } from './shapeCatalog.js';
 import { newQuestion } from './questions/questionData.js';
 import { newChartData } from './charts/chartData.js';
@@ -14,6 +14,8 @@ import { NETWORK_DEFAULTS, NETWORK_ROLES } from './containers/networkModel.js';
 import { KUBE_DEFAULTS, KUBE_ROLES } from './containers/kubeModel.js';
 import { ASSEMBLY_ROLES, newAssembler, newConveyor, newPlacer } from './assembly/assemblyModel.js';
 import { newIdeObject } from './ide/ideModel.js';
+import { newAgentRulesObject } from './agentRules/agentRulesModel.js';
+import { newCodeVizObject } from './codeViz/codeVizModel.js';
 import { newCircuit } from './logic/simulator.js';
 import { newGraphObject } from './graph/graphModel.js';
 import { newCadObject } from './cad/cadModel.js';
@@ -23,8 +25,8 @@ import { DEFAULT_SHAPE_ARROW_BEND } from '../components/shapeArrowGeometry.js';
 export const DRAG_CREATE_THRESHOLD_PX = 6;
 
 export const BOX_CREATION_TOOLS = new Set([
-  'link', 'user-group', 'table', 'frame', 'project', 'question', 'chart',
-  'timer', 'continuous-value', 'discrete-value', 'notebook', 'terminal', 'executor', 'container', 'container-image', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'logic-lab', 'paas-app','kube-deployment', 'kube-service', 'kube-pod', 'assembler', 'conveyor', 'placer', 'ide', 'graph', 'cad-3d',
+  'link', 'user-group', 'table', 'frame', 'env-frame', 'project', 'question', 'chart',
+  'timer', 'continuous-value', 'discrete-value', 'notebook', 'terminal', 'executor', 'container', 'container-image', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'logic-lab', 'paas-app','kube-deployment', 'kube-service', 'kube-pod', 'assembler', 'conveyor', 'placer', 'ide', 'agent-rules', 'code-viz', 'graph', 'cad-3d',
   'execution-output', 'html', 'css', 'js', 'shape', 'text', 'markdown',
   'math', 'code', 'note',
 ]);
@@ -107,15 +109,15 @@ export function buildCreatedObject(tool, placement, context = {}) {
   let errorToast = '실시간 서버에 연결된 뒤 캔버스를 수정할 수 있어요.';
 
   if (tool === 'user-group') {
-    const members = Array.isArray(userGroupTemplate?.members) && userGroupTemplate.members.length > 0
+    const rawMembers = Array.isArray(userGroupTemplate?.members) && userGroupTemplate.members.length > 0
       ? userGroupTemplate.members
       : (user?.user_id != null ? [groupMember(user)] : []);
+    const members = sanitizeGroupMembers(rawMembers);
     item = {
       kind: 'user-group',
-      groupTitle: userGroupTemplate?.groupTitle || '사용자 그룹',
+      groupTitle: String(userGroupTemplate?.groupTitle || '사용자 그룹').slice(0, 80),
       members,
       shadowEnabled: false,
-      ...(userGroupTemplate?.groupColor ? { groupColor: userGroupTemplate.groupColor } : {}),
       ...box(0.3, 0.2),
       permission,
     };
@@ -128,11 +130,11 @@ export function buildCreatedObject(tool, placement, context = {}) {
       permission,
     };
     errorToast = '실시간 서버에 연결된 뒤 테이블을 놓을 수 있어요.';
-  } else if (tool === 'frame') {
-    const base = newFrame();
+  } else if (tool === 'frame' || tool === 'env-frame') {
+    const env = tool === 'env-frame', base = { ...newFrame(), ...(env ? { frameRoles: ['env'], frameEnv: '', width: .44, height: .42 } : {}) };
     item = {
       ...base,
-      title: ui('프레임'),
+      title: ui(env ? '환경 변수' : '프레임'),
       frameOrder: Date.now() % 1000000,
       depth: -1000,
       ...box(base.width, base.height),
@@ -184,6 +186,31 @@ export function buildCreatedObject(tool, placement, context = {}) {
       runtimeRole: 'ide',
       ...newIdeObject(context.ideRootPath || '/', context.ideOpenPath || ''),
       ...box(0.56, 0.42),
+      permission,
+    };
+  } else if (tool === 'agent-rules') {
+    item = {
+      kind: 'shape',
+      shapeType: 'rectangle',
+      runtimeRole: 'agent-rules',
+      ...newAgentRulesObject({
+        title: context.agentRulesTitle,
+        root: context.agentRulesRoot,
+        defaultMode: context.agentRulesDefaultMode,
+      }),
+      ...box(0.58, 0.44),
+      permission,
+    };
+  } else if (tool === 'code-viz') {
+    item = {
+      kind: 'shape',
+      shapeType: 'rectangle',
+      runtimeRole: 'code-viz',
+      ...newCodeVizObject({
+        language: context.vizLanguage,
+        preset: context.vizPreset,
+      }),
+      ...box(0.62, 0.48),
       permission,
     };
   } else if (NETWORK_ROLES.includes(tool)) {
@@ -252,7 +279,6 @@ export function buildCreatedObject(tool, placement, context = {}) {
         bend: DEFAULT_SHAPE_ARROW_BEND,
         headSize: shapeArrowHeadSize,
         startHead: shapeArrowStartHead,
-        shapeArrowHeadSize,
         endHead: shapeArrowEndHead,
       } : {}),
       ...box(size.width, size.height),

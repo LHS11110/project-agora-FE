@@ -92,8 +92,8 @@ export default function HomePage() {
     <div ref={pageRef} className={`home-scroll-page${!homeRevealed ? ' home-intro-pending' : ''}`} inert={introVisible ? '' : undefined} aria-hidden={introVisible || undefined}>
       <header className="home-scroll-header"><div className="home-container">
         <FreLogBrand />
-        <nav aria-label={ui('홈페이지 탐색')}><a href="#motion-showcase">{ui('모션 소개')}</a><a href="#possibilities">{ui('가능성')}</a><a href="#collaboration">{ui('함께 작업하기')}</a><Link to="/docs">{ui('문서')}</Link></nav>
-        <div className="home-header-actions"><LanguageSwitcher /><Link className="home-header-login" to={target}>{isAuthenticated ? ui('워크스페이스') : ui('로그인')}<Icon name="arrow" size={15} /></Link></div>
+        <nav aria-label={ui('홈페이지 탐색')}><a href="#motion-showcase">{ui('모션 소개')}</a><a href="#possibilities">{ui('가능성')}</a><a href="#collaboration">{ui('함께 작업하기')}</a><Link to="/tutorial">{ui('튜토리얼')}</Link><Link to="/docs">{ui('문서')}</Link></nav>
+        <div className="home-header-actions"><Link className="home-header-tutorial" to="/tutorial">{ui('튜토리얼')}</Link><LanguageSwitcher /><Link className="home-header-login" to={target}>{isAuthenticated ? ui('워크스페이스') : ui('로그인')}<Icon name="arrow" size={15} /></Link></div>
       </div></header>
       <main id="home-main">
         <section className="home-scroll-hero home-container" aria-labelledby="home-title">
@@ -151,6 +151,7 @@ export default function HomePage() {
 
             <nav aria-label={ui('문서 및 저장소')}>
               <h3>{ui('문서 · 저장소')}</h3>
+              <Link to="/tutorial">{ui('튜토리얼')}</Link>
               <Link to="/docs">{ui('기술 문서 · API')}</Link>
               <a href={PUBLISHER_INFO.repositoryUrl} target="_blank" rel="noreferrer">GitHub (Frontend)</a>
               <a href="https://github.com/LHS11110/project-agora-BE" target="_blank" rel="noreferrer">GitHub (Backend)</a>
