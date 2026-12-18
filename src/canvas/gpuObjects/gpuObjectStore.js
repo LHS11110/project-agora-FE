@@ -6,6 +6,7 @@ import { inheritConnectorObjectSize } from '../connectors/objectMetrics.js';
 import { canRasterStyle } from '../styling/styledShapeRaster.js';
 import { hasAdvancedStyle } from '../styling/objectStyleModel.js';
 import { isVectorItem, isRasterImage } from '../vectorHitTest.js';
+import { isRasterContent as isRasterText } from '../plainTextRaster.js';
 
 // Captures are SVG markup (`bytes`: its share of the batch source), decoded only when
 // rasterized. Evicting one brings its stand-in back, so the budget holds whole canvases.
@@ -14,7 +15,7 @@ const CONFIRM_TIMEOUT_MS = 5000;
 const EMPTY = new Map();
 // Runtime objects that hold still between runs. Others (a terminal, a conveyor belt
 // whose surface runs) stay DOM.
-const STILL_ROLES = new Set(['timer', 'notebook', 'notebook-cell', 'executor', 'output', 'container', 'container-image', 'paas-app', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'kube-deployment', 'kube-service', 'kube-pod', 'assembler', 'placer', 'ide', 'graph', 'cad-3d']);
+const STILL_ROLES = new Set(['timer', 'notebook', 'notebook-cell', 'executor', 'output', 'container', 'container-image', 'paas-app', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'kube-deployment', 'kube-service', 'kube-pod', 'assembler', 'placer', 'ide', 'graph', 'cad-3d', 'logic-lab']);
 let nextKey = 1;
 
 /** Captured images by key, for the rasterizer. Descriptors carry only the key. */
@@ -27,13 +28,30 @@ export function canUseGpuObject(item) {
   // A frame is a huge box holding only an outline and a caption: cheaper as DOM.
   // A frame is captured too: drawing everything on the GPU leaves no DOM to show it.
   if (!item || isRasterImage(item) || ['connector', 'stroke'].includes(item.kind)) return false;
-  // Plain vectors are already drawn by the GPU; heavily styled ones use the DOM.
-  if (isVectorItem(item) && (!hasAdvancedStyle(item) || canRasterStyle(item))) return false;
+  // Pure vector shapes/strokes/connectors are drawn natively by the GPU;
+  // text and code objects are captured from their exact DOM so WebGPU matches DOM 1:1.
+  if (isVectorItem(item) && !isRasterText(item) && (!hasAdvancedStyle(item) || canRasterStyle(item))) return false;
   if (item.runtimeRole && (!STILL_ROLES.has(item.runtimeRole) || item.timerDeadline)) return false;
   if (item.language === 'html' && ['text', 'code'].includes(item.kind)) return false;
   if (item.kind === 'link' && item.mediaType && item.mediaType !== 'link') return false;
   const state = item.runtimeState;
   return !(state?.running || state?.status === 'running' || state?.status === 'queued');
+}
+/**
+ * Whether `item` is edited directly as soon as it is selected alone (without a separate
+ * double-click `editingId` phase): tables, embedded runtime/CAD/graph/logic workspaces,
+ * interactive forms/projects, PDF pagers, and frames with build/container bars.
+ *
+ * Objects with explicit double-click editing (`note`, `text`, `code`, `math`) and
+ * display-only objects (`chart`, `user-group`, plain `link`, plain `frame`, `image`,
+ * `shape`, `stroke`, `connector`) stay on WebGPU when single-selected and mount DOM
+ * only when actively editing (`editingId`).
+ */
+export function editsOnSingleSelect(item) {
+  if (!item || !canUseGpuObject(item)) return false;
+  if (item.runtimeRole) return true;
+  if (item.kind === 'frame') return hasFrameControls(item);
+  return ['table', 'question', 'value', 'project', 'pdf'].includes(item.kind);
 }
 /** Contents that respond to a press before the object is selected: these return to
  * the DOM as soon as the pointer is over them. */

@@ -12,7 +12,7 @@ const MAX_SOURCE = 6_000_000;
 // Content that plays, runs or accepts input on its own cannot be a still image.
 const LIVE_CONTENT = 'video,audio,iframe,object,embed,.xterm,.monaco-editor,[contenteditable="true"],:focus';
 
-const INHERITED = ['color', 'font-family', 'font-size', 'font-style', 'font-weight', 'font-stretch', 'font-variant-numeric', 'font-variant-caps', 'font-feature-settings', 'font-kerning', 'letter-spacing', 'line-height', 'text-align', 'text-indent', 'text-transform', 'text-shadow', 'text-rendering', 'white-space', 'word-break', 'overflow-wrap', 'word-spacing', 'tab-size', 'visibility', 'list-style-type', 'list-style-position', 'border-collapse', 'border-spacing', 'caption-side', 'direction', 'writing-mode', 'quotes', 'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'text-anchor', 'dominant-baseline', 'color-scheme', '-webkit-text-stroke-width', '-webkit-text-stroke-color', '-webkit-text-fill-color', '-webkit-font-smoothing', 'marker-start', 'marker-end', 'accent-color'];
+const INHERITED = ['color', 'font-family', 'font-size', 'font-style', 'font-weight', 'font-stretch', 'font-variant-numeric', 'font-variant-caps', 'font-feature-settings', 'font-variation-settings', 'font-optical-sizing', 'font-kerning', 'letter-spacing', 'line-height', 'text-align', 'text-indent', 'text-transform', 'text-shadow', 'text-rendering', 'text-wrap', 'white-space', 'word-break', 'overflow-wrap', 'word-spacing', 'tab-size', 'visibility', 'list-style-type', 'list-style-position', 'border-collapse', 'border-spacing', 'caption-side', 'direction', 'writing-mode', 'quotes', 'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'text-anchor', 'dominant-baseline', 'color-scheme', '-webkit-text-stroke-width', '-webkit-text-stroke-color', '-webkit-text-fill-color', '-webkit-font-smoothing', 'marker-start', 'marker-end', 'accent-color'];
 // Values every element starts with; only differences are written out.
 const INITIAL = {
   display: 'inline', position: 'static', float: 'none', clear: 'none', 'z-index': 'auto', top: 'auto', right: 'auto', bottom: 'auto', left: 'auto',
@@ -20,7 +20,7 @@ const INITIAL = {
   'padding-top': '0px', 'padding-right': '0px', 'padding-bottom': '0px', 'padding-left': '0px',
   'min-width': 'auto', 'min-height': 'auto', 'max-width': 'none', 'max-height': 'none', width: 'auto', height: 'auto',
   'border-top-left-radius': '0px', 'border-top-right-radius': '0px', 'border-bottom-left-radius': '0px', 'border-bottom-right-radius': '0px',
-  'background-color': 'rgba(0, 0, 0, 0)', 'background-image': 'none', 'background-size': 'auto', 'background-position': '0% 0%', 'background-repeat': 'repeat', 'background-clip': 'border-box', 'background-origin': 'padding-box',
+  'background-color': 'rgba(0, 0, 0, 0)', 'background-image': 'none', 'background-size': 'auto', 'background-position': '0% 0%', 'background-repeat': 'repeat', 'background-clip': 'border-box', '-webkit-background-clip': 'border-box', 'background-origin': 'padding-box', 'background-blend-mode': 'normal',
   'box-shadow': 'none', filter: 'none', opacity: '1', transform: 'none', rotate: 'none', scale: 'none', translate: 'none', 'mix-blend-mode': 'normal', 'clip-path': 'none',
   'mask-image': 'none', 'overflow-x': 'visible', 'overflow-y': 'visible', 'text-overflow': 'clip', 'vertical-align': 'baseline', 'text-decoration-line': 'none',
   'flex-direction': 'row', 'flex-wrap': 'nowrap', 'flex-grow': '0', 'flex-shrink': '1', 'flex-basis': 'auto', 'justify-content': 'normal', 'align-items': 'normal', 'align-content': 'normal', 'align-self': 'auto', 'justify-self': 'auto', 'justify-items': 'normal', order: '0', 'row-gap': 'normal', 'column-gap': 'normal',
@@ -94,7 +94,7 @@ async function inlineUrls(css) {
 
 // Work done before letting others have the main thread.
 const SLICE_MS = 6;
-const SETTLE_STEP_MS = 80, SETTLE_LIMIT_MS = 2000;
+const SETTLE_STEP_MS = 40, SETTLE_LIMIT_MS = 2000;
 const PROBE_SIZE = 64;
 let probe = null;
 function fingerprint(image) {
@@ -135,14 +135,32 @@ export function snapshotObstacle(element) {
   return null;
 }
 
+/** Exact subpixel border-box dimensions of `element` from computed layout style,
+ * avoiding integer `offsetWidth`/`offsetHeight` truncation against fractional `%` boxes. */
+function borderBoxSize(element, computed) {
+  let width = parseFloat(computed.width), height = parseFloat(computed.height);
+  if (Number.isFinite(width) && width > 0 && computed.boxSizing !== 'border-box') {
+    width += (parseFloat(computed.paddingLeft) || 0) + (parseFloat(computed.paddingRight) || 0)
+      + (parseFloat(computed.borderLeftWidth) || 0) + (parseFloat(computed.borderRightWidth) || 0);
+  }
+  if (Number.isFinite(height) && height > 0 && computed.boxSizing !== 'border-box') {
+    height += (parseFloat(computed.paddingTop) || 0) + (parseFloat(computed.paddingBottom) || 0)
+      + (parseFloat(computed.borderTopWidth) || 0) + (parseFloat(computed.borderBottomWidth) || 0);
+  }
+  return {
+    width: Number.isFinite(width) && width > 0 ? width : element.offsetWidth,
+    height: Number.isFinite(height) && height > 0 ? height : element.offsetHeight,
+  };
+}
+
 /** A detached copy of `element` with its styles, images and text spelled out, or null
  * when its content may not be copied. Adds the text it draws to `fonts`. */
 async function copyElement(element, pad, fonts, prefix, slice, prechecked = false) {
   if (prechecked) {
     if (!element?.isConnected || !(element.offsetWidth > 0 && element.offsetHeight > 0)) return null;
   } else if (snapshotObstacle(element)) return null;
-  const width = element.offsetWidth, height = element.offsetHeight;
   const rootStyle = getComputedStyle(element);
+  const { width, height } = borderBoxSize(element, rootStyle);
   const matrix = rootStyle.transform === 'none' ? null : new DOMMatrixReadOnly(rootStyle.transform);
   const rotation = (matrix ? Math.atan2(matrix.b, matrix.a) * 180 / Math.PI : 0) + (parseFloat(rootStyle.rotate) || 0);
   const pseudoRules = [], pending = [];
@@ -187,6 +205,26 @@ async function copyElement(element, pad, fonts, prefix, slice, prechecked = fals
       if (tag === 'progress') copy.setAttribute('value', String(node.value));
     }
     const { out: css, inherited } = declarations(computed, parentInherited, tag, isRoot);
+    // Hiding scrollbars on a border-box scroll container widens its inner content box by
+    // the scrollbar gutter; preserve that gutter as padding so text and flex items stay
+    // pixel-aligned between WebGPU and DOM.
+    if (!isSvg && computed.boxSizing === 'border-box') {
+      if (/auto|scroll/.test(computed.overflowY)) {
+        const sbW = node.offsetWidth - node.clientWidth - (parseFloat(computed.borderLeftWidth) || 0) - (parseFloat(computed.borderRightWidth) || 0);
+        if (sbW > 0.5) {
+          const side = computed.direction === 'rtl' ? 'padding-left' : 'padding-right';
+          const base = parseFloat(computed.getPropertyValue(side)) || 0;
+          css.push(`${side}:${base + sbW}px`);
+        }
+      }
+      if (/auto|scroll/.test(computed.overflowX)) {
+        const sbH = node.offsetHeight - node.clientHeight - (parseFloat(computed.borderTopWidth) || 0) - (parseFloat(computed.borderBottomWidth) || 0);
+        if (sbH > 0.5) {
+          const base = parseFloat(computed.paddingBottom) || 0;
+          css.push(`padding-bottom:${base + sbH}px`);
+        }
+      }
+    }
     if (tag === 'input' || tag === 'textarea') useFont(computed, node.value || node.placeholder);
     // Fractional widths round differently inside an image: text on one line stays there.
     if (!isSvg && node.childElementCount === 0 && node.firstChild && /^(normal|pre-wrap|break-spaces)$/.test(computed.whiteSpace)) {
@@ -200,7 +238,7 @@ async function copyElement(element, pad, fonts, prefix, slice, prechecked = fals
       css.push(`background-color:${node.value}`, 'background-clip:content-box', `border-radius:${well.borderRadius !== '0px' ? well.borderRadius : computed.borderRadius}`);
     }
     if (tag === 'canvas') css.push(`width:${computed.width}`, `height:${computed.height}`);
-    if (isRoot) css.push(`position:absolute`, `left:${pad}px`, `top:${pad}px`, 'right:auto', 'bottom:auto', `width:${computed.width}`, `height:${computed.height}`, 'margin:0', 'transform:none', 'rotate:none', 'transition:none');
+    if (isRoot) css.push(`position:absolute`, `left:${pad}px`, `top:${pad}px`, 'right:auto', 'bottom:auto', `width:${computed.width}`, `height:${computed.height}`, 'min-width:0', 'min-height:0', 'max-width:none', 'max-height:none', 'margin:0', 'transform:none', 'rotate:none', 'transition:none');
     const text = css.join(';');
     if (/url\("/.test(text)) pending.push(inlineUrls(text).then(value => { if (value === null) return false; copy.setAttribute('style', value); return true; }));
     else copy.setAttribute('style', text);
@@ -290,11 +328,13 @@ export async function snapshotElements(targets, pause = async () => {}, options 
   if (rules) { const style = document.createElementNS(XHTML, 'style'); style.textContent = rules; wrapper.appendChild(style); }
   for (const copy of used) {
     const area = document.createElementNS(XHTML, 'div');
+    const areaWidth = Math.ceil(copy.width) + copy.pad * 2;
+    const areaHeight = Math.ceil(copy.height) + copy.pad * 2;
     copy.top = top;
-    area.setAttribute('style', `position:absolute;left:0;top:${top}px;width:${copy.width + copy.pad * 2}px;height:${copy.height + copy.pad * 2}px;overflow:hidden`);
+    area.setAttribute('style', `position:absolute;left:0;top:${top}px;width:${areaWidth}px;height:${areaHeight}px;overflow:hidden`);
     area.appendChild(copy.body); wrapper.appendChild(area);
     // Multiples of 8 stay whole pixels at every raster scale (snapshotSheet.js).
-    top += Math.ceil((copy.height + copy.pad * 2) / 8) * 8; width = Math.max(width, copy.width + copy.pad * 2);
+    top += Math.ceil(areaHeight / 8) * 8; width = Math.max(width, areaWidth);
   }
   wrapper.setAttribute('style', `position:relative;width:${width}px;height:${top}px;margin:0;overflow:hidden`);
   // Control characters are legal in the DOM but not in XML.

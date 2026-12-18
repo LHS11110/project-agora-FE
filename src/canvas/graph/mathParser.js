@@ -1,3 +1,4 @@
+import { ui } from '../../i18n/locale.js';
 /**
  * Desmos-compatible mathematical expression lexer and recursive-descent parser.
  *
@@ -231,7 +232,7 @@ function tokenize(source) {
       continue;
     }
 
-    throw new SyntaxError(`인식할 수 없는 기호 '${ch}' (위치 ${i + 1})`);
+    throw new SyntaxError(ui("인식할 수 없는 기호 '{v0}' (위치 {v1})", { v0: ch, v1: i + 1 }));
   }
 
   tokens.push({ type: 'eof', value: '', pos: len });
@@ -271,7 +272,7 @@ class Parser {
   expect(type, value) {
     const t = this.peek();
     if (t.type !== type || (value !== undefined && t.value !== value)) {
-      throw new SyntaxError(`'${value ?? type}' 기호가 필요하지만 '${t.value || '끝'}'이(가) 나왔습니다.`);
+      throw new SyntaxError(ui("'{v0}' 기호가 필요하지만 '{v1}'이(가) 나왔습니다.", { v0: value ?? type, v1: t.value || ui('끝') }));
     }
     return this.next();
   }
@@ -354,7 +355,7 @@ class Parser {
     if (this.is('ident')) {
       return { type: 'Symbol', name: this.next().value };
     }
-    throw new SyntaxError('적분/합계 경계 식이 올바르지 않습니다.');
+    throw new SyntaxError(ui('적분/합계 경계 식이 올바르지 않습니다.'));
   }
 
   parseStatement() {
@@ -606,7 +607,7 @@ class Parser {
     if (this.match('punc', '(')) {
       const args = this.parseArgList(')');
       if (args.length !== 4 || args[1].type !== 'Symbol') {
-        throw new SyntaxError('적분은 ∫(수식, 변수, 하한, 상한) 형식이어야 합니다.');
+        throw new SyntaxError(ui('적분은 ∫(수식, 변수, 하한, 상한) 형식이어야 합니다.'));
       }
       return { type: 'Integral', expr: args[0], varName: args[1].name, lower: args[2], upper: args[3] };
     }
@@ -628,7 +629,7 @@ class Parser {
       }
     }
     if (!lower || !upper) {
-      throw new SyntaxError('정적분 기호(∫)에는 하한과 상한(예: ∫_0^pi sin(x) dx)이 필요합니다.');
+      throw new SyntaxError(ui('정적분 기호(∫)에는 하한과 상한(예: ∫_0^pi sin(x) dx)이 필요합니다.'));
     }
 
     const prevInInt = this.inIntegralBody;
@@ -655,7 +656,7 @@ class Parser {
     if (this.match('punc', '(')) {
       const args = this.parseArgList(')');
       if (args.length !== 4 || args[1].type !== 'Symbol') {
-        throw new SyntaxError(`${nodeType === 'Sum' ? '합계(Σ)' : '곱(Π)'}는 (수식, 변수, 시작, 끝) 형식이어야 합니다.`);
+        throw new SyntaxError(ui(nodeType === 'Sum' ? '합계(Σ)는 (수식, 변수, 시작, 끝) 형식이어야 합니다.' : '곱(Π)은 (수식, 변수, 시작, 끝) 형식이어야 합니다.'));
       }
       return { type: nodeType, expr: args[0], varName: args[1].name, lower: args[2], upper: args[3] };
     }
@@ -687,7 +688,7 @@ class Parser {
       }
     }
     if (!lower || !upper) {
-      throw new SyntaxError(`${nodeType === 'Sum' ? '합계(Σ)' : '곱(Π)'}에는 시작과 끝 범위(예: Σ_{k=1}^{10} k^2)가 필요합니다.`);
+      throw new SyntaxError(ui(nodeType === 'Sum' ? '합계(Σ)에는 시작과 끝 범위(예: Σ_{k=1}^{10} k^2)가 필요합니다.' : '곱(Π)에는 시작과 끝 범위(예: Π_{k=1}^{5} k)가 필요합니다.'));
     }
     const body = this.parseMulDiv();
     return { type: nodeType, expr: body, varName, lower, upper };
@@ -710,7 +711,7 @@ class Parser {
       if (node.type === 'Symbol' && this.is('punc', '\'')) {
         let order = 0;
         while (this.match('punc', '\'')) order++;
-        if (order > 4) throw new SyntaxError('고계 미분은 4계 도함수까지 지원합니다.');
+        if (order > 4) throw new SyntaxError(ui('고계 미분은 4계 도함수까지 지원합니다.'));
         if (this.match('punc', '(')) {
           const args = this.parseArgList(')');
           node = { type: 'PrimeCall', name: node.name, order, args };
@@ -750,12 +751,12 @@ class Parser {
   buildCallNode(name, args) {
     if (name === 'diff' || name === 'derivative') {
       if (args.length < 2 || args.length > 3 || args[1].type !== 'Symbol') {
-        throw new SyntaxError('diff(수식, 변수[, 차수]) 형식으로 입력해주세요.');
+        throw new SyntaxError(ui('diff(수식, 변수[, 차수]) 형식으로 입력해주세요.'));
       }
       let order = 1;
       if (args.length === 3) {
         if (args[2].type !== 'Number' || !Number.isInteger(args[2].value) || args[2].value < 1 || args[2].value > 4) {
-          throw new SyntaxError('미분 차수는 1~4 사이의 정수여야 합니다.');
+          throw new SyntaxError(ui('미분 차수는 1~4 사이의 정수여야 합니다.'));
         }
         order = args[2].value;
       }
@@ -763,7 +764,7 @@ class Parser {
     }
     if (name === 'int' || name === 'integrate') {
       if (args.length !== 4 || args[1].type !== 'Symbol') {
-        throw new SyntaxError('int(수식, 변수, 하한, 상한) 형식으로 입력해주세요.');
+        throw new SyntaxError(ui('int(수식, 변수, 하한, 상한) 형식으로 입력해주세요.'));
       }
       return { type: 'Integral', expr: args[0], varName: args[1].name, lower: args[2], upper: args[3] };
     }
@@ -794,7 +795,7 @@ class Parser {
 
     if (t.type === 'ident') {
       if (RESERVED_KEYWORDS.has(t.value)) {
-        throw new SyntaxError(`예약어 '${t.value}'는 여기서 사용할 수 없습니다.`);
+        throw new SyntaxError(ui("예약어 '{v0}'는 여기서 사용할 수 없습니다.", { v0: t.value }));
       }
       this.next();
       return { type: 'Symbol', name: t.value };
@@ -832,7 +833,7 @@ class Parser {
       return this.parsePiecewise();
     }
 
-    throw new SyntaxError(`수식이 예기치 않게 '${t.value || '끝'}'에서 중단되었습니다.`);
+    throw new SyntaxError(ui("수식이 예기치 않게 '{v0}'에서 중단되었습니다.", { v0: t.value || ui('끝') }));
   }
 
   parseListLiteral() {
@@ -845,7 +846,7 @@ class Parser {
     if (this.match('ident', 'for')) {
       const varTok = this.expect('ident');
       if (!this.match('punc', '=') && !this.match('ident', 'in')) {
-        throw new SyntaxError('배열 조건제시법은 [수식 for 변수 = 배열] 형식이어야 합니다.');
+        throw new SyntaxError(ui('배열 조건제시법은 [수식 for 변수 = 배열] 형식이어야 합니다.'));
       }
       const iterStart = this.parseExpr(true);
       let iterable = iterStart;

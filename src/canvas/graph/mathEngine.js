@@ -4,6 +4,7 @@
  */
 
 import { collectFreeVars, parseMathStatement } from './mathParser.js';
+import { ui } from '../../i18n/locale.js';
 
 const MAX_LIST_LENGTH = 2048;
 const MAX_LOOP_ITERATIONS = 4096;
@@ -625,7 +626,7 @@ export function evalAst(node, env, scope = Object.create(null), depth = 0) {
       if ((end - start) * step < 0) return [];
       const count = Math.floor((end - start) / step + 1e-9) + 1;
       if (count > MAX_LIST_LENGTH) {
-        throw new RangeError(`배열 크기가 최대 제한(${MAX_LIST_LENGTH}개)을 초과했습니다.`);
+        throw new RangeError(ui('배열 크기가 최대 제한({v0}개)을 초과했습니다.', { v0: MAX_LIST_LENGTH }));
       }
       const out = new Array(count);
       for (let i = 0; i < count; i++) out[i] = start + i * step;
@@ -781,7 +782,7 @@ export function evalAst(node, env, scope = Object.create(null), depth = 0) {
         const end = Math.floor(b);
         if (end < start) return isSum ? 0 : 1;
         if (end - start + 1 > MAX_LOOP_ITERATIONS) {
-          throw new RangeError(`반복 횟수가 최대 제한(${MAX_LOOP_ITERATIONS})을 초과했습니다.`);
+          throw new RangeError(ui('반복 횟수가 최대 제한({v0})을 초과했습니다.', { v0: MAX_LOOP_ITERATIONS }));
         }
         let acc = isSum ? 0 : 1;
         for (let k = start; k <= end; k++) {
@@ -994,7 +995,7 @@ export function compileGraphExpressions(expressions = [], mode = '2d') {
       const stmt = parseMathStatement(raw);
       return { item, stmt, error: '', readout: '', isSlider: false, sliderName: '', sliderValue: null };
     } catch (err) {
-      return { item, stmt: null, error: err.message || '수식 문법 오류', readout: '', isSlider: false, sliderName: '', sliderValue: null };
+      return { item, stmt: null, error: err.message || ui('수식 문법 오류'), readout: '', isSlider: false, sliderName: '', sliderValue: null };
     }
   });
 
@@ -1025,7 +1026,7 @@ export function compileGraphExpressions(expressions = [], mode = '2d') {
           }
         }
       } catch (err) {
-        if (pass === 2) entry.error = err.message || '계산 오류';
+        if (pass === 2) entry.error = err.message || ui('계산 오류');
       }
     }
   }
@@ -1115,7 +1116,7 @@ export function compileGraphExpressions(expressions = [], mode = '2d') {
             });
           }
         } catch (err) {
-          entry.error = err.message || '적분 계산 오류';
+          entry.error = err.message || ui('적분 계산 오류');
         }
         continue;
       }
@@ -1129,7 +1130,7 @@ export function compileGraphExpressions(expressions = [], mode = '2d') {
             plotEntries.push({ id: item.id, item, plotKind: 'points_value', value: val });
           }
         } catch (err) {
-          entry.error = err.message || '계산 오류';
+          entry.error = err.message || ui('계산 오류');
         }
         continue;
       }
@@ -1186,7 +1187,7 @@ export function compileGraphExpressions(expressions = [], mode = '2d') {
           entry.readout = formatEvalReadout(pts);
           plotEntries.push({ id: item.id, item, plotKind: 'points_value', value: pts });
         } catch (err) {
-          entry.error = err.message || '좌표 계산 오류';
+          entry.error = err.message || ui('좌표 계산 오류');
         }
       }
     } else if (stmt.kind === 'tuple3') {
@@ -1204,7 +1205,7 @@ export function compileGraphExpressions(expressions = [], mode = '2d') {
           entry.readout = formatEvalReadout(pts);
           plotEntries.push({ id: item.id, item, plotKind: 'points_value', value: pts });
         } catch (err) {
-          entry.error = err.message || '3D 좌표 계산 오류';
+          entry.error = err.message || ui('3D 좌표 계산 오류');
         }
       }
     }

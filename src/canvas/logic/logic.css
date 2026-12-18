@@ -28,7 +28,7 @@
 .ll button.ll-primary {background:var(--accent); border-color:var(--accent);color:white}
 .ll button[aria-pressed=true] {background:var(--tint);border-color:var(--accent)}
 .ll .ll-tools input {width:60px}
-.ll-scroll {overflow:auto; scrollbar-width:thin; overscroll-behavior:contain}
+.ll-scroll {overflow:auto; scrollbar-width:none; overscroll-behavior:contain}
 .ll-main {display:grid;grid-template-columns:minmax(180px,1fr) 178px;flex:1.7 0 230px;min-height:0}
 .ll-board {background:radial-gradient(var(--line) 1px,transparent 1px) 0 0/16px 16px,var(--board);display:flex;touch-action:none}
 .ll svg {flex:none;display:block;max-width:none;margin:auto;fill:var(--ink);font:12px var(--mono);user-select:none}

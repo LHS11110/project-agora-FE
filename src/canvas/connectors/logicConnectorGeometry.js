@@ -3,7 +3,7 @@ import { arrowPathGeometry } from '../../components/arrowheadGeometry.js';
 import { connectorControlHandles, connectorPointCount, sampleControlCurve } from './controlPoints.js';
 import { routeConnectorAStar } from './aStarRoute.js';
 
-export function logicConnectorGeometry(item, fromItem, toItem, from, to, world, boundary, obstacles = [], routeWithObstacles = null) {
+export function logicConnectorGeometry(item, fromItem, toItem, from, to, world, boundary, obstacles = [], routeWithObstacles = null, waypoints = null) {
   const center = rect => ({ x: rect.centerX, y: rect.centerY });
   const output = item.fromPort ? logicPortPosition(fromItem,item.fromPort,world) : nearestLogicPort(fromItem,'output',center(to),world);
   const input = item.toPort ? logicPortPosition(toItem,item.toPort,world) : nearestLogicPort(toItem,'input',center(from),world);
@@ -24,9 +24,11 @@ export function logicConnectorGeometry(item, fromItem, toItem, from, to, world, 
   const controls=connectorControlHandles(item,start,end);
   const custom=connectorPointCount(item)>1 || Array.isArray(item.bendPoints) || Number(item.bend)>0;
   if(custom)points=sampleControlCurve([start,s,...controls,e,end]);
+  // Chosen waypoints (waypoints.js): from the output port's stub through them to the input's.
+  if(waypoints)points=sampleControlCurve([start,s,...waypoints,e,end]);
   let routed = false;
   let corridor = null;
-  if (obstacles.length) {
+  if (obstacles.length && !waypoints) {
     const strokeWidth = Number(item.strokeWidth) || 1.5;
     const headSize = Number(item.headSize) || 12;
     const clearance = Math.max(12, Math.min(28, headSize * 0.5 + strokeWidth / 2 + 8));
@@ -65,5 +67,5 @@ export function logicConnectorGeometry(item, fromItem, toItem, from, to, world, 
   }
   const arrow=arrowPathGeometry(points,{startHead:item.startHead,endHead:item.endHead,headSize:Number(item.headSize)||12,strokeWidth:Number(item.strokeWidth)||1.5});
   return {...arrow,directionX,directionY,normalX:-directionY,normalY:directionX,gap,bend:Math.max(0,Number(item.bend)||0)*gap,bendStart:start,bendEnd:end,controlSourcePoints:points,
-    controlHandles:custom?controls:[points[Math.floor((points.length-1)/2)]],routed,corridor,fromPort:output?.id,toPort:input?.id};
+    controlHandles:waypoints||(custom?controls:[points[Math.floor((points.length-1)/2)]]),...(waypoints?{waypointHandles:true}:{}),routed,corridor,fromPort:output?.id,toPort:input?.id};
 }

@@ -26,7 +26,7 @@ export function useCanvasStageInteractions(options) {
     lastCursorSentAtRef, peerMeshRef, liveMove = null, panRef, zoomHoldRef, zoomPointerPressRef,
     zoomSensitivity, stageWheelHandlerRef, laserDrawingRef, laserColor = LASER_COLOR, setLaserStrokes,
     selectionRef, selectedItemIds, setSelectionBox, setCreationBox, selectItems,
-    canvasSnapshotLoadedRef, finishEditing, setConnectionStartId, spacePressedRef,
+    canvasSnapshotLoadedRef, finishEditing, setConnectionStartId, addConnectionWaypoint = () => false, spacePressedRef,
     user, userGroupTemplateRef, tableConfig, permission, setSharePosition, shapeType, shapeArrowStartHead, shapeArrowHeadSize,
     shapeArrowEndHead, shapeFillColor, shapeFillOpacity, shapeSketchFillOpacity, shapeVertexCount, shapeCornerStyle, shapeVisualStyle, shapeStrokeEnabled, shapeBorderWidth, color, noteColor, setActiveTool, startEditing, strokeWidth, penBrush, penOpacity,
     drawingRef, drawingSessionRef, draftRef, vectorDraftRef,
@@ -449,6 +449,11 @@ export function useCanvasStageInteractions(options) {
     if (activeTool === 'hand') { startPan(event); return; }
     updateEraserCursor(event);
     const clickedEmptySpace = event.button === 0 && !event.target.closest?.('.canvas-object, .canvas-minimap, .stage-label, .draw-cursor-label, .eraser-cursor');
+    // While connecting, empty space is a point the line passes through (connectors/waypoints.js).
+    if (clickedEmptySpace && activeTool === 'connect' && !spacePressedRef.current && addConnectionWaypoint(pointerPosition(event))) {
+      event.preventDefault();
+      return;
+    }
     if (clickedEmptySpace) {
       finishEditing();
       setConnectionStartId(null);

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { ui } from '../../i18n/locale.js';
+import { useUiLocale } from '../../i18n/useUiLocale.js';
 import './paas.css';
 
 const fields = [
@@ -8,6 +10,7 @@ const fields = [
 const stop = event => event.stopPropagation();
 
 export default function PaasObject({ request, id, item, links, selected, readOnly, canExecute, onChange }) {
+  useUiLocale();
   const [live, setLive] = useState(undefined);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -24,21 +27,21 @@ export default function PaasObject({ request, id, item, links, selected, readOnl
   const ready = router && running > 0 && running === live.instances;
   const [vmStopped, setVmStopped] = useState(false);
   const generation = useRef(0);
-  const label = busy ? '작업 중…' : vmStopped ? 'VM 중지됨' : live === undefined ? '미조회' : !live ? '미배포' :
-    !live.instances ? '중지됨' : !router ? '재시작 필요' : '실행 ' + running + ' / ' + live.instances;
+  const label = busy ? ui('작업 중…') : vmStopped ? ui('VM 중지됨') : live === undefined ? ui('미조회') : !live ? ui('미배포') :
+    !live.instances ? ui('중지됨') : !router ? ui('재시작 필요') : ui('실행 {v0} / {v1}', { v0: running, v1: live.instances });
   const blocked = busy || readOnly || !canExecute;
   const run = async (action, app = {}) => {
     if (busy || !canExecute || (readOnly && !['status','logs','get'].includes(action))) return;
-    if (action === 'deploy' && (!image || !confirm(
-      `이 캔버스의 VM에서 실행할 설정을 확인하세요.\n${image}\n127.0.0.1:${spec.route} → :${spec.port}\n${spec.instances}개 × ${spec.memory} MiB\n${spec.env}`))) return;
-    if (action === 'delete' && !confirm('VM 앱과 볼륨을 삭제할까요? 캔버스 객체는 유지됩니다.')) return;
+    if (action === 'deploy' && (!image || !confirm(ui('이 캔버스의 VM에서 실행할 설정을 확인하세요.\n{v0}\n127.0.0.1:{v1} → :{v2}\n{v3}개 × {v4} MiB\n{v5}',
+      { v0: image, v1: spec.route, v2: spec.port, v3: spec.instances, v4: spec.memory, v5: spec.env || '' })))) return;
+    if (action === 'delete' && !confirm(ui('VM 앱과 볼륨을 삭제할까요? 캔버스 객체는 유지됩니다.'))) return;
     const ticket = ++generation.current;
     const call = (op, data) => request({ operation: 'paas_' + op, objectId: String(id), app: data, retry: true });
     setBusy(true); setError(''); setLogs(null);
     try {
       if (action === 'logs' || action === 'get') {
         const result = await call(action);
-        if (ticket === generation.current) setLogs(result.output || '출력이 없습니다.');
+        if (ticket === generation.current) setLogs(result.output || ui('출력이 없습니다.'));
         return;
       }
       if (action !== 'status') await call(action, app);
@@ -87,45 +90,45 @@ export default function PaasObject({ request, id, item, links, selected, readOnl
     if (onChange(id, patch) !== false) setEditing(false);
   };
   return <section className="canvas-container-object">
-    <header><span className="container-mark">◆</span><strong>Docker PaaS · 캔버스 VM</strong>
+    <header><span className="container-mark">◆</span><strong>{ui('Docker PaaS · 캔버스 VM')}</strong>
       <span className="container-status" data-phase={ready ? 'running' : ''}>{label}</span></header>
     <div className="container-body" data-object-action="container" onKeyDown={stop} onDoubleClick={stop}
       onPointerDown={event => { if (selected || event.target.closest('button,input,textarea,a')) stop(event); }}
       onWheel={event => { if (selected) stop(event); }}>
       {editing && !readOnly ? <form className="container-settings" onSubmit={save}>
         <div className="paas-fields">{fields.map(([key, label, min, max]) =>
-          <label key={key}>{label}<input name={key} type="number" required min={min} max={max} defaultValue={item[key]}/></label>)}</div>
-        <label>환경 변수 · 캔버스에 공유됨 (비밀 값 제외)
+          <label key={key}>{ui(label)}<input name={key} type="number" required min={min} max={max} defaultValue={item[key]}/></label>)}</div>
+        <label>{ui('환경 변수 · 캔버스에 공유됨 (비밀 값 제외)')}
           <textarea name="paasEnv" maxLength={8192} placeholder="MODE=demo" defaultValue={spec.env}/></label>
-        <div className="container-actions"><button type="submit">저장</button>
-          <button type="button" onClick={() => setEditing(false)}>취소</button></div>
+        <div className="container-actions"><button type="submit">{ui('저장')}</button>
+          <button type="button" onClick={() => setEditing(false)}>{ui('취소')}</button></div>
       </form> : <>
         <div className="paas-map">
-          <strong>{image || '레지스트리 이미지 객체 하나를 연결하세요'}</strong>
-          <span>↓　:{spec.port} · {spec.memory} MiB / 개</span>
+          <strong>{image || ui('레지스트리 이미지 객체 하나를 연결하세요')}</strong>
+          <span>{ui('↓　:{v0} · {v1} MiB / 개', { v0: spec.port, v1: spec.memory })}</span>
           <div>{Array.from({ length: Math.min(12, live?.instances ?? spec.instances) }, (_, i) =>
-            <span key={i} data-state={nodes[i]?.State} title={nodes[i]?.Name || '예정'}>#{i + 1}</span>)}</div>
+            <span key={i} data-state={nodes[i]?.State} title={nodes[i]?.Name || ui('예정')}>#{i + 1}</span>)}</div>
           <span>VM · 127.0.0.1:{live?.route ?? spec.route}</span>
-          {ready && canExecute && <button disabled={busy} onClick={() => run('get')}>GET / 응답 보기</button>}
+          {ready && canExecute && <button disabled={busy} onClick={() => run('get')}>{ui('GET / 응답 보기')}</button>}
         </div>
-        {changed && <p className="container-hint">배포 설정과 다릅니다. 현재 {live.image} · {live.instances}개 / 배포 시 {spec.instances}개</p>}
+        {changed && <p className="container-hint">{ui('배포 설정과 다릅니다. 현재 {v0} · {v1}개 / 배포 시 {v2}개', { v0: live.image, v1: live.instances, v2: spec.instances })}</p>}
         <div className="container-actions">
-          <button disabled={blocked || !image} className="is-primary" onClick={() => run('deploy', spec)}>배포</button>
-          <button disabled={busy || !canExecute} onClick={() => run('status')}>상태 조회</button>
-          {!readOnly && <button disabled={busy} onClick={() => setEditing(true)}>설정</button>}
+          <button disabled={blocked || !image} className="is-primary" onClick={() => run('deploy', spec)}>{ui('배포')}</button>
+          <button disabled={busy || !canExecute} onClick={() => run('status')}>{ui('상태 조회')}</button>
+          {!readOnly && <button disabled={busy} onClick={() => setEditing(true)}>{ui('설정')}</button>}
         </div>
         {live && canExecute && <div className="container-actions">
           <button disabled={blocked || live.instances <= 1} onClick={() => run('scale', { instances: live.instances - 1 })}>−</button>
           <button disabled={blocked || live.instances >= 12} onClick={() => run('scale', { instances: live.instances + 1 })}>+</button>
-          <button disabled={blocked} onClick={() => run('scale', { instances: live.instances ? 0 : spec.instances })}>{live.instances ? '중지' : '시작'}</button>
-          <button disabled={blocked || !live.instances} onClick={() => run('restart')}>재시작</button>
-          <button disabled={busy} onClick={() => run('logs')}>로그</button>
-          <button className="is-danger" disabled={blocked} onClick={() => run('delete')}>배포 삭제</button>
+          <button disabled={blocked} onClick={() => run('scale', { instances: live.instances ? 0 : spec.instances })}>{live.instances ? ui('중지') : ui('시작')}</button>
+          <button disabled={blocked || !live.instances} onClick={() => run('restart')}>{ui('재시작')}</button>
+          <button disabled={busy} onClick={() => run('logs')}>{ui('로그')}</button>
+          <button className="is-danger" disabled={blocked} onClick={() => run('delete')}>{ui('배포 삭제')}</button>
         </div>}
         {logs && canExecute && <pre className="container-output">{logs}</pre>}
       </>}
       {error && <p className="container-error" role="alert">{error}</p>}
     </div>
-    <footer>VM 내부 주소 · 객체를 삭제하면 배포도 정리됩니다.</footer>
+    <footer>{ui('VM 내부 주소 · 객체를 삭제하면 배포도 정리됩니다.')}</footer>
   </section>;
 }

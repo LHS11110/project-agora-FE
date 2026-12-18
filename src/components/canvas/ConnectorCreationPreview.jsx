@@ -26,6 +26,7 @@ export default function ConnectorCreationPreview({
   gpuObject,
   connectorStyle,
   connectable = () => true,
+  waypoints = [],
 }) {
   const shaftRef = useRef(null);
   const filledHeadRef = useRef(null);
@@ -39,7 +40,7 @@ export default function ConnectorCreationPreview({
   const refreshRef = useRef(() => {});
 
   pointerPosRef.current = pointerPosition;
-  scaleRef.current = { cameraScale, representationScale, vectorHitOrder, gpuObject, connectorStyle, connectable };
+  scaleRef.current = { cameraScale, representationScale, vectorHitOrder, gpuObject, connectorStyle, connectable, waypoints };
 
   useEffect(() => {
     const stage = boardRef?.current;
@@ -68,7 +69,7 @@ export default function ConnectorCreationPreview({
         return;
       }
 
-      const { cameraScale: cScale, representationScale: rScale, vectorHitOrder: hitOrder, gpuObject: gpuHit, connectorStyle: style, connectable: accept } = scaleRef.current;
+      const { cameraScale: cScale, representationScale: rScale, vectorHitOrder: hitOrder, gpuObject: gpuHit, connectorStyle: style, connectable: accept, waypoints: path } = scaleRef.current;
       const worldWidth = Math.max(1, Number(boardSize?.width) || 1600);
       const worldHeight = Math.max(1, Number(boardSize?.height) || 1000);
 
@@ -91,7 +92,7 @@ export default function ConnectorCreationPreview({
         [CURSOR_ID]: { kind: 'shape', shapeType: 'rectangle', strokeEnabled: false,
           x: pt.x - 1 / worldWidth, y: pt.y - 1 / worldHeight, width: 2 / worldWidth, height: 2 / worldHeight },
       });
-      const geometry = connectorGeometry(connectorDraft(String(startId), endId, workingItems, { width: worldWidth, height: worldHeight }, style),
+      const geometry = connectorGeometry(connectorDraft(String(startId), endId, workingItems, { width: worldWidth, height: worldHeight }, { ...style, waypoints: path }),
         workingItems, worldWidth, worldHeight, spatialIndex);
 
       if (!geometry || !geometry.points || geometry.points.length < 2) {
@@ -198,6 +199,10 @@ export default function ConnectorCreationPreview({
       <path ref={filledHeadRef} className="connector-creation-preview-head-filled" d="" />
       <path ref={strokeHeadRef} className="connector-creation-preview-head-stroke" d="" />
       <circle ref={startDotRef} className="connector-creation-preview-start" r="4" opacity="0" />
+      {waypoints.map((point, index) => <g key={index} className="connector-creation-preview-waypoint" transform={`translate(${(point.x * width).toFixed(2)} ${(point.y * height).toFixed(2)}) scale(${1 / Math.max(0.05, cameraScale)})`}>
+        <circle r="7" />
+        <text y="0.5" textAnchor="middle" dominantBaseline="middle">{index + 1}</text>
+      </g>)}
     </svg>
   );
 }

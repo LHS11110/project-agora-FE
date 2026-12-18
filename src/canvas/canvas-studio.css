@@ -642,6 +642,18 @@ body .app-shell.is-canvas-shell .app-sidebar>.brand-lockup>.frelog-wordmark{disp
   stroke-width: 1.5;
 }
 
+/* A point the new connector passes through, numbered in order (connectors/waypoints.js). */
+.connector-creation-preview-waypoint circle {
+  fill: var(--surface, #fff);
+  stroke: var(--studio-accent, #4d7058);
+  stroke-width: 1.8;
+}
+
+.connector-creation-preview-waypoint text {
+  fill: var(--studio-accent, #4d7058);
+  font: 700 9px/1 var(--display, system-ui);
+}
+
 .connector-creation-preview-target {
   fill: color-mix(in srgb, var(--studio-accent, #4d7058) 10%, transparent);
   stroke: var(--studio-accent, #4d7058);

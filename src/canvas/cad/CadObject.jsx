@@ -774,7 +774,7 @@ export default function CadObject({ id, item, selected = false, readOnly = false
 
                       {primaryShape?.type === 'group' && (
                         <label className="cad-check-row">
-                          <input
+                          <input name="cad-multicolor"
                             type="checkbox"
                             checked={Boolean(primaryShape.multicolor)}
                             disabled={readOnly}
@@ -792,7 +792,7 @@ export default function CadObject({ id, item, selected = false, readOnly = false
                               {[['W', 0], ['D', 1], ['H', 2]].map(([lbl, idx]) => (
                                 <label key={lbl}>
                                   <span>{lbl}</span>
-                                  <input
+                                  <input name={`cad-size-${lbl}`}
                                     type="number"
                                     min={1}
                                     max={200}
@@ -819,7 +819,7 @@ export default function CadObject({ id, item, selected = false, readOnly = false
                               {[['X', 0], ['Y', 1], ['Z', 2]].map(([lbl, idx]) => (
                                 <label key={lbl}>
                                   <span>{lbl}</span>
-                                  <input
+                                  <input name={`cad-pos-${lbl}`}
                                     type="number"
                                     min={-250}
                                     max={250}
@@ -846,7 +846,7 @@ export default function CadObject({ id, item, selected = false, readOnly = false
                               {[['RX', 0], ['RY', 1], ['RZ', 2]].map(([lbl, idx]) => (
                                 <label key={lbl}>
                                   <span>{lbl}</span>
-                                  <input
+                                  <input name={`cad-rot-${lbl}`}
                                     type="number"
                                     min={-360}
                                     max={360}
@@ -873,14 +873,14 @@ export default function CadObject({ id, item, selected = false, readOnly = false
                               {'bevel' in primaryShape.params && (
                                 <label className="cad-slider-row">
                                   <span>{ui('모따기')} ({primaryShape.params.bevel})</span>
-                                  <input type="range" min={0} max={5} step={0.2} disabled={readOnly} value={primaryShape.params.bevel}
+                                  <input name="cad-bevel" type="range" min={0} max={5} step={0.2} disabled={readOnly} value={primaryShape.params.bevel}
                                     onChange={e => patchSelectedShapes(s => ({ params: { ...s.params, bevel: Number(e.target.value) } }))} />
                                 </label>
                               )}
                               {'sides' in primaryShape.params && (
                                 <label className="cad-slider-row">
                                   <span>{ui('면수')} ({primaryShape.params.sides})</span>
-                                  <input type="range" min={primaryShape.type === 'pyramid' || primaryShape.type === 'polygon' ? 3 : 8}
+                                  <input name="cad-sides" type="range" min={primaryShape.type === 'pyramid' || primaryShape.type === 'polygon' ? 3 : 8}
                                     max={primaryShape.type === 'pyramid' ? 8 : primaryShape.type === 'polygon' ? 12 : 48} step={1}
                                     disabled={readOnly} value={primaryShape.params.sides}
                                     onChange={e => patchSelectedShapes(s => ({ params: { ...s.params, sides: Number(e.target.value) } }))} />
@@ -889,28 +889,28 @@ export default function CadObject({ id, item, selected = false, readOnly = false
                               {'topRadius' in primaryShape.params && (
                                 <label className="cad-slider-row">
                                   <span>{ui('윗면 비율')} ({primaryShape.params.topRadius})</span>
-                                  <input type="range" min={0} max={1} step={0.05} disabled={readOnly} value={primaryShape.params.topRadius}
+                                  <input name="cad-top-radius" type="range" min={0} max={1} step={0.05} disabled={readOnly} value={primaryShape.params.topRadius}
                                     onChange={e => patchSelectedShapes(s => ({ params: { ...s.params, topRadius: Number(e.target.value) } }))} />
                                 </label>
                               )}
                               {'tube' in primaryShape.params && (
                                 <label className="cad-slider-row">
                                   <span>{ui('튜브 두께')} ({primaryShape.params.tube})</span>
-                                  <input type="range" min={0.1} max={0.46} step={0.02} disabled={readOnly} value={primaryShape.params.tube}
+                                  <input name="cad-tube" type="range" min={0.1} max={0.46} step={0.02} disabled={readOnly} value={primaryShape.params.tube}
                                     onChange={e => patchSelectedShapes(s => ({ params: { ...s.params, tube: Number(e.target.value) } }))} />
                                 </label>
                               )}
                               {'wall' in primaryShape.params && (
                                 <label className="cad-slider-row">
                                   <span>{ui('벽 두께')} ({primaryShape.params.wall})</span>
-                                  <input type="range" min={0.1} max={0.44} step={0.02} disabled={readOnly} value={primaryShape.params.wall}
+                                  <input name="cad-wall" type="range" min={0.1} max={0.44} step={0.02} disabled={readOnly} value={primaryShape.params.wall}
                                     onChange={e => patchSelectedShapes(s => ({ params: { ...s.params, wall: Number(e.target.value) } }))} />
                                 </label>
                               )}
                               {'points' in primaryShape.params && (
                                 <label className="cad-slider-row">
                                   <span>{ui('꼭짓점')} ({primaryShape.params.points})</span>
-                                  <input type="range" min={4} max={10} step={1} disabled={readOnly} value={primaryShape.params.points}
+                                  <input name="cad-points" type="range" min={4} max={10} step={1} disabled={readOnly} value={primaryShape.params.points}
                                     onChange={e => patchSelectedShapes(s => ({ params: { ...s.params, points: Number(e.target.value) } }))} />
                                 </label>
                               )}
@@ -965,7 +965,7 @@ export default function CadObject({ id, item, selected = false, readOnly = false
               <footer className="cad-dock-footer">
                 <label className="cad-snap-select">
                   <span>{ui('스냅')}</span>
-                  <select value={view.snapGrid} onChange={e => updateView({ snapGrid: Number(e.target.value) })}>
+                  <select name="cad-snap-grid" value={view.snapGrid} onChange={e => updateView({ snapGrid: Number(e.target.value) })}>
                     {CAD_SNAP_STEPS.map(step => <option key={step} value={step}>{step} mm</option>)}
                   </select>
                 </label>

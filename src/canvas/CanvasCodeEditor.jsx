@@ -62,7 +62,7 @@ export default function CanvasCodeEditor({ value = '', language = 'javascript', 
         mouseWheelZoom: false,
         // Keep browser native editing contexts from retargeting pointer/focus events.
         editContext: false,
-        scrollbar: { alwaysConsumeMouseWheel: true, ...(inline ? { useShadows: false, verticalScrollbarSize: 8, horizontalScrollbarSize: 8 } : {}) },
+        scrollbar: { alwaysConsumeMouseWheel: true, vertical: 'hidden', horizontal: 'hidden', useShadows: false, verticalScrollbarSize: 0, horizontalScrollbarSize: 0 },
         ariaLabel: ui('공동 편집 코드 에디터'),
       });
       editorRef.current = editor;

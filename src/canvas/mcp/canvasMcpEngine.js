@@ -1,4 +1,5 @@
 import { CANVAS_SPACE } from '../canvasSpace.js';
+import { MAX_WAYPOINTS, encodeWaypoints } from '../connectors/waypoints.js';
 import { isBlueprintCode } from '../runtime/blueprintGraph.js';
 import { canUseCanvas, canUseItem, EXECUTE_DENIED, WRITE_DENIED } from '../permissions/access.js';
 import { isObjectLocked, OBJECT_LOCK_MESSAGE } from '../locks/objectLock.js';
@@ -285,10 +286,19 @@ export function createCanvasMcpEngine(contextProvider) {
       const from = assertReadableObject(ctx, args.from).key;
       const to = assertReadableObject(ctx, args.to).key;
       const id = args.id ? String(args.id) : makeObjectId(ctx);
+      let waypoints = null;
+      if (args.waypoints != null) {
+        if (!Array.isArray(args.waypoints) || args.waypoints.length > MAX_WAYPOINTS || args.waypoints.some(point => !Number.isFinite(point?.x) || !Number.isFinite(point?.y))) {
+          throw new Error(`waypoints는 {x, y} 픽셀 좌표 ${MAX_WAYPOINTS}개 이하의 배열이어야 합니다.`);
+        }
+        const items = ctx.getItems() || {};
+        if (args.waypoints.length) waypoints = encodeWaypoints(items[from], items[to], args.waypoints.map(point => ({ x: point.x / CANVAS_SPACE.width, y: point.y / CANVAS_SPACE.height })));
+      }
       const connector = {
         kind: 'connector',
         from,
         to,
+        ...(waypoints ? { waypoints } : {}),
         ...(args.label != null ? { label: String(args.label) } : {}),
         ...(args.color != null ? { color: String(args.color) } : {}),
         ...(args.startHead != null ? { startHead: String(args.startHead) } : {}),

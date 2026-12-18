@@ -15,6 +15,7 @@ export function hasItemGeometryChanged(previous, next) {
   const fields = ['x', 'y', 'width', 'height', 'rotation', 'bend', 'contentScale', 'contentScaleX', 'contentScaleY', 'fontSize', 'bendPointCount', 'headSize'];
   return fields.some((field) => (Number(previous[field]) || 0) !== (Number(next[field]) || 0))
     || (previous.bendPoints !== next.bendPoints)
+    || (previous.waypoints !== next.waypoints)
     || (previous.kind === 'stroke' && previous.points !== next.points);
 }
 

@@ -1,16 +1,17 @@
 import { isLogicGate, nearestLogicPort } from '../logicGates.js';
+import { ui } from '../../i18n/locale.js';
 import { symbols, validateCircuit } from './simulator.js';
 
 // Copy only gates and their directly attached terminals. The diagram is an independent snapshot.
 export function importCircuit(items) {
   const gates = Object.keys(items).filter(id => isLogicGate(items[id]?.shapeType));
-  if (!gates.length) throw Error('캔버스에 논리 게이트 도형을 먼저 놓으세요.');
+  if (!gates.length) throw Error(ui('캔버스에 논리 게이트 도형을 먼저 놓으세요.'));
   const ids = new Set(gates);
   const edges = Object.values(items).filter(w => w?.kind === 'connector' &&
     (ids.has(String(w.from)) || ids.has(String(w.to))) && items[w.from] && items[w.to]);
   const sources = new Set(edges.map(w => String(w.from))), targets = new Set(edges.map(w => String(w.to)));
   const list = [...new Set([...gates,...sources,...targets])];
-  if (list.length > 64) throw Error('한 번에 소자 64개까지 가져올 수 있습니다.');
+  if (list.length > 64) throw Error(ui('한 번에 소자 64개까지 가져올 수 있습니다.'));
   const used = new Set();
   const byId = new Map();
   const world = {width:1600,height:1000};
@@ -29,7 +30,7 @@ export function importCircuit(items) {
     while (used.has(name)) name = 'N' + name;
     used.add(name);
     const value = type === 'IN' && item.kind === 'value' ? Number(item.valueNumber ?? 0) : 0;
-    if (!Number.isInteger(value) || value < 0 || value > 65535) throw Error(name + ' 입력은 0~65535 정수여야 합니다.');
+    if (!Number.isInteger(value) || value < 0 || value > 65535) throw Error(ui('{v0} 입력은 0~65535 정수여야 합니다.', { v0: name }));
     bits = Math.max(bits, value.toString(2).length);
     const n = { id:name, type, value, inputs:{}, x:horizontal(item), y:vertical(item) };
     byId.set(id,n);
@@ -40,7 +41,7 @@ export function importCircuit(items) {
     const from = byId.get(String(w.from)), to = byId.get(String(w.to));
     const source = w.fromPort || nearestLogicPort(items[w.from],'output',center(items[w.to]),world)?.id || 'out';
     const target = w.toPort || nearestLogicPort(items[w.to],'input',center(items[w.from]),world)?.id || 'in';
-    if (Object.hasOwn(to.inputs,target)) throw Error(to.id + '.' + target + ' 입력이 중복 연결되어 있습니다.');
+    if (Object.hasOwn(to.inputs,target)) throw Error(ui('{v0} 입력이 중복 연결되어 있습니다.', { v0: to.id + '.' + target }));
     to.inputs[target] = from.id + '.' + source;
   }
   // Compress large drawings to the board bounds, keeping the original relative order.

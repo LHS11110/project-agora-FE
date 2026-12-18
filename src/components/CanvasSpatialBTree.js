@@ -141,7 +141,7 @@ function objectBounds(item, items, viewportWidth = 1, viewportHeight = 1, spatia
 }
 
 // Keep the public query API while RBush incrementally updates changed rectangles.
-const geometryFields = ['renderMode','kind','type','x','y','width','height','rotation','shapeType','vertexCount','cornerStyle','bend','bendPoints','startHead','endHead','headSize','strokeWidth','brush','format','simulatePressure','points','from','to','fromPort','toPort'];
+const geometryFields = ['renderMode','kind','type','x','y','width','height','rotation','shapeType','vertexCount','cornerStyle','bend','bendPoints','waypoints','startHead','endHead','headSize','strokeWidth','brush','format','simulatePressure','points','from','to','fromPort','toPort'];
 function geometryKey(item) {
   return [...geometryFields.map(field=>item[field]),...(isRasterCode(item)&&!item.height?[item.text,item.code,item.fontSize,item.contentScale,item.contentScaleX,item.contentScaleY]:[])];
 }

@@ -1,4 +1,5 @@
 import { logicGateCatalog, logicPorts } from '../logicGates.js';
+import { ui } from '../../i18n/locale.js';
 
 export const symbols = Object.fromEntries(logicGateCatalog.map(({id}) => [id.slice(6).toUpperCase(), id]));
 export const types = ['IN', 'OUT', 'CLOCK', ...Object.keys(symbols), 'MUX', 'DFF'];
@@ -11,17 +12,18 @@ const inputs = n => ports(n.type, 'input');
 export const outputs = n => n.type === 'OUT' ? ['out'] : ports(n.type, 'output');
 export const signals = c => c.nodes.flatMap(n => outputs(n).map(pin => n.id + '.' + pin));
 export const label = key => key.replace(/\.out$/, '');
-const fail = message => { throw Error(message); };
+// Messages are fixed sentences with {v0}… slots, translated where they are raised.
+const fail = (message, values) => { throw Error(ui(message, values)); };
 const integer = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
 const mask = c => 2 ** c.bits - 1;
 const empty = () => ({ bits: 1, nodes: [], time: 0, frames: [] });
-const node = (c, id) => c.nodes.find(n => n.id === id) || fail('없는 소자입니다 · ' + id);
+const node = (c, id) => c.nodes.find(n => n.id === id) || fail('없는 소자입니다 · {v0}', { v0: id });
 const split = key => key.split('.');
 export const display = value => value == null ? 'X' : String(value);
 
 function numeric(text, max) {
   if (!/^(?:[0-9]+|0b[01]+|0x[0-9a-f]+)$/i.test(text) || !integer(Number(text), 0, max))
-    fail('0~' + max + ' 정수를 입력하세요. 0b와 0x도 사용할 수 있습니다.');
+    fail('0~{v0} 정수를 입력하세요. 0b와 0x도 사용할 수 있습니다.', { v0: max });
   return Number(text);
 }
 
@@ -33,7 +35,7 @@ export function evaluate(c) {
   function read(key) {
     if (values.has(key)) return values.get(key);
     const [id] = split(key), n = byId.get(id);
-    if (visiting.has(id)) fail('조합 회로 순환 · ' + id + ' 경로에 DFF가 필요합니다.');
+    if (visiting.has(id)) fail('조합 회로 순환 · {v0} 경로에 DFF가 필요합니다.', { v0: id });
     visiting.add(id);
     const args = n.type === 'DFF' ? [] : inputs(n).map(pin => n.inputs[pin] ? read(n.inputs[pin]) : null);
     const [a,b,s] = args;
@@ -84,7 +86,7 @@ export function validateCircuit(c) {
   for (const n of c.nodes) for (const [pin,key] of Object.entries(n.inputs)) {
     if (!inputs(n).includes(pin) || typeof key !== 'string' || split(key).length !== 2) fail('입력 핀을 확인하세요.');
     const [id,out] = split(key), from = node(c,id);
-    if (!ports(from.type,'output').includes(out)) fail('출력 핀을 확인하세요 · ' + key);
+    if (!ports(from.type,'output').includes(out)) fail('출력 핀을 확인하세요 · {v0}', { v0: key });
     if (pin === 'clk' && !['CLOCK','IN'].includes(from.type)) fail('CLK에는 CLOCK 또는 IN을 연결하세요.');
   }
   const size = signals(c).length;
@@ -111,7 +113,7 @@ function endpoint(c, text, direction) {
   const [id,pin,...extra] = split(text);
   const options = ports(node(c,id).type,direction);
   const name = pin?.toLowerCase() ?? (options.length === 1 ? options[0] : '');
-  if (extra.length || !options.includes(name)) fail(text + ' 핀을 지정하세요 · ' + options.join(', '));
+  if (extra.length || !options.includes(name)) fail('{v0} 핀을 지정하세요 · {v1}', { v0: text, v1: options.join(', ') });
   return [id,name];
 }
 
@@ -217,17 +219,17 @@ export function execute(original, script, importCanvas) {
           const check = verb.toLowerCase() === 'assert';
           count(check ? 2 : 1);
           const key = a.includes('.') ? a : a + '.out', values = evaluate(c).values;
-          if (!values.has(key)) fail('없는 신호 · ' + a);
+          if (!values.has(key)) fail('없는 신호 · {v0}', { v0: a });
           const value = values.get(key);
-          if (check && value !== numeric(b,mask(c))) fail(a + ' 실제 ' + display(value) + ' / 기대 ' + b);
+          if (check && value !== numeric(b,mask(c))) fail('{v0} 실제 {v1} / 기대 {v2}', { v0: a, v1: display(value), v2: b });
           messages.push(a + '=' + display(value)); continue;
         }
-        default: fail('지원하지 않는 명령 · ' + verb);
+        default: fail('지원하지 않는 명령 · {v0}', { v0: verb });
       }
       if (topology) { c.frames = []; c.time = 0; }
       validateCircuit(c);
       if (topology) sample(c);
-    } catch (error) { fail((index + 1) + '번째 명령 · ' + error.message); }
+    } catch (error) { fail('{v0}번째 명령 · {v1}', { v0: index + 1, v1: error.message }); }
   }
   validateCircuit(c);
   return { circuit:c, view, play, message:messages.join(' · ') };

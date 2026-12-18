@@ -102,7 +102,13 @@ function CanvasObjectView({ presentationHidden=false, mediaWritable, readOnly=fa
   useUiLocale();
   const fieldId = useId();
   const presentation=useContext(PresentationContext);
-  const gpuShell=useContext(GpuShellContext)?.has(String(id))===true;
+  const shellCtx = useContext(GpuShellContext);
+  const idKey = String(id);
+  const gpuShell = shellCtx?.ids ? shellCtx.ids.has(idKey) : shellCtx?.has?.(idKey) === true;
+  const gpuPreparing = gpuShell && shellCtx?.preparingId === idKey;
+  const gpuLightShell = gpuShell && !gpuPreparing && !editing
+    && !['stroke', 'connector', 'frame'].includes(item.kind)
+    && !(item.kind === 'shape' && !item.runtimeRole);
   const contentLatest=useRef(null);contentLatest.current={id,onTableChange,onQuestionChange,onStartEditing,onStopEditing};
   const contentActions=useMemo(()=>({
     change:patch=>{const c=contentLatest.current;return c.onQuestionChange(c.id,patch);},
@@ -117,7 +123,7 @@ function CanvasObjectView({ presentationHidden=false, mediaWritable, readOnly=fa
   const measuredItemRef = useRef(null);
   useLayoutEffect(() => {
     const element = geometryElementRef.current;
-    if (!element || ['stroke', 'connector'].includes(item.kind)) {
+    if (!element || gpuLightShell || ['stroke', 'connector'].includes(item.kind)) {
       if (observedMetricsElRef.current) {
         unobserveConnectorObject(observedMetricsElRef.current);
         observedMetricsElRef.current = null;
@@ -134,7 +140,7 @@ function CanvasObjectView({ presentationHidden=false, mediaWritable, readOnly=fa
     }
     measuredItemRef.current = item;
     return undefined;
-  }, [item]);
+  }, [item, gpuLightShell]);
   useEffect(() => () => {
     if (observedMetricsElRef.current) {
       unobserveConnectorObject(observedMetricsElRef.current);
@@ -298,6 +304,42 @@ function CanvasObjectView({ presentationHidden=false, mediaWritable, readOnly=fa
     return isTextContent(item)&&contentMode(item)==='code'?<RuntimeCodeFrame id={id} item={item} store={runtimeStore}>{framed}</RuntimeCodeFrame>:framed;
   };
 
+
+  // GPU-only non-editing shell: render only a lightweight empty handle/hit box over
+  // the exact WebGPU picture (zero heavy content DOM, effects, or observers).
+  if (gpuLightShell) {
+    const drawn = shellCtx?.gpuStore?.drawn?.(id, item);
+    const shellWidthPct = drawn?.width > 0 && viewSize.width > 0 ? drawn.width / viewSize.width * 100 : width * 100;
+    const shellHeightPct = item.height
+      ? height * 100
+      : drawn?.height > 0 && viewSize.height > 0
+        ? drawn.height / viewSize.height * 100
+        : bounds
+          ? Math.max(0.005, bounds.maxY - bounds.minY) * 100
+          : height * 100;
+    const shellStyle = {
+      ...style,
+      width: `${shellWidthPct}%`,
+      height: `${shellHeightPct}%`,
+      ...(item.kind === 'note' ? { '--sticky-note-rotation': `${Number(item.rotation) || -1}deg` } : {}),
+    };
+    const kindClass = item.kind === 'note' ? ' sticky-note-object'
+      : item.kind === 'user-group' ? ' user-group-object'
+      : isTextContent(item) ? ` unified-content-object ${contentMode(item) === 'code' ? 'code-object' : 'text-object'}`
+      : '';
+    return <div
+      key={id}
+      className={`${classes}${kindClass}${item.locked ? ' object-locked' : ''}${resizeHandles ? ' resizeable' : ''}`}
+      style={shellStyle}
+      {...handlers}
+      ref={node => { geometryElementRef.current = node; editingBoundary.ref.current = node; }}
+    >
+      {showHiddenPreview && <span className="object-hidden-badge" title={ui("숨겨진 객체")}><Icon name="eyeOff" size={11} /></span>}
+      {selected && item.locked && <span className="object-lock-badge" title={ui("잠긴 객체")}><Icon name="lock" size={12} /></span>}
+      {resizeHandles && <button type="button" className="object-move-handle" aria-label={ui("선택한 객체 이동")} title={ui("잡고 끌어 객체 이동")} onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); onPointerDown(event, id, item); }}><Icon name="move" size={16} /></button>}
+      {resizeHandles}
+    </div>;
+  }
 
   if(item.kind==='frame'){const frameRadius=objectCornerRadius(item, width * viewSize.width, height * viewSize.height);const frameStroke=parsedStyle.stroke;const frameDash=frameStroke.explicit?buildStrokeDashArray(frameStroke):undefined;return withResizeHandles(<div className={`${classes} portfolio-frame-object`} style={{...style,pointerEvents:'none'}} {...handlers}>
     <svg className="portfolio-frame-outline" width="100%" height="100%"><rect x="1" y="1" width="calc(100% - 2px)" height="calc(100% - 2px)" rx={frameRadius} ry={frameRadius} fill="none" style={frameStroke.explicit?{stroke:frameStroke.enabled?frameStroke.color:'none',strokeWidth:frameStroke.width,strokeDasharray:frameDash}:undefined}/><rect className="portfolio-frame-hit" x="1" y="1" width="calc(100% - 2px)" height="calc(100% - 2px)" rx={frameRadius} ry={frameRadius}/></svg>

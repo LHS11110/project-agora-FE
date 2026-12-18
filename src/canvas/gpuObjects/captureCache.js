@@ -26,7 +26,8 @@ const KEPT_KINDS = new Set(['text', 'note', 'shape', 'frame', 'table', 'code', '
 const REDRAWN_KINDS = new Set(['math', 'value', 'question', 'chart']);
 
 // A frame with controls also shows how many of the containers inside it run.
-const redrawn = item => (item.runtimeRole ? item.runtimeRole === 'timer' : REDRAWN_KINDS.has(item.kind) || hasFrameControls(item));
+const REDRAWN_ROLES = new Set(['timer', 'cad-3d', 'graph', 'logic-lab']);
+const redrawn = item => (item.runtimeRole ? REDRAWN_ROLES.has(item.runtimeRole) : REDRAWN_KINDS.has(item.kind) || hasFrameControls(item));
 /** Whether `item`'s capture depends on nothing but the item itself. */
 export function keepable(item) {
   if (!item) return false;

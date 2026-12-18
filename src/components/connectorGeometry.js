@@ -14,6 +14,7 @@ import { objectCornerRadius, supportsObjectCorners } from '../canvas/objectCorne
 import { shapeOutlinePaths } from '../canvas/shapeGeometry.js';
 import { parseRawStyleEnvelope, readObjectVisibility } from '../canvas/styling/objectStyleModel.js';
 import { lookupSpatialIndex, routeConnectorAStarSteps, runSteps, rectCoreBounds } from '../canvas/connectors/aStarRoute.js';
+import { decodeWaypoints, waypointPath } from '../canvas/connectors/waypoints.js';
 
 export const OBJECT_SIZES = {
   value: [0.28,0.21],
@@ -278,9 +279,11 @@ function calculateConnectorGeometry(item, items, width, height, spatialIndex = n
   const clearance = Math.max(12, Math.min(28, headSize * 0.5 + strokeWidth / 2 + 8));
   const obstacleMap = collectNearbyObstacles(item, items, from, to, width, height, clearance, spatial);
   const routeWithObstacles = createDynamicRouter(item, items, width, height, clearance, spatial, obstacleMap);
+  // Points the person chose to pass through (waypoints.js): the route is theirs, not A*'s.
+  const waypoints = decodeWaypoints(item, items)?.map(point => ({ x: point.x * width, y: point.y * height })) || null;
 
   if (isLogicGate(fromItem.shapeType) || isLogicGate(toItem.shapeType)) {
-    return logicConnectorGeometry(item, fromItem, toItem, from, to, { width, height }, distanceToEdge, [...obstacleMap.values()], routeWithObstacles);
+    return logicConnectorGeometry(item, fromItem, toItem, from, to, { width, height }, distanceToEdge, [...obstacleMap.values()], routeWithObstacles, waypoints);
   }
 
   const dx = to.centerX - from.centerX;
@@ -316,6 +319,24 @@ function calculateConnectorGeometry(item, items, width, height, spatialIndex = n
   };
   const gap = Math.max(1, (end.x - start.x) * directionX + (end.y - start.y) * directionY);
   const routingMode = parseRawStyleEnvelope(item)?.connector?.routing || 'curved';
+  // Where a line towards `point` leaves `rect`.
+  const attachedToward = (rect, point, fallback) => {
+    const dx = point.x - rect.centerX, dy = point.y - rect.centerY, length = Math.hypot(dx, dy);
+    if (length < 1) return fallback;
+    const reach = distanceToEdge(rect, dx / length, dy / length) + attachmentPadding(rect);
+    return { x: rect.centerX + dx / length * reach, y: rect.centerY + dy / length * reach };
+  };
+  if (waypoints) {
+    const first = attachedToward(from, waypoints[0], start), last = attachedToward(to, waypoints.at(-1), end);
+    const finalPoints = waypointPath(first, waypoints, last, routingMode, sampleControlCurve);
+    return {
+      ...arrowPathGeometry(finalPoints, { startHead: item.startHead, endHead: item.endHead, headSize, strokeWidth }),
+      directionX, directionY, normalX, normalY, gap, bend: 0,
+      bendStart: first, bendEnd: last, controlSourcePoints: finalPoints,
+      controlHandles: waypoints, waypointHandles: true, routed: false,
+      corridor: defaultCorridorBounds(from, to, finalPoints, width, height, clearance),
+    };
+  }
   if (routingMode === 'straight') {
     const routedStraight = obstacleMap.size
       ? routeWithObstacles({
@@ -451,13 +472,7 @@ function calculateConnectorGeometry(item, items, width, height, spatialIndex = n
   const controls = connectorControlHandles(item, start, end);
   let curvePoints = Array.from({ length: 33 }, (_, index) => bezierPoint(curve, index / 32));
   if (hasControls) {
-    const attached = (rect, point, fallback) => {
-      const dx = point.x - rect.centerX, dy = point.y - rect.centerY, length = Math.hypot(dx, dy);
-      if (length < 1) return fallback;
-      const reach = distanceToEdge(rect, dx / length, dy / length) + attachmentPadding(rect);
-      return { x: rect.centerX + dx / length * reach, y: rect.centerY + dy / length * reach };
-    };
-    curvePoints = sampleControlCurve([attached(from, controls[0], start), ...controls, attached(to, controls.at(-1), end)]);
+    curvePoints = sampleControlCurve([attachedToward(from, controls[0], start), ...controls, attachedToward(to, controls.at(-1), end)]);
   }
   const aStarResult = obstacleMap.size
     ? routeWithObstacles({

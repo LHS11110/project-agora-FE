@@ -24,7 +24,7 @@ const basics = [
 
 const kinds = [
   ['도형 · shape', '도형 도구에서 모양 선택', 'shapeType, fill, fillOpacity, color, strokeWidth, visualStyle', '사각형·원·삼각형·별·구름·원통 등 21종입니다. arrow는 bend·startHead·endHead로 곡선 화살표를 만듭니다.'],
-  ['연결선 · connector', '연결 도구로 두 객체를 차례로 클릭', 'from, to, label, labelMode, startHead, endHead, bendPoints', '연결한 객체를 따라 움직입니다. 코드·실행 객체 사이에서는 실행 순서와 입력 전달을 정의합니다.'],
+  ['연결선 · connector', '연결 도구로 시작 객체 → (빈 곳 클릭으로 경유점) → 도착 객체를 클릭', 'from, to, label, labelMode, startHead, endHead, bendPoints, waypoints', '연결한 객체를 따라 움직입니다. 경유점을 지정하면 그 순서대로 지나며 꺾이는 곳은 곡선으로 이어지고, Backspace로 마지막 경유점을 취소합니다. 코드·실행 객체 사이에서는 실행 순서와 입력 전달을 정의합니다.'],
   ['내용 · text', '텍스트 도구', 'text, renderMode(plain·markdown·latex·code), language, filename', '문서·수식·코드를 하나의 객체로 다룹니다. 코드 모드는 구문 강조와 실행 프레임을 제공합니다.'],
   ['포스트잇 · note', '포스트잇 도구', 'text(Markdown), color', '빠른 메모용이며 편집 내용을 자동 저장합니다.'],
   ['HTML · CSS · JS', '글쓰기 → HTML / CSS / JavaScript', 'text, language', 'HTML 미리보기 객체에 CSS·JavaScript 객체를 연결선으로 이어 붙입니다.'],

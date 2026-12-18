@@ -10,6 +10,7 @@ import { canUseGpuObject, showsConnectedImages } from './gpuObjectStore.js';
 // nearest the view first (useWarmCapture.js).
 // Docs: docs/benchmarks/canvas-entry-capture-2026-12-13.md
 export const ENTRY_MAX_MS = 300;
+export const ENTRY_EXACT_MAX_MS = 4000;
 
 /** Captures still missing among `entries` (spatial index entries: `{ id, item }`).
  * Objects kept as DOM (`keepDom`), hidden ones (`omit`) and those the GPU never
@@ -27,10 +28,14 @@ export function entryCaptureProgress(entries, { store, keepDom, omit }) {
 }
 
 /** Whether the loading screen may give way. `restored`: all kept captures are
- * back, so whatever `progress` (of the view) still misses has to be captured anew. */
-export function entryReady({ editable, gpuOnly, progress, restored, waitedMs }) {
+ * back, so whatever `progress` (of the view) still misses has to be captured anew.
+ * With `exact: true`, waits until in-view objects have exact 1:1 GPU captures
+ * (bounded by `ENTRY_EXACT_MAX_MS`) so simplified preview cards are never shown. */
+export function entryReady({ editable, gpuOnly, progress, restored, waitedMs, exact = false }) {
   if (!editable) return false;
-  if (!gpuOnly || !progress || restored) return true;
+  if (!gpuOnly || !progress) return true;
+  if (exact) return progress.done >= progress.total || waitedMs >= ENTRY_EXACT_MAX_MS;
+  if (restored) return true;
   return progress.done >= progress.total || waitedMs >= ENTRY_MAX_MS;
 }
 
@@ -87,11 +92,10 @@ export function waitingForCapture(entries, { store, omit, tiny, previous, limit 
 }
 
 /**
- * Minimal GPU-only DOM handover set: mounts DOM only for objects that already
- * transitioned through interactive DOM (`phase === 'dom'`), live connected-state
- * updates (`showsConnectedImages`), or an in-flight `both` presentation handover.
- * Uncaptured static objects stay 0-DOM and render via WebGPU `loadingProxy` while
- * `.canvas-capture-host` captures them in bounded offscreen batches.
+ * Minimal GPU-only DOM handover set: mounts DOM ONLY for objects actively returning
+ * from DOM editing (`phase === 'dom'`) or an in-flight `both` presentation handover.
+ * Uncaptured and stale static objects stay 0-DOM and capture seamlessly offscreen
+ * in `.canvas-capture-host` without ever mounting visible DOM outside editing.
  */
 export function handoverWaitingIds(entries, { store, omit, previous }) {
   const ids = [];
@@ -102,7 +106,7 @@ export function handoverWaitingIds(entries, { store, omit, previous }) {
     const capture = store.get(id, item);
     const last = capture || store.peek(id);
     if (!last) continue;
-    if (last.phase === 'dom' || (last.stale && showsConnectedImages(item)) || (capture?.phase === 'both' && previous?.has(id))) {
+    if (last.phase === 'dom' || (capture?.phase === 'both' && previous?.has(id))) {
       ids.push(id);
     }
   }

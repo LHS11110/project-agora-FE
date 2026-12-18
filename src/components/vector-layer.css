@@ -23,3 +23,24 @@
 .canvas-stage .canvas-object.gpu-shell{background:transparent!important;background-image:none!important;border-color:transparent!important;box-shadow:none!important;text-shadow:none!important;filter:none!important;backdrop-filter:none!important;color:transparent!important;caret-color:transparent!important}
 .canvas-stage .canvas-object.gpu-shell::before,.canvas-stage .canvas-object.gpu-shell::after{opacity:0!important}
 .canvas-stage .canvas-object.gpu-shell>:not(.object-resize-handles):not(.object-resize-handle):not(.object-move-handle):not(.object-lock-badge):not(.shape-arrow-bend-handle):not(.connector-bend-handles):not(.object-rotation-frame){opacity:0!important}
+/* Hide native OS scrollbars, scrollbar gutters, and browser chrome (resize grippers,
+ * number spinners, Monaco synthetic scrollbars) inside canvas objects so Windows/Linux/macOS
+ * render only Canvas-drawn UI with zero layout shift between WebGPU and DOM.
+ * Mouse-wheel, trackpad, touch, and keyboard scrolling stay fully functional. */
+.canvas-stage .canvas-object,
+.canvas-stage .canvas-object *{scrollbar-width:none!important;scrollbar-gutter:auto!important;-ms-overflow-style:none!important}
+.canvas-stage .canvas-object::-webkit-scrollbar,
+.canvas-stage .canvas-object *::-webkit-scrollbar,
+.canvas-stage .canvas-object::-webkit-scrollbar-corner,
+.canvas-stage .canvas-object *::-webkit-scrollbar-corner,
+.canvas-stage .canvas-object::-webkit-resizer,
+.canvas-stage .canvas-object *::-webkit-resizer{display:none!important;width:0!important;height:0!important}
+.canvas-stage .canvas-object textarea{resize:none!important}
+.canvas-stage .canvas-object input[type="number"]::-webkit-inner-spin-button,
+.canvas-stage .canvas-object input[type="number"]::-webkit-outer-spin-button,
+.canvas-stage .canvas-object input[type="search"]::-webkit-search-cancel-button,
+.canvas-stage .canvas-object input[type="search"]::-webkit-search-decoration{-webkit-appearance:none!important;appearance:none!important;display:none!important;margin:0!important}
+.canvas-stage .canvas-object input[type="number"]{-moz-appearance:textfield!important}
+.canvas-stage .canvas-object .monaco-editor .scrollbar,
+.canvas-stage .canvas-object .monaco-editor .decorationsOverviewRuler,
+.canvas-stage .canvas-object .monaco-editor .scroll-decoration{display:none!important}

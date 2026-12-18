@@ -35,8 +35,14 @@ function sheetFor(image, ratio) {
 
 /** Paint a captured object on a context whose unit is one world pixel and whose
  * origin is the object's top left corner. */
-export function drawSnapshot(context, snapshot, ratio, whole) {
+export function drawSnapshot(context, snapshot, ratio, whole, targetWidth = snapshot.width, targetHeight = snapshot.height) {
   const { image, top = 0, pad } = snapshot, width = snapshot.width + pad * 2, height = snapshot.height + pad * 2;
+  const scaled = Math.abs(targetWidth - snapshot.width) > 0.5 || Math.abs(targetHeight - snapshot.height) > 0.5;
+  if (scaled && snapshot.width > 0 && snapshot.height > 0) {
+    const sx = targetWidth / snapshot.width, sy = targetHeight / snapshot.height;
+    context.drawImage(image, 0, top, width, height, -pad * sx, -pad * sy, width * sx, height * sy);
+    return;
+  }
   const shared = image.height > height * 1.5;
   // A sheet is copied pixel for pixel, never resampled.
   const sheet = whole && shared && Number.isInteger(top * ratio) ? sheetFor(image, ratio) : null;

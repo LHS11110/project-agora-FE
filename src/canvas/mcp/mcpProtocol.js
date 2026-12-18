@@ -133,13 +133,18 @@ export const CANVAS_MCP_TOOLS = Object.freeze([
   },
   {
     name: 'canvas_connect_objects',
-    description: 'Create a connector between two canvas objects.',
+    description: 'Create a connector between two canvas objects, optionally routed through waypoints in order (curving where it turns).',
     inputSchema: {
       type: 'object',
       properties: {
         id: { type: 'string', description: 'Optional connector ID.' },
         from: { type: 'string', description: 'Source object ID.' },
         to: { type: 'string', description: 'Target object ID.' },
+        waypoints: {
+          type: 'array', maxItems: 32,
+          description: 'Optional points the connector passes through in order, in 1600x1000 canvas pixel coordinates. They move with the two objects.',
+          items: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'], additionalProperties: false },
+        },
         label: { type: 'string', description: 'Optional connector label.' },
         color: { type: 'string', description: 'Optional #RRGGBB color.' },
         startHead: { type: 'string' },

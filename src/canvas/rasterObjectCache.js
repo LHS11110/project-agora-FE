@@ -17,7 +17,7 @@ import { drawSnapshot } from './gpuObjects/snapshotSheet.js';
 import { snapshotImage } from './gpuObjects/gpuObjectStore.js';
 import { textColorRanges } from './content/textColors.js';
 
-const fields = ['__textAlign','__fontWeight','__fontFamily','__snapshot','__overviewKind','__previewKey','__codeStatus','renderMode','code','filename','language','__imagePreview','imageFrameEnabled','kind','shapeType','volumeStyle','vertexCount','cornerStyle','fillOpacity','sketchFillOpacity','width','height','color','fill','strokeEnabled','visualStyle','strokeWidth','startHead','endHead','headSize','bend','bendPoints','bendPointCount','from','to','fromPort','toPort','brush','opacity','simulatePressure','complete','text','fontSize','contentScale','contentScaleX','contentScaleY'];
+const fields = ['__textAlign','__fontWeight','__fontFamily','__snapshot','__overviewKind','__previewKey','__codeStatus','renderMode','code','filename','language','__imagePreview','imageFrameEnabled','kind','shapeType','volumeStyle','vertexCount','cornerStyle','fillOpacity','sketchFillOpacity','width','height','color','fill','strokeEnabled','visualStyle','strokeWidth','startHead','endHead','headSize','bend','bendPoints','waypoints','bendPointCount','from','to','fromPort','toPort','brush','opacity','simulatePressure','complete','text','fontSize','contentScale','contentScaleX','contentScaleY'];
 const renderFields = [...fields,'runtimeState','x','y','rotation','points','shadowEnabled','shadowBlur','shadowOpacity','shadowOffsetX','shadowOffsetY','__selectionOutline'];
 const DISABLED_SHADOW = Object.freeze({ enabled: false, blur: 0, opacity: 0, x: 0, y: 0 });
 export const sameRasterInput = (a,b) => {
@@ -198,7 +198,7 @@ export function rasterizeObject(id, descriptor, world, referenceItems, preferred
   }
   context.imageSmoothingQuality=textAppearance.smoothingQuality||'high';
   context.setTransform(ratio,0,0,ratio,-left*ratio,-top*ratio);
-  if (descriptor.local.__snapshot) { if (snapshot) drawSnapshot(context, snapshot, ratio, !clip); }
+  if (descriptor.local.__snapshot) { if (snapshot) drawSnapshot(context, snapshot, ratio, !clip, (bounds.maxX - bounds.minX) * world.width, (bounds.maxY - bounds.minY) * world.height); }
   else if (descriptor.local.kind === 'shape' && canRasterStyle(descriptor.local)) drawStyledShape(context, descriptor.local, (bounds.maxX-bounds.minX)*world.width, (bounds.maxY-bounds.minY)*world.height);
   else if (descriptor.local.__overviewKind) drawRichOverview(context, descriptor.local, world, textAppearance, textAppearance.imagePreview);
   else if (descriptor.local.__imagePreview) drawImagePreview(context, descriptor.local, world, textAppearance.imagePreview);

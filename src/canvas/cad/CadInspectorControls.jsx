@@ -38,17 +38,17 @@ export default function CadInspectorControls({ item, onChange }) {
       </div>
       <div className="inspector-field-row">
         <span>{ui('스냅 간격')}</span>
-        <select value={view.snapGrid} onChange={e => patchView({ snapGrid: Number(e.target.value) })}>
+        <select name="cad-snap-grid" value={view.snapGrid} onChange={e => patchView({ snapGrid: Number(e.target.value) })}>
           {CAD_SNAP_STEPS.map(step => <option key={step} value={step}>{step} mm</option>)}
         </select>
       </div>
       <label className="inspector-toggle-row">
-        <input type="checkbox" checked={view.showGrid !== false} onChange={e => patchView({ showGrid: e.target.checked })} />
+        <input name="cad-show-grid" type="checkbox" checked={view.showGrid !== false} onChange={e => patchView({ showGrid: e.target.checked })} />
         <span>{ui('작업평면 격자 표시')}</span>
       </label>
       <div className="inspector-field-row">
         <span>{ui('예제 모델')}</span>
-        <select
+        <select name="cad-preset"
           defaultValue=""
           onChange={e => {
             const preset = CAD_PRESETS.find(p => p.id === e.target.value);

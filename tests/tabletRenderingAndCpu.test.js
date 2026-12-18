@@ -10,8 +10,14 @@ import {
 import WorkerGpuRenderer from '../src/canvas/wgpu/WorkerGpuRenderer.js';
 import { hasHardwareWebGPU } from '../src/canvas/wgpu/webgpuSupport.js';
 import { createInkStrokeRenderer } from '../src/canvas/inkStrokeRenderer.js';
-import { canUseGpuObject, createGpuObjectStore, showsConnectedImages } from '../src/canvas/gpuObjects/gpuObjectStore.js';
-import { handoverWaitingIds } from '../src/canvas/gpuObjects/entryCapture.js';
+import { canUseGpuObject, createGpuObjectStore, editsOnSingleSelect, showsConnectedImages } from '../src/canvas/gpuObjects/gpuObjectStore.js';
+import { ENTRY_EXACT_MAX_MS, entryReady, handoverWaitingIds } from '../src/canvas/gpuObjects/entryCapture.js';
+import { pickWarmBatch } from '../src/canvas/gpuObjects/useWarmCapture.js';
+import SceneViewModel from '../src/canvas/SceneViewModel.js';
+import fs from 'node:fs';
+import { itemSnapshot } from '../src/canvas/itemSnapshots.js';
+import { htmlPreviewDocument } from '../src/canvas/content/htmlPreviewDocument.js';
+import { notebookHtml } from '../src/canvas/notebook/notebookData.js';
 
 test('deviceProfile disables desynchronized 2D overlays on Android tablets while allowing desktop', () => {
   const galaxyTab = {
@@ -243,12 +249,105 @@ test('GPU-only handover keeps uncaptured static objects at 0 DOM and includes pa
   store.setPhase('n', 'gpu');
   assert.deepEqual(handoverWaitingIds(entries, { store, previous: new Set(['n']) }), []);
 
-  // Live connected-state update on paas-app triggers DOM handover until recaptured
+  // Stale unselected paas-app stays 0-DOM and recaptures seamlessly offscreen
   store.set('p', { item: paas, snapshot: snap, offscreen: true });
   assert.deepEqual(handoverWaitingIds(entries, { store, previous: new Set() }), []);
   store.invalidate('p');
-  assert.deepEqual(handoverWaitingIds(entries, { store, previous: new Set() }), ['p']);
+  assert.deepEqual(handoverWaitingIds(entries, { store, previous: new Set() }), []);
   store.clear();
+});
+
+test('exact GPU-only mode never emits simplified previews and captures plain text, code, and logic-lab from DOM', () => {
+  const plainText = { kind: 'text', renderMode: 'plain', text: '정확한 텍스트', x: .1, y: .1, width: .2, height: .08 };
+  const mdText = { kind: 'text', renderMode: 'markdown', text: '# 제목\n**굵게**', x: .35, y: .1, width: .2, height: .1 };
+  const code = { kind: 'code', language: 'python', code: 'print("hello")', x: .1, y: .25, width: .25, height: .15 };
+  const html = { kind: 'code', language: 'html', code: '<div>hi</div>', x: .4, y: .25, width: .2, height: .12 };
+  const note = { kind: 'note', text: '메모', x: .1, y: .45, width: .18, height: .16 };
+  const logicLab = { kind: 'shape', shapeType: 'rectangle', runtimeRole: 'logic-lab', x: .35, y: .45, width: .24, height: .2 };
+  const cad = { kind: 'shape', shapeType: 'rectangle', runtimeRole: 'cad-3d', x: .62, y: .45, width: .24, height: .2 };
+  const table = { kind: 'table', columns: ['A'], rows: [['1']], x: .62, y: .1, width: .2, height: .16 };
+  const rect = { kind: 'shape', shapeType: 'rectangle', fill: '#336699', x: .62, y: .3, width: .1, height: .1 };
+  const image = { kind: 'image', src: 'https://example.com/a.png', x: .8, y: .1, width: .12, height: .12 };
+
+  // Plain text, code (non-HTML), note, table, logic-lab, cad-3d are all exact GPU-captured objects
+  for (const item of [plainText, mdText, code, note, logicLab, cad, table]) {
+    assert.equal(canUseGpuObject(item), true, JSON.stringify(item));
+  }
+  assert.equal(canUseGpuObject(html), false, 'live HTML iframe stays DOM');
+  assert.equal(canUseGpuObject(rect), false, 'plain vector shape draws natively');
+  assert.equal(canUseGpuObject(image), false, 'raster image draws natively');
+
+  // Strict single-object edit policy: non-direct-edit objects stay WebGPU on single click
+  for (const item of [plainText, mdText, code, note, rect, image, { kind: 'math', text: 'x^2' }, { kind: 'chart' }, { kind: 'user-group' }, { kind: 'frame' }, { kind: 'link', mediaType: 'link' }]) {
+    assert.equal(editsOnSingleSelect(item), false, `single-select should stay WebGPU: ${JSON.stringify(item)}`);
+  }
+  for (const item of [table, cad, logicLab, { kind: 'shape', runtimeRole: 'graph' }, { kind: 'shape', runtimeRole: 'paas-app' }, { kind: 'question' }, { kind: 'value' }, { kind: 'project' }, { kind: 'pdf' }]) {
+    assert.equal(editsOnSingleSelect(item), true, `direct editor opens on single-select: ${JSON.stringify(item)}`);
+  }
+
+  // Exact SceneViewModel: NEVER renders loadingProxy, overviewProxy, or approximate text/code previews
+  const store = createGpuObjectStore();
+  store.keepStale = true;
+  const scene = new SceneViewModel();
+  const world = { width: 1600, height: 1000 };
+  const items = itemSnapshot({ plain: plainText, md: mdText, code, note, rect, image });
+  const entries = Object.entries(items).map(([id, item]) => ({
+    id, item, bounds: { minX: item.x, minY: item.y, maxX: item.x + item.width, maxY: item.y + item.height },
+  }));
+  const none = new Set();
+  const exactOnly = { paint: none, handover: none, exact: true };
+
+  // Before captures arrive (at normal scale AND extreme zoom-out where overviewProxy would normally trigger)
+  for (const scale of [1, 0.02]) {
+    const layer = scene.update(entries, items, world, scale, none, none, 0, null, 'high', store, exactOnly).depthLayers[0];
+    assert.equal(layer.domObjects.length, 0, `0 DOM at scale ${scale}`);
+    assert.equal(layer.vectors.plain, undefined, 'no approximate drawPlainText');
+    assert.equal(layer.vectors.md, undefined, 'no loadingProxy/overviewProxy for markdown');
+    assert.equal(layer.vectors.code, undefined, 'no approximate drawCodePreview');
+    assert.equal(layer.vectors.note, undefined, 'no loadingProxy/overviewProxy for note');
+    assert.equal(layer.vectors.rect, rect, 'native vector shape still renders immediately');
+    assert.equal(layer.vectors.image.__imagePreview, image.src, 'native raster image still renders immediately');
+  }
+
+  // Once 1:1 DOM snapshots arrive, all capturable items render via exact __snapshot even when zoomed out
+  const snap = { image: {}, top: 0, width: 320, height: 120, pad: 16, rotation: 0, bytes: 10 };
+  for (const [id, item] of [['plain', plainText], ['md', mdText], ['code', code], ['note', note]]) {
+    store.set(id, { item, html: '', snapshot: snap, offscreen: true });
+  }
+  const capturedLayer = scene.update(entries, items, world, 0.02, none, none, 0, null, 'high', store, exactOnly).depthLayers[0];
+  assert.equal(capturedLayer.domObjects.length, 0);
+  for (const id of ['plain', 'md', 'code', 'note']) {
+    assert.ok(capturedLayer.vectors[id]?.__snapshot, `${id} renders from exact 1:1 snapshot`);
+    assert.equal(capturedLayer.vectors[id]?.__overviewKind, undefined, `${id} never downgrades to overview card`);
+  }
+
+  // Exact entry wait holds overlay until in-view captures finish (up to ENTRY_EXACT_MAX_MS)
+  assert.equal(entryReady({ editable: true, gpuOnly: true, progress: { total: 3, done: 1 }, restored: true, waitedMs: 100, exact: true }), false);
+  assert.equal(entryReady({ editable: true, gpuOnly: true, progress: { total: 3, done: 3 }, restored: true, waitedMs: 100, exact: true }), true);
+  assert.equal(entryReady({ editable: true, gpuOnly: true, progress: { total: 3, done: 1 }, restored: true, waitedMs: ENTRY_EXACT_MAX_MS, exact: true }), true);
+
+  // Warm batch prioritizes in-view objects ahead of offscreen ones even if farther from center
+  const batch = pickWarmBatch(
+    {
+      offscreenNear: { kind: 'note', x: .51, y: .5, width: .1, height: .1 },
+      inViewEdge: { kind: 'note', x: .9, y: .9, width: .1, height: .1 },
+    },
+    { isCaptured: () => false, isSkipped: () => false, inScene: () => false, center: { x: .5, y: .5 }, priorityIds: new Set(['inViewEdge']) },
+  );
+  assert.deepEqual(batch, ['inViewEdge', 'offscreenNear']);
+  store.clear();
+});
+
+test('canvas objects and sandboxed HTML/notebook previews hide native OS scrollbars and browser chrome', () => {
+  const vectorCss = fs.readFileSync(new URL('../src/components/vector-layer.css', import.meta.url), 'utf8');
+  assert.match(vectorCss, /\.canvas-stage \.canvas-object,\s*\.canvas-stage \.canvas-object \*\{[^}]*scrollbar-width:none!important/);
+  assert.match(vectorCss, /::-webkit-scrollbar[^}]*display:none!important/);
+  assert.match(vectorCss, /\.canvas-stage \.canvas-object textarea\{resize:none!important\}/);
+  assert.match(vectorCss, /\.canvas-stage \.canvas-object \.monaco-editor \.scrollbar/);
+  assert.match(htmlPreviewDocument('<p>hi</p>'), /scrollbar-width:none/);
+  assert.match(htmlPreviewDocument('<p>hi</p>'), /::-webkit-scrollbar\{display:none/);
+  assert.match(notebookHtml('<p>hi</p>'), /scrollbar-width:none/);
+  assert.match(notebookHtml('<p>hi</p>'), /::-webkit-scrollbar\{display:none/);
 });
 
 test('createInkStrokeRenderer never enables desynchronized on saved surface or Android live surface', () => {

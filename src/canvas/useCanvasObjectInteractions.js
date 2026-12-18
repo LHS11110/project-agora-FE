@@ -3,6 +3,7 @@ import { changeItems } from './itemSnapshots.js';
 import { activeGridInterval, BASE_GRID_INTERVAL, snapPosition, snappedTranslation, strokeGridAnchor } from './gridPlacement.js';
 import { isObjectLocked, OBJECT_LOCK_MESSAGE } from './locks/objectLock.js';
 import { CONNECT_PROMPT, connectorDraft } from './connectors/connectorDraft.js';
+import { waypointFromPointer } from './connectors/waypoints.js';
 import { connectorControlFromPointer, connectorPointCount } from './connectors/controlPoints.js';
 import { activateObjectPointer, captureObjectPointer, releaseObjectPointer } from './pointerCapture.js';
 import { captureResize, resizeItemAtPointer } from '../components/objectResize.js';
@@ -55,6 +56,7 @@ export function useCanvasObjectInteractions(options) {
     sendRealtimePeerItemGeometry,
     setActiveTool,
     setConnectionStartId,
+    getConnectionWaypoints = () => [],
     setItems,
     setToast,
     spacePressedRef,
@@ -85,7 +87,7 @@ export function useCanvasObjectInteractions(options) {
       event.preventDefault(); event.stopPropagation();
       if (!connectionStartId) { setConnectionStartId(id); setToast(CONNECT_PROMPT); return; }
       if (connectionStartId === id) { setConnectionStartId(null); return; }
-      if (itemsRef.current[connectionStartId] && itemsRef.current[id]) addItem(createId(), { ...connectorDraft(connectionStartId, id, itemsRef.current, boardSize, connectorStyle), permission });
+      if (itemsRef.current[connectionStartId] && itemsRef.current[id]) addItem(createId(), { ...connectorDraft(connectionStartId, id, itemsRef.current, boardSize, { ...connectorStyle, waypoints: getConnectionWaypoints() }), permission });
       setConnectionStartId(null); setActiveTool('select'); return;
     }
     const key = String(id);
@@ -411,7 +413,10 @@ export function useCanvasObjectInteractions(options) {
     }
     if (mode === 'bend') {
       const point = pointerPosition(event);
-      const next = initial.kind === 'connector'
+      const next = initial.kind === 'connector' && initial.waypoints?.length
+        // A chosen waypoint goes where it is dragged (connectors/waypoints.js).
+        ? { ...initial, ...waypointFromPointer(initial, itemsRef.current, point, dragRef.current.bendPointIndex) }
+        : initial.kind === 'connector'
         ? { ...initial, ...(connectorPointCount(initial) > 1 || Array.isArray(initial.bendPoints) ? connectorControlFromPointer(initial, connectorGeometry(initial, itemsRef.current, viewport.width, viewport.height), point, viewport, dragRef.current.bendPointIndex) : connectorBendFromPointer(connectorGeometry(initial, itemsRef.current, viewport.width, viewport.height), point, viewport)) }
         : { ...initial, ...shapeArrowControlFromPointer(initial, point, viewport, dragRef.current.bendPointIndex) };
       scheduleGeometryCommit(dragRef.current, { [id]: next }, [id], false);

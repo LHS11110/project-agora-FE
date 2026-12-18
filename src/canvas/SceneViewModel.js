@@ -44,7 +44,7 @@ export default class SceneViewModel {
    */
   update(entries,items,world,scale,domIds,selected,routingRevision=0,index=null,quality='high',gpu=null,only=null){
     const gpuEntries=gpu?.getSnapshot()||null,gpuBefore=this.gpuEntries||null;this.gpu=gpu;this.gpuEntries=gpuEntries;
-    const onlyKey=only?[...only.paint].join('|')+'#'+[...only.handover].join('|'):'';
+    const onlyKey=only?(only.exact?'E:':'')+[...only.paint].join('|')+'#'+[...only.handover].join('|'):'';
     if(onlyKey!==this.onlyKey){for(const id of [...(this.only?.paint||[]),...(this.only?.handover||[]),...(only?.paint||[]),...(only?.handover||[])])(this.onlyDirty||=new Set()).add(id);if(Boolean(only)!==Boolean(this.only))this.entries=null;}
     this.only=only;this.onlyKey=onlyKey;
     const locale=getLocale(),qualityChanged=this.quality!==quality||this.locale!==locale||this.drawnTheme!==this.theme;this.quality=quality;this.locale=locale;this.drawnTheme=this.theme;
@@ -109,7 +109,7 @@ export default class SceneViewModel {
 
       for(const id of dirty){
         const old=this.byId.get(id);if(!old)continue;
-        const item=items[id];if(!item || itemDepth(item)!==old.depth){this.entries=null;return this.update(entries,items,world,scale,domIds,selected,routingRevision,index,quality,gpu);}
+        const item=items[id];if(!item || itemDepth(item)!==old.depth){this.entries=null;return this.update(entries,items,world,scale,domIds,selected,routingRevision,index,quality,gpu,only);}
         const spatial=index?.entries.get(id) || this.spatial?.get(id);
         const tuple=this.entry(spatial || {id,item,bounds:old.tuple[2]},items,world,index),layer=this.layers.get(old.depth),representation=this.representation(id,item,domIds,selected,world,scale);
         // Bounds can stay identical while a mutable R-tree entry's item changes.
@@ -194,10 +194,12 @@ export default class SceneViewModel {
       this.representations.set(id,{item,proxyTier,worldKey,dom,selection,result});
       return result;
     }
-    let vector=!item.runtimeRole && ['shape','connector'].includes(item.kind) || (isRasterText(item)&&!dom)?item:null;
-    if(!dom && (proxyTier!=='full'||isRasterImage(item)))vector=overviewProxy(item,world,scale,this.theme);
-    // GPU-only: until its capture arrives an object shows a GPU stand-in, never its DOM.
-    if(!vector && !dom && this.only)vector=loadingProxy(item,world,scale,this.theme);
+    const exactOnly=Boolean(this.only?.exact);
+    let vector=!item.runtimeRole && ['shape','connector'].includes(item.kind) || (!exactOnly && isRasterText(item) && !dom)?item:null;
+    if(!dom && (isRasterImage(item) || (!exactOnly && proxyTier!=='full')))vector=overviewProxy(item,world,scale,this.theme);
+    // GPU-only (non-exact): until its capture arrives an object shows a GPU stand-in, never its DOM.
+    // Exact GPU-only mode never shows simplified preview cards; it waits for the 1:1 DOM snapshot.
+    if(!vector && !dom && this.only && !exactOnly)vector=loadingProxy(item,world,scale,this.theme);
     // A stand-in: an object the GPU draws from a capture it does not have yet.
     const standIn=Boolean(vector) && !dom && vector!==item && canUseGpuObject(item);
     if(vector && selection && !dom)vector={...vector,__selectionOutline:true};
