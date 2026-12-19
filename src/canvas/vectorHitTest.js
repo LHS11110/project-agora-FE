@@ -1,3 +1,4 @@
+import { isFlow } from './flow/model.js';
 import { ui } from '../i18n/locale.js';
 import { hasFrameControls, frameRoles } from './portfolio/frameModel.js';
 import {hasRenderedAnimation} from './portfolio/portfolioModel.js';
@@ -10,9 +11,11 @@ import { connectorGeometry } from '../components/connectorGeometry.js';
 import { strokeSelectionGeometry } from './strokeSelection.js';
 import { isRasterContent as isRasterText } from './plainTextRaster.js';
 import { isOverviewProxy, isRasterImage } from './sceneRepresentation.js';
+import { isAgentRulesObject } from './agentRules/agentRulesModel.js';
+import { isCodeVizObject } from './codeViz/codeVizModel.js';
 
 export { isRasterImage };
-export const isVectorItem = item => !item?.runtimeRole && (['shape', 'stroke', 'connector'].includes(item?.kind) || isRasterText(item));
+export const isVectorItem = item => !item?.runtimeRole && !isFlow(item) && !isAgentRulesObject(item) && !isCodeVizObject(item) && (['shape', 'stroke', 'connector'].includes(item?.kind) || isRasterText(item));
 export const needsVectorDom = (id, item, selected, editingId, connectionStartId, world = {width:1600,height:1000}, scale = 1, quality = 'high') =>
   hasRenderedAnimation(item) || (!isVectorItem(item) && !isRasterImage(item) && !isOverviewProxy(item,world,scale,quality)) || selected.has(String(id)) || editingId === id || connectionStartId === id
   || (item.kind === 'connector' && Boolean(item.label));
@@ -81,7 +84,7 @@ export function hitTestVector(index, point, world, scale = 1, order = new Map(),
       return near&&!inside||hasFrameControls(item)&&local.x>=x&&local.x<=x+Math.min(w,frameBarWidth(item))&&local.y>=y&&local.y<=y+Math.min(h,FRAME_BAR.height);
     }
     // A placer is the same: its border and its settings bar along the top (40px).
-    if (item.kind === 'shape' && item.runtimeRole === 'placer') {
+    if (item.kind === 'shape' && ['placer', 'storage-bin'].includes(item.runtimeRole)) {
       const near=local.x>=x-pad&&local.x<=x+w+pad&&local.y>=y-pad&&local.y<=y+h+pad;
       const inside=local.x>x+pad&&local.x<x+w-pad&&local.y>y+Math.max(pad,40)&&local.y<y+h-pad;
       return near&&!inside;

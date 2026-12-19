@@ -13,7 +13,7 @@ test('sandbox preview strips external stylesheet links, CSS @imports, self-closi
   assert.ok(!nb.includes('idea.css'));assert.ok(!nb.includes('style.css'));assert.ok(nb.includes('td{color:navy}'));
 });
 test('YouTube embed iframes delegate compute-pressure permission policy',()=>{
-  for(const path of ['src/components/SharedMediaContent.jsx','src/components/LinkPreview.jsx','src/media/GlobalYoutubePlayer.jsx']){
+  for(const path of ['src/components/SharedMediaContent.jsx','src/components/LinkPreview.jsx']){
     const text=fs.readFileSync(path,'utf8');
     assert.match(text,/allow="[^"]*\bcompute-pressure\b[^"]*"/,`${path} missing compute-pressure in iframe allow`);
   }

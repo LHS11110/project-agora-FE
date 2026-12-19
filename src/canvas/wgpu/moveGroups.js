@@ -38,7 +38,8 @@ export class MoveGroups {
   }
   /**
    * Shows `ids` posed: moved by `pose.dx, pose.dy` world pixels, scaled by `pose.scale`
-   * about each object's centre and drawn at `pose.alpha` (an animation, not a move).
+   * and turned by `pose.turn` (radians, 0 if left out) about each object's centre and drawn
+   * at `pose.alpha` (an animation, not a move).
    */
   pose(key, ids, pose) {
     if (!ids?.size || !pose) { this.delete(key); return false; }
@@ -50,7 +51,7 @@ export class MoveGroups {
       this.groups.set(key, group); this.version++;
     } else {
       const was = group.pose;
-      if (was.dx === pose.dx && was.dy === pose.dy && was.scale === pose.scale && was.alpha === pose.alpha) return true;
+      if (was.dx === pose.dx && was.dy === pose.dy && was.scale === pose.scale && was.alpha === pose.alpha && (was.turn || 0) === (pose.turn || 0)) return true;
       group.pose = group.target = pose;
     }
     this.emit(); return true;

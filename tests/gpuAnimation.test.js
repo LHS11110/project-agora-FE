@@ -22,6 +22,8 @@ test('poses follow the DOM keyframes, easing, delay and loop', () => {
   // Three keyframes: the middle one at half way.
   close(animationPose(config('pulse'), 500).scale, 1.08);
   close(animationPose(config('float'), 250).dy, -20);
+  close(animationPose(config('spin'), 250).turn, Math.PI / 2);
+  assert.equal(animationPose(config('fade'), 250).turn, 0);
   // fill "backwards": the first keyframe through the delay.
   close(animationPose(config('fade', { delay: 300 }), 100).alpha, 0);
   close(animationPose(config('fade', { delay: 300 }), 800).alpha, .5);
@@ -34,9 +36,9 @@ test('poses follow the DOM keyframes, easing, delay and loop', () => {
   close(animationPose(config('fade', { easing: 'ease-in-out' }), 999.9).alpha, 1);
 });
 
-test('the GPU plays plain and captured objects; spins, reveals, live content and scaled strokes stay DOM', () => {
+test('the GPU plays plain and captured objects; reveals, live content and scaled or turned strokes stay DOM', () => {
   assert.equal(gpuAnimatable(playing(shape, 'fade')), true);
-  assert.equal(gpuAnimatable(playing(shape, 'spin')), false);
+  assert.equal(gpuAnimatable(playing(shape, 'spin')), true);
   assert.equal(gpuAnimatable(shape), false);
   assert.equal(gpuAnimatable(playing({ ...shape, ...writeObjectVisibilityPatch(shape, { hidden: true, revealAfterAnimation: true }) }, 'fade')), false);
   // Captured at rest (the capture host has no animation context), then posed.
@@ -45,13 +47,14 @@ test('the GPU plays plain and captured objects; spins, reveals, live content and
   const stroke = { kind: 'stroke', points: [{ x: .1, y: .1 }, { x: .2, y: .2 }], color: '#000', size: 2 };
   assert.equal(gpuAnimatable(playing(stroke, 'float')), true);
   assert.equal(gpuAnimatable(playing(stroke, 'zoom')), false);
+  assert.equal(gpuAnimatable(playing(stroke, 'spin')), false);
 });
 
 test('a GPU-only scene draws a GPU-played object at rest instead of in the DOM', () => {
   const scene = new SceneViewModel();
   scene.only = { paint: new Set(), handover: new Set() }; scene.gpu = null;
   assert.equal(scene.animates(playing(shape, 'fade')), false);
-  assert.equal(scene.animates(playing(shape, 'spin')), true);
+  assert.equal(scene.animates(playing(shape, 'spin')), false);
   scene.only = null;
   assert.equal(scene.animates(playing(shape, 'fade')), true);
 });

@@ -29,7 +29,7 @@ const initialItems = {
     x: 0.08,
     y: 0.12,
     width: 0.34,
-    height: 0.28,
+    height: 0.42,
   },
   two: {
     kind: 'link',
@@ -42,7 +42,7 @@ const initialItems = {
     x: 0.52,
     y: 0.12,
     width: 0.34,
-    height: 0.28,
+    height: 0.42,
   },
 };
 
@@ -125,30 +125,21 @@ try {
   const a = page.locator('[data-item-id=one]');
   const other = page.locator('[data-item-id=two]');
   assert.equal(await page.locator('.shared-youtube-independent iframe').count(),0);
-  await a.getByRole('button',{name:'YouTube 재생',exact:true}).click();
-  await other.getByRole('button',{name:'YouTube 재생',exact:true}).click();
-  await a.locator('.shared-youtube-independent iframe.shared-video-player').waitFor();
-  await other.locator('.shared-youtube-independent iframe.shared-video-player').waitFor();
-
-  // Independent YouTube embeds render without shared playback/loop mutation controls
-  for (const loc of [a, other]) {
+  // Canvas videos are independent of the removed global music player.
+  assert.equal(await page.locator('.youtube-panel, .youtube-launcher').count(), 0);
+  for (const loc of [other, a]) {
+    await loc.getByRole('button', { name: 'YouTube 재생', exact: true }).click();
+    const frame = loc.locator('.shared-youtube-independent iframe.shared-video-player');
+    await frame.waitFor({timeout: 5000});
     assert.equal(await loc.getByRole('button', { name: '공유 재생', exact: true }).count(), 0);
     assert.equal(await loc.getByRole('button', { name: '공유 일시정지', exact: true }).count(), 0);
     assert.equal(await loc.getByRole('button', { name: '반복 재생', exact: true }).count(), 0);
-    assert.ok((await loc.locator('iframe').getAttribute('src')).includes('playsinline=1&rel=0'));
+    assert.equal(await loc.locator('.shared-media-activate').count(), 0);
+    assert.ok((await frame.getAttribute('src')).includes('playsinline=1&rel=0'));
   }
-
-  await page.evaluate(() => {
-    window.__ytOne = document.querySelector('[data-item-id=one] iframe.shared-video-player');
-    window.__ytTwo = document.querySelector('[data-item-id=two] iframe.shared-video-player');
-  });
-
-  // Clicking player one activates only player one and emits zero shared canvas writes
-  assert.equal(await a.locator('.shared-media-activate').count(), 0);
-  assert.equal(await other.locator('.shared-media-activate').count(), 0);
-  await a.click({ position: { x: 12, y: 12 } });
-  assert.equal(await a.locator('.shared-media-activate').count(), 0);
-  assert.equal(await other.locator('.shared-media-activate').count(), 0);
+  // Only the most recently activated canvas video keeps its iframe.
+  await other.locator('iframe').waitFor({state:'detached'});
+  const activeFrame = await a.locator('iframe').elementHandle();
 
   // Remote mediaState/mediaLoop updates are ignored by independent YouTube embeds
   mainSocket.send(
@@ -166,17 +157,10 @@ try {
     }),
   );
   await page.waitForTimeout(150);
-  assert.equal(
-    await page.evaluate(
-      () =>
-        window.__ytOne === document.querySelector('[data-item-id=one] iframe.shared-video-player') &&
-        window.__ytTwo === document.querySelector('[data-item-id=two] iframe.shared-video-player'),
-    ),
-    true,
-  );
-  await page.locator('.canvas-stage').evaluate(stage=>stage.dispatchEvent(new WheelEvent('wheel',{deltaX:8000,deltaY:6000,bubbles:true,cancelable:true})));
-  await page.waitForTimeout(350);
-  assert.ok(await page.evaluate(()=>window.__ytOne===document.querySelector('[data-item-id=one] iframe')&&window.__ytTwo===document.querySelector('[data-item-id=two] iframe')),'active players retain identity outside the scene query window');
+  assert.ok(await activeFrame.evaluate(node => node.isConnected));
+  assert.equal(await other.locator('iframe').count(), 0);
+  await page.locator('.canvas-stage').evaluate(stage => stage.dispatchEvent(new WheelEvent('wheel', {deltaX:8000,deltaY:6000,bubbles:true,cancelable:true})));
+  await a.locator('iframe').waitFor({state:'detached', timeout:5000});
   assert.equal(writes, 0);
 
   console.log('PASS private YouTube playback for read-only users, independent controls/loop, historical/remote state ignored and zero shared writes');

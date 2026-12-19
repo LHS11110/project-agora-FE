@@ -323,7 +323,8 @@ function drawHeadingBar(ctx, badge, title, w, pad, accent, ink, muted, fontFamil
 }
 
 export function richPreviewSignature(item = {}) {
-  const kind = item.runtimeRole ? `runtime:${item.runtimeRole}` : item.kind;
+  const role = item.runtimeRole || (item.kind === 'shape' && (item.format === 'agent-rules' || item.format === 'code-viz') ? item.format : '');
+  const kind = role ? `runtime:${role}` : item.kind;
   const parts = [getLocale(), kind, item.brush || '', item.format || '', item.color || '', item.fill || '', item.cornerStyle || ''];
   if (kind === 'note') parts.push(item.text || '');
   else if (kind === 'table') parts.push(item.filename || '', (item.columns || []).join(','), (item.rows || []).slice(0, 5).map((r) => (r || []).slice(0, 5).join(',')).join(';'));
@@ -336,8 +337,8 @@ export function richPreviewSignature(item = {}) {
   else if (kind === 'user-group') parts.push(item.groupTitle || item.title || '', Array.isArray(item.members) ? item.members.length : 0);
   else if (kind === 'math') parts.push(contentSource(item));
   else if (kind === 'runtime:ide') parts.push(item.ideTitle || '', item.ideRootPath || '/', item.ideOpenPath || '');
-  else if (kind === 'runtime:agent-rules') parts.push(item.agentRulesTitle || '', item.agentRulesRoot || '', item.agentRulesActivePath || '', Array.isArray(item.agentRulesFiles) ? item.agentRulesFiles.map(f => `${f.path}:${(f.content || '').length}`).join(';') : '');
-  else if (kind === 'runtime:code-viz') parts.push(item.vizTitle || '', item.vizLanguage || '', item.vizPreset || '', item.vizTab || '', item.vizStep ?? 0, String(item.vizCode || '').length);
+  else if (kind === 'runtime:agent-rules') parts.push(item.title || item.agentRulesTitle || '', item.text || '', item.agentRulesRoot || '', item.agentRulesActivePath || '', Array.isArray(item.agentRulesFiles) ? item.agentRulesFiles.map(f => `${f.path}:${(f.content || '').length}`).join(';') : '');
+  else if (kind === 'runtime:code-viz') parts.push(item.title || item.vizTitle || '', item.language || item.vizLanguage || '', item.text || '', String(item.code ?? item.vizCode ?? '').length, item.vizPreset || '', item.vizTab || '', item.vizStep ?? 0);
   else if (kind === 'runtime:graph') parts.push(item.graphMode || '2d', Array.isArray(item.graphExpressions) ? item.graphExpressions.map(e => `${e.latex}:${e.color}:${e.visible}`).join(';') : '');
   else if (kind === 'runtime:cad-3d') parts.push(Array.isArray(item.cadShapes) ? item.cadShapes.map(s => `${s.type}:${s.mode}:${s.color}`).join(';') : '');
   else if (kind.startsWith('runtime:')) parts.push(item.title || '', item.filename || '', item.text || '', item.code || '', item.format || '', item.runtimeState?.status || '');
@@ -346,7 +347,8 @@ export function richPreviewSignature(item = {}) {
 
 export function drawRichOverview(ctx, item, world, textAppearance = {}, imagePreview = null) {
   const src = item.__overviewItem || item;
-  const kind = item.__overviewKind || (src.runtimeRole ? `runtime:${src.runtimeRole}` : src.kind);
+  const srcRole = src.runtimeRole || (src.kind === 'shape' && (src.format === 'agent-rules' || src.format === 'code-viz') ? src.format : '');
+  const kind = item.__overviewKind || (srcRole ? `runtime:${srcRole}` : src.kind);
   const w = Math.max(1, (Number(item.width) || 0.2) * world.width);
   const h = Math.max(1, (Number(item.height) || 0.14) * world.height);
   const fontFamily = textAppearance.font || 'sans-serif';

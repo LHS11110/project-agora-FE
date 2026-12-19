@@ -5,11 +5,17 @@ import {
   findConnectedCodeSource,
   isCodeVizObject,
   newCodeVizObject,
+  readCodeVizData,
   validCodeVizItem,
 } from '../src/canvas/codeViz/codeVizModel.js';
 import {
   buildVmTraceRequest,
+  continueToNextBreakpoint,
+  detectVizLanguageFromPath,
+  findStepIndexForLine,
+  nextStepWithBreakpoints,
   parseVmExecutionTrace,
+  summarizeStepChanges,
   traceCode,
 } from '../src/canvas/codeViz/codeVizEngine.js';
 import { buildCreatedObject, isBoxCreationTool } from '../src/canvas/objectCreation.js';
@@ -176,5 +182,91 @@ test('code-viz integrates with objectCreation, manifest, WebGPU policy, connecte
   }));
   const res = await engine.callTool('canvas_create_object', { id: 'viz1', kind: 'code-viz', fields: { vizLanguage: 'lean4' } });
   assert.equal(res.created, 1);
-  assert.equal(mcpItems.viz1.runtimeRole, 'code-viz');
+  assert.ok(isCodeVizObject(mcpItems.viz1));
+  assert.equal(mcpItems.viz1.format, 'code-viz');
+  assert.equal(mcpItems.viz1.runtimeRole, undefined);
+  assert.equal(readCodeVizData(mcpItems.viz1).language, 'lean4');
+
+  // Legacy runtimeRole items remain readable and valid for backwards compatibility.
+  const legacyViz = { kind: 'shape', shapeType: 'rectangle', runtimeRole: 'code-viz', vizLanguage: 'cpp', vizCode: 'int x = 1;', vizStep: 0 };
+  assert.ok(isCodeVizObject(legacyViz));
+  assert.ok(validCodeVizItem(legacyViz));
+  assert.equal(readCodeVizData(legacyViz).language, 'cpp');
+});
+
+test('C++ and Java tracers step line-by-line through for/while loops and if/else branches', () => {
+  const cppLoop = `
+std::vector<int> nums = {1};
+int sum = 0;
+for (int i = 0; i < 3; i++) {
+  if (i % 2 == 0) {
+    nums.push_back(i * 10);
+  } else {
+    nums.push_back(99);
+  }
+  sum += i;
+}
+int n = 2;
+while (n > 0) {
+  nums.push_back(n);
+  n--;
+}
+`;
+  const cppRes = traceCode('cpp', cppLoop);
+  assert.equal(cppRes.ok, true);
+  assert.ok(cppRes.steps.length >= 10, 'Generates multi-iteration line-by-line steps for C++ loops');
+  const cppLast = cppRes.steps.at(-1);
+  const cppVec = cppLast.structures.find(s => s.name === 'nums');
+  assert.deepEqual(cppVec.items, ['1', '0', '99', '20', '2', '1']);
+  const cppSum = cppLast.frames[0].vars.find(v => v.name === 'sum');
+  assert.equal(cppSum.value, '3');
+
+  const javaLoop = `
+ArrayList<Integer> list = new ArrayList<>();
+int total = 0;
+for (int i = 1; i <= 3; i++) {
+  list.add(i * 5);
+  total += i;
+}
+if (total == 6) {
+  list.add(100);
+} else {
+  list.add(-1);
+}
+`;
+  const javaRes = traceCode('java', javaLoop);
+  assert.equal(javaRes.ok, true);
+  assert.ok(javaRes.steps.length >= 8, 'Generates multi-iteration line-by-line steps for Java loops');
+  const javaLast = javaRes.steps.at(-1);
+  const javaList = javaLast.structures.find(s => s.name === 'list');
+  assert.deepEqual(javaList.items, ['5', '10', '15', '100']);
+  const javaTotal = javaLast.frames[0].vars.find(v => v.name === 'total');
+  assert.equal(javaTotal.value, '6');
+});
+
+test('Debugger stepping helpers detect paths, resolve line jumps, pause at breakpoints, and count variable diffs', () => {
+  assert.equal(detectVizLanguageFromPath('/src/main.py'), 'python');
+  assert.equal(detectVizLanguageFromPath('/algo/solve.cpp'), 'cpp');
+  assert.equal(detectVizLanguageFromPath('/Main.java'), 'java');
+  assert.equal(detectVizLanguageFromPath('/proofs/Nat.lean'), 'lean4');
+  assert.equal(detectVizLanguageFromPath('/README.md'), null);
+
+  const trace = traceCode('python', 'x = 1\nfor i in range(3):\n    x += i\nprint(x)\n');
+  assert.ok(trace.steps.length >= 5);
+  const loopBodyIdx1 = findStepIndexForLine(trace.steps, 3, -1);
+  const loopBodyIdx2 = findStepIndexForLine(trace.steps, 3, loopBodyIdx1);
+  assert.ok(loopBodyIdx1 > 0 && loopBodyIdx2 > loopBodyIdx1, 'Clicking a loop line advances to the next iteration');
+  assert.equal(findStepIndexForLine(trace.steps, 99, 0), -1);
+
+  const bps = new Set([trace.steps[loopBodyIdx2].line]);
+  const cont = continueToNextBreakpoint(trace.steps, 0, bps);
+  assert.equal(cont.hitBreakpoint, true);
+  assert.equal(trace.steps[cont.index].line, trace.steps[loopBodyIdx2].line);
+
+  const stepped = nextStepWithBreakpoints(trace.steps, loopBodyIdx2 - 1, bps);
+  assert.equal(stepped.index, loopBodyIdx2);
+  assert.equal(stepped.hitBreakpoint, true);
+
+  const diff = summarizeStepChanges(trace.steps[0]);
+  assert.ok(diff.added >= 1 && diff.total >= 1);
 });

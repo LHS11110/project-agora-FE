@@ -16,7 +16,16 @@ await context.addInitScript(({token,user})=>{localStorage.setItem('frelog_tool_c
 context.setDefaultTimeout(60000);
 const settings=()=>({canvas_name:'Role fixture',settings_revision:revision,visibility:'private',participants:[],group_permissions:policies,can_manage:admin});
 await context.route(url=>url.pathname.startsWith('/api/'),r=>{const path=new URL(r.request().url()).pathname.replace(/\/runtime\/execute\/stream$/, '/runtime/execute');let data={canvas_id:999003,canvas_name:'Role fixture'};if(path.endsWith('/runtime/terminal/ticket'))data={path:'/api/terminal/ws',ticket:'fixture'};else if(path==='/api/auth/me')data=user;else if(path.endsWith('/access'))data={ws_port:8002,canvas_access_token:'fixture'};else if((path.endsWith('/runtime/execute')||path.endsWith('/runtime/build'))){executions++;data={output:'1\n',exitCode:0};}else if(path.endsWith('/runtime/settings'))data={revision:0,languages:{cpp:{engine:'clang21',standard:'c++17'}},catalog:{cpp:{label:'C++',engines:{clang21:{label:'Clang',mode:'shared'}},fields:{standard:{label:'언어 표준',values:['c++17']}}}}};else if(path.endsWith('/settings'))data=settings();return r.fulfill(new URL(r.request().url()).pathname.endsWith('/runtime/execute/stream')?{contentType:'application/x-ndjson',body:JSON.stringify({type:'result',result:data})+'\n'}:{json:data});});
-await context.routeWebSocket(/\/api\/terminal\/ws/,ws=>{ws.onMessage(raw=>{const d=JSON.parse(String(raw));if(d.type==='attach')ws.send(JSON.stringify({type:'ready',data:Buffer.from('ABCDEFGHIJKLMNO\r\nSecond line\r\n').toString('base64'),offset:30}));});});
+let terminalSocket;
+const terminalFrames = [];
+await context.routeWebSocket(/\/api\/terminal\/ws/, ws => {
+  terminalSocket = ws;
+  ws.onMessage(raw => {
+    const d = JSON.parse(String(raw));
+    terminalFrames.push(d);
+    if (d.type === 'attach') ws.send(JSON.stringify({type:'ready',data:Buffer.from('ABCDEFGHIJKLMNO\r\nSecond line\r\n').toString('base64'),offset:30}));
+  });
+});
 await context.routeWebSocket(/\/wss\/port\//,ws=>{const rtc=ws.url().includes('/rtc/');if(!rtc){peers.add(ws);ws.onClose(()=>peers.delete(ws));}const client=new URL(ws.url()).searchParams.get('client_id');setTimeout(()=>ws.send(JSON.stringify(rtc?{type:'rtc_ready'}:{type:'init_items',items:latest,...caps,groups:['default'],sync_protocol:2,sync_user_id:7,revision,accepted_count:0,rtc_canvas_connection_id:'fixture',rtc_canvas_connection_hash:'proof'})),100);ws.onMessage(raw=>{const data=JSON.parse(String(raw));packets.push(data);
  if(data.type==='runtime_execute' && data.service?.path?.startsWith('/runtime/terminal/')){
    const result=data.service.path.endsWith('/account')?{exists:true,username:'tester'}:{path:'/api/terminal/ws',ticket:'fixture'};
@@ -56,4 +65,22 @@ for(const scale of [.55,1.6]){
 }
 await page.reload();
 await terminal.locator('header strong',{hasText:'🚀 API 서버'}).waitFor();
+await page.keyboard.press('Control+Backquote');
+await page.locator('.canvas-mgmt-tab-add button').last().click();
+const vm = page.locator('.canvas-mgmt-vm-wrap');
+await vm.getByRole('button',{name:'연결',exact:true}).click();
+await page.locator('[data-vm-state=connected]').waitFor();
+const dock = page.locator('#canvas-management-terminal');
+const initialHeight = (await dock.boundingBox()).height;
+const output = text => terminalSocket.send(JSON.stringify({type:'output',data:Buffer.from(text).toString('base64')}));
+terminalFrames.length = 0;
+output('\x1b[?1049h\x1b[H\x1b[2J');
+await page.waitForFunction(h => document.querySelector('#canvas-management-terminal').offsetHeight > h, initialHeight);
+await page.keyboard.press('ArrowDown');
+for (let i=0; i<50 && !terminalFrames.some(f => f.operation === 'resize' && f.rows >= 20); i++) await page.waitForTimeout(50);
+assert.ok(terminalFrames.some(f => f.operation === 'resize' && f.rows >= 20));
+assert.ok(terminalFrames.some(f => f.operation === 'input' && f.data === '\x1b[B'));
+output('\x1b[?1049l');
+await page.waitForFunction(h => document.querySelector('#canvas-management-terminal').offsetHeight === h, initialHeight);
+assert.equal(await page.locator('.youtube-launcher, .youtube-panel').count(), 0);
 assert.deepEqual(errors,[]);console.log('PASS terminal title sync, markdown edit/read views, selected object wheel containment, scaled terminal text selection');await context.close();}}finally{await browser.close();}

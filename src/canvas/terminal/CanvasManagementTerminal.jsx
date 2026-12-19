@@ -123,6 +123,7 @@ function VmShellPane({
   };
 
   const [state, setState] = useState('disconnected');
+  const [alternate, setAlternate] = useState(false);
   const [error, setError] = useState('');
 
   const updateState = useCallback(next => {
@@ -139,6 +140,8 @@ function VmShellPane({
     s.observer.disconnect();
     s.input.dispose();
     s.resize.dispose();
+    s.bufferChange.dispose();
+    if (mountedRef.current) setAlternate(false);
     if (s.socket?.readyState === WebSocket.OPEN && closeRemote) {
       s.socket.send(JSON.stringify({
         operation: 'close',
@@ -245,8 +248,10 @@ function VmShellPane({
       }
     });
     s.resize = term.onResize(() => send('resize'));
+    // Full-screen CLIs (including agy) clip prompts in the default ten-row dock.
+    s.bufferChange = term.buffer.onBufferChange(buffer => setAlternate(buffer.type === 'alternate'));
     s.observer = new ResizeObserver(() => {
-      if (!s.closed) try { fit.fit(); } catch {}
+      if (!s.closed && hostRef.current?.clientHeight) try { fit.fit(); } catch {}
     });
     s.observer.observe(hostRef.current);
 
@@ -342,7 +347,7 @@ function VmShellPane({
   }, [active]);
 
   return (
-    <div className="canvas-mgmt-vm-wrap" hidden={!active} data-vm-state={state}>
+    <div className="canvas-mgmt-vm-wrap" hidden={!active} data-vm-state={state} data-alternate={alternate}>
       <div className="canvas-mgmt-vm-toolbar">
         <span className="canvas-mgmt-vm-status">
           <i aria-hidden="true" />
@@ -351,7 +356,7 @@ function VmShellPane({
         {terminalAccount?.exists && (
           <span className="canvas-mgmt-vm-account" data-admin={terminalAccount.isAdmin ? 'true' : 'false'}>
             <code>{terminalAccount.username}</code>
-            <span>{ui(terminalAccount.isAdmin ? '관리자' : '일반')}</span>
+            <span>{ui(terminalAccount.isAdmin ? '관리자' : '일반 사용자')}</span>
           </span>
         )}
         {error && <span className="canvas-mgmt-vm-error" role="alert">{error}</span>}
@@ -633,7 +638,9 @@ export default function CanvasManagementTerminal({
       className="canvas-mgmt-terminal"
       data-dock={layout.dock}
       data-maximized={layout.maximized ? 'true' : 'false'}
-      style={dockStyle}
+      style={layout.dock === 'floating' && !layout.maximized
+        ? { ...dockStyle, top: 'min(var(--dock-y), var(--dock-max-y, 100dvh))', '--dock-y': dockStyle.top }
+        : dockStyle}
       aria-label={ui('관리 터미널')}
       onPointerDown={e => e.stopPropagation()}
       onPointerMove={handleDragMove}

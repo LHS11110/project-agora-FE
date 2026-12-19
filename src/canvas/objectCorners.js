@@ -1,9 +1,10 @@
 import { hasShapeCorners } from './shapeAppearance.js';
 import { parseRawStyleEnvelope, normalizeCornerRadius } from './styling/objectStyleModel.js';
+import { hasCustomShapeRole } from './shapeRole.js';
 
 const cardKinds = new Set(['project', 'image', 'pdf', 'chart', 'value', 'question', 'table', 'text', 'code', 'link', 'frame']);
 export const supportsObjectCorners = item => cardKinds.has(item?.kind);
-export const supportsAnyCorners = item => supportsObjectCorners(item) || (item?.kind === 'shape' && !item.runtimeRole && hasShapeCorners(item.shapeType));
+export const supportsAnyCorners = item => supportsObjectCorners(item) || (item?.kind === 'shape' && !hasCustomShapeRole(item) && hasShapeCorners(item.shapeType));
 export const validObjectCornerStyle = value => value === 'sharp' || value === 'rounded';
 export const objectCornerStyle = item => item?.cornerStyle || (['image', 'frame'].includes(item?.kind) ? 'sharp' : 'rounded');
 export const effectiveCornerStyle = item => (item?.kind === 'shape' ? item?.cornerStyle || 'sharp' : objectCornerStyle(item));

@@ -9,6 +9,7 @@ const DEFAULTS = {
   javascript: { engine: 'node20', strict: false, warnings: true },
   java: { engine: 'jdk21', release: '21', heapMiB: '256', assertions: false, preview: false, dependencies: [] },
   c: { standard: 'c17', optimization: '0', warnings: false, warningsAsErrors: false },
+  rust: { edition: '2021', optimization: '0', warningsAsErrors: false },
   cpp: { standard: 'c++17', optimization: '0', warnings: false, warningsAsErrors: false, exceptions: true, rtti: true },
   bash: { errexit: false, nounset: false, pipefail: false },
   lean4: { maxHeartbeats: '200000' },
@@ -47,6 +48,22 @@ const pomFile = dependencies => `<project><modelVersion>4.0.0</modelVersion><gro
 ${dependencies.map(entry => { const [group, artifact, version] = entry.split(':'); return `<dependency><groupId>${group}</groupId><artifactId>${artifact}</artifactId><version>${version}</version></dependency>`; }).join('\n')}
 </dependencies></project>
 `;
+
+const rustCrateName = filename => {
+  const stem = String(filename || 'main').replace(/\.[^.]+$/, '').replace(/[^\w]/g, '_');
+  return /^[A-Za-z_]/.test(stem) ? stem : `bin_${stem || 'main'}`;
+};
+
+const parseCargoPackageName = toml => {
+  const section = /\[package\]([\s\S]*?)(?:\n\[|$)/.exec(String(toml || ''))?.[1] || '';
+  const name = /^\s*name\s*=\s*"([^"]+)"/m.exec(section)?.[1] || '';
+  return /^[\w-]+$/.test(name) ? name : 'app';
+};
+
+const hasCargoBinTarget = (toml, name) => {
+  const raw = String(toml || '');
+  return new RegExp(`\\[\\[bin\\]\\][\\s\\S]*?\\bname\\s*=\\s*"${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`).test(raw);
+};
 
 /**
  * The build of a plan: `{ dockerfile, files, stages }`. `stages` are images the Dockerfile
@@ -87,6 +104,51 @@ export function dockerBuild(plan, runtime = {}) {
   const compiled = plan.entries.filter(({ role, language }) => ['step', 'library', 'check'].includes(role) && isCompiled(language));
   const numberOf = entry => plan.steps.findIndex(step => step.id === entry.id) + 1;
   const native = compiled.filter(({ language }) => language === 'c' || language === 'cpp'), lean = compiled.filter(({ language }) => language === 'lean4'), javaCodes = compiled.filter(({ language }) => language === 'java');
+  if (languages.has('rust')) {
+    const { edition, optimization, warningsAsErrors } = config('rust');
+    const cargoToml = packages['Cargo.toml'];
+    if (cargoToml) {
+      const profileDir = optimization !== '0' ? 'release' : 'debug';
+      const pkgName = parseCargoPackageName(cargoToml);
+      const rustEntries = plan.entries.filter(e => e.language === 'rust');
+      const rustSteps = rustEntries.filter(e => e.role === 'step');
+      const cargoBase = stage('rustcargo', `FROM ${SLIM}\nRUN apt-get update && apt-get install -y --no-install-recommends cargo rustc gcc libc6-dev ca-certificates && rm -rf /var/lib/apt/lists/*\n`);
+      files['rust/Cargo.toml'] = cargoToml;
+      if (packages['Cargo.lock']) files['rust/Cargo.lock'] = packages['Cargo.lock'];
+      for (const entry of rustEntries) {
+        const stem = entry.name.replace(/\.[^.]+$/, '');
+        const hasExplicitPath = /\bpath\s*=\s*"/.test(cargoToml);
+        // Ensure Cargo finds single entrypoints even if named e.g. app.rs, and place extra steps in src/bin/.
+        const dest = rustSteps.length === 1 && entry.role === 'step' && entry.name !== 'main.rs' && !hasCargoBinTarget(cargoToml, stem) && !hasExplicitPath
+          ? 'rust/src/main.rs'
+          : rustSteps.length > 1 && entry.role === 'step' && entry.name !== 'main.rs' && !hasCargoBinTarget(cargoToml, stem)
+            ? `rust/src/bin/${entry.name}`
+            : `rust/src/${entry.name}`;
+        files[dest] = entry.code;
+      }
+      build.push(`FROM ${cargoBase} AS rustbuild`, 'WORKDIR /src', 'COPY rust/ ./');
+      const cargoFlags = [...(optimization !== '0' ? ['--release'] : []), ...(rustSteps.length > 1 ? ['--bins'] : [])];
+      const rustEnv = warningsAsErrors ? 'RUSTFLAGS="-D warnings" ' : '';
+      build.push(`RUN ${rustEnv}${words(['cargo', 'build', ...cargoFlags])}`);
+      for (const entry of rustSteps) {
+        const number = numberOf(entry);
+        const stem = entry.name.replace(/\.[^.]+$/, '');
+        const binName = entry.name === 'main.rs' || rustSteps.length === 1 ? pkgName : stem;
+        final.push(`COPY --from=rustbuild /src/target/${profileDir}/${binName} ${BINARIES}/${number}`);
+      }
+    } else {
+      build.push(`FROM ${stage('rustcompiler', `FROM ${SLIM}\nRUN apt-get update && apt-get install -y --no-install-recommends rustc gcc libc6-dev && rm -rf /var/lib/apt/lists/*\n`)} AS rustbuild`, 'WORKDIR /src', 'COPY rust/ ./');
+      const rustSteps = plan.entries.filter(e => e.language === 'rust' && e.role === 'step');
+      for (const entry of plan.entries.filter(e => e.language === 'rust')) {
+        files[`rust/${entry.name}`] = entry.code;
+        if (entry.role !== 'step') continue;
+        const number = numberOf(entry);
+        const crateName = rustSteps.length > 1 ? rustCrateName(entry.name) : 'main';
+        build.push(`RUN ${words(['rustc', '--crate-name', crateName, '--edition=' + edition, '-C', 'opt-level=' + optimization, ...(warningsAsErrors ? ['-D', 'warnings'] : []), './' + entry.name, '-o', '/out-' + number])}`);
+        final.push(`COPY --from=rustbuild /out-${number} ${BINARIES}/${number}`);
+      }
+    }
+  }
   if (native.length) {
     build.push(`FROM ${stage('compiler', `FROM ${SLIM}\nRUN apt-get update && apt-get install -y --no-install-recommends gcc g++ libc6-dev && rm -rf /var/lib/apt/lists/*\n`)} AS native`, 'WORKDIR /src', 'COPY native/ ./');
     for (const entry of [...native, ...plan.entries.filter(({ role, language }) => role === 'file' && (language === 'c' || language === 'cpp'))]) files[`native/${entry.name}`] = entry.code;
@@ -130,7 +192,11 @@ export function dockerBuild(plan, runtime = {}) {
   }
 
   // --- Everything else lies in the directory the codes run in ---
-  for (const entry of plan.entries) if (!(isCompiled(entry.language) && entry.role !== 'file')) files[`app/${entry.name}`] = entry.code;
+  for (const entry of plan.entries) {
+    if (isCompiled(entry.language) && entry.role !== 'file') continue;
+    if (languages.has('rust') && packages['Cargo.toml'] && (entry.name === 'Cargo.toml' || entry.name === 'Cargo.lock')) continue;
+    files[`app/${entry.name}`] = entry.code;
+  }
   const nameOf = step => (step.language === 'javascript' && /^\s*(?:import\s*[\w*{'"]|export\s)/m.test(step.code) ? step.name.replace(/\.(?:js|cjs)$/, '.mjs') : step.name);
   for (const step of plan.steps) if (nameOf(step) !== step.name) { files[`app/${nameOf(step)}`] = step.code; delete files[`app/${step.name}`]; }
   const pythonFlags = ['-u', ...(config('python').optimize === '1' ? ['-O'] : config('python').optimize === '2' ? ['-OO'] : []), ...(config('python').warnings !== 'default' ? ['-W', config('python').warnings] : [])];

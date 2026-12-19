@@ -97,7 +97,7 @@
   left: 56px;
   top: 14px;
   z-index: 2;
-  color: #8b95a6;
+  color: #636d80;
   font: 600 8px/1.2 var(--mono, monospace);
   letter-spacing: 0.6px;
 }
@@ -209,7 +209,7 @@
 
 .wp-code-muted {
   margin-right: 6px;
-  color: #5b6982;
+  color: #8a9ab5;
 }
 
 .wp-code-caret {
@@ -341,7 +341,7 @@
   border: 1px solid #dfe4ed;
   border-radius: 6px;
   background: #fff;
-  color: #8c96a7;
+  color: #5f687a;
   font: 8px var(--mono, monospace);
 }
 
@@ -356,7 +356,7 @@
   gap: 10px;
   min-height: 34px;
   padding: 5px 10px 0;
-  color: #8792a8;
+  color: #606a7e;
   font: 7px var(--mono, monospace);
   letter-spacing: 0.2px;
 }

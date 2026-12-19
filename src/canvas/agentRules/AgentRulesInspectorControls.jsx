@@ -6,9 +6,10 @@ import { createRuleTemplate } from './agentRulesFormats.js';
 import {
   DEFAULT_AGENT_RULES_ROOT,
   MAX_AGENT_RULES_TITLE,
+  buildAgentRulesPatch,
   isValidRuleRoot,
-  normalizeAgentRulesFiles,
   normalizeRulePath,
+  readAgentRulesData,
   upsertRuleFile,
 } from './agentRulesModel.js';
 
@@ -20,10 +21,12 @@ export default function AgentRulesInspectorControls({
 }) {
   useUiLocale();
   const fieldId = useId();
-  const files = normalizeAgentRulesFiles(item?.agentRulesFiles);
+  const rulesData = readAgentRulesData(item);
+  const files = rulesData.files;
   const fileCount = files.filter(e => e.kind === 'file').length;
   const folderCount = files.filter(e => e.kind === 'folder').length;
-  const defaultMode = item?.agentRulesDefaultMode === 'prose' ? 'prose' : 'matrix';
+  const defaultMode = rulesData.defaultMode;
+  const emitPatch = patch => onChange?.(buildAgentRulesPatch(item, patch));
 
   const quickAddFile = (tpl, baseName, ext, mode) => {
     let idx = 1;
@@ -33,7 +36,7 @@ export default function AgentRulesInspectorControls({
       candidate = `/rules/${baseName}-${idx}${ext}`;
     }
     const nextFiles = upsertRuleFile(files, candidate, createRuleTemplate(tpl, baseName), mode);
-    onChange?.({ agentRulesFiles: nextFiles, agentRulesActivePath: candidate });
+    emitPatch({ agentRulesFiles: nextFiles, agentRulesActivePath: candidate });
   };
 
   return (
@@ -45,10 +48,10 @@ export default function AgentRulesInspectorControls({
           id={`${fieldId}-rules-title`}
           type="text"
           maxLength={MAX_AGENT_RULES_TITLE}
-          value={item?.agentRulesTitle || ''}
+          value={rulesData.title || ''}
           placeholder={ui('에이전트 규칙')}
           aria-label={ui('규칙 세트 이름')}
-          onChange={e => onChange?.({ agentRulesTitle: e.target.value.slice(0, MAX_AGENT_RULES_TITLE) })}
+          onChange={e => emitPatch({ agentRulesTitle: e.target.value.slice(0, MAX_AGENT_RULES_TITLE) })}
         />
       </label>
 
@@ -57,12 +60,12 @@ export default function AgentRulesInspectorControls({
         <input
           id={`${fieldId}-rules-root`}
           type="text"
-          defaultValue={item?.agentRulesRoot || DEFAULT_AGENT_RULES_ROOT}
+          defaultValue={rulesData.root || DEFAULT_AGENT_RULES_ROOT}
           placeholder="/.agents/rules"
           aria-label={ui('VM 동기화 루트 경로')}
           onBlur={e => {
             const normalized = normalizeRulePath(e.target.value || DEFAULT_AGENT_RULES_ROOT);
-            if (isValidRuleRoot(normalized)) onChange?.({ agentRulesRoot: normalized });
+            if (isValidRuleRoot(normalized)) emitPatch({ agentRulesRoot: normalized });
           }}
         />
       </label>
@@ -73,14 +76,14 @@ export default function AgentRulesInspectorControls({
           <button
             type="button"
             className={defaultMode === 'matrix' ? 'is-active' : ''}
-            onClick={() => onChange?.({ agentRulesDefaultMode: 'matrix' })}
+            onClick={() => emitPatch({ agentRulesDefaultMode: 'matrix' })}
           >
             {ui('행렬')}
           </button>
           <button
             type="button"
             className={defaultMode === 'prose' ? 'is-active' : ''}
-            onClick={() => onChange?.({ agentRulesDefaultMode: 'prose' })}
+            onClick={() => emitPatch({ agentRulesDefaultMode: 'prose' })}
           >
             {ui('평문')}
           </button>
@@ -112,7 +115,7 @@ export default function AgentRulesInspectorControls({
         <button
           type="button"
           className="inspector-secondary-action"
-          onClick={() => onOpenInIde(id, item?.agentRulesActivePath || '')}
+          onClick={() => onOpenInIde(id, rulesData.activePath || '')}
         >
           <Icon name="code" size={14} />
           <span>{ui('IDE 페이지에서 편집')}</span>

@@ -408,12 +408,6 @@
     display: flex;
   }
 
-  .canvas-app-page .canvas-topbar.is-collapsed .canvas-folded-language {
-    position: fixed;
-    top: 14px;
-    left: auto;
-    right: 12px;
-  }
 }
 
 .voice-screen-share {

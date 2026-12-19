@@ -39,8 +39,8 @@
   border-radius: 11px;
   display: grid;
   place-items: center;
-  background: var(--studio-accent, #8753f4);
-  color: #fff;
+  background: var(--studio-accent-solid, #6852d6);
+  color: var(--studio-on-accent, #fff);
   font: 700 15px/1 var(--display, sans-serif);
   flex-shrink: 0;
 }
@@ -424,8 +424,8 @@
 }
 
 .discord-message.is-own .discord-message-avatar {
-  background: var(--studio-accent, #8753f4);
-  color: #fff;
+  background: var(--studio-accent-solid, #6852d6);
+  color: var(--studio-on-accent, #fff);
 }
 
 .discord-message-gutter {
@@ -531,6 +531,8 @@
   font-size: 13px;
   color: var(--ink-muted, #77798d);
   line-height: 1.6;
+  word-break: keep-all;
+  text-wrap: balance;
 }
 
 .channel-composer-dock {
@@ -739,8 +741,8 @@
   padding: 0 22px;
   border: 0;
   border-radius: 12px;
-  background: var(--studio-accent, #8753f4);
-  color: #fff;
+  background: var(--studio-accent-solid, #6852d6);
+  color: var(--studio-on-accent, #fff);
   font: 700 13px/1 var(--display, sans-serif);
   cursor: pointer;
 }
@@ -939,6 +941,7 @@
   max-height: 24dvh;
   padding: 10px 12px;
   font-size: 13px;
+  resize: none;
 }
 .channel-composer-dock .chat-attach-button {
   display: grid;
@@ -955,7 +958,8 @@
 .channel-composer-dock .mention-compose-actions button {
   min-height: 36px;
   white-space: nowrap;
-  background: var(--studio-accent);
+  background: var(--studio-accent-solid, #6852d6);
+  color: var(--studio-on-accent, #fff);
   font-size: 12px;
 }
 .channel-voice-stage { overflow: auto; }

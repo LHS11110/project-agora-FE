@@ -40,8 +40,11 @@ export function stripSandboxedExternalTags(source) {
   );
 }
 
+/** What every HTML object starts from, live or static (staticHtml.js). */
+export const HTML_PREVIEW_STYLE = '<style>html{color-scheme:light}body{margin:16px;font:14px/1.5 system-ui;overflow-wrap:anywhere}img{max-width:100%}html,body,*{scrollbar-width:none;-ms-overflow-style:none}::-webkit-scrollbar{display:none;width:0;height:0}</style>';
+
 export function htmlPreviewDocument(source, assets = { css: [], js: [] }) {
-  const header = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: https:; font-src data:; base-uri \'none\'; form-action \'none\'"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html{color-scheme:light}body{margin:16px;font:14px/1.5 system-ui;overflow-wrap:anywhere}img{max-width:100%}html,body,*{scrollbar-width:none;-ms-overflow-style:none}::-webkit-scrollbar{display:none;width:0;height:0}</style>';
+  const header = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: https:; font-src data:; base-uri \'none\'; form-action \'none\'"><meta name="viewport" content="width=device-width,initial-scale=1">' + HTML_PREVIEW_STYLE;
   const sanitized = stripSandboxedExternalTags(source);
   const safeCss = (assets?.css || []).map(stripSandboxedExternalCssImports);
   const safeJs = assets?.js || [];

@@ -46,8 +46,13 @@ export class WgpuCanvasRenderer {
      */
     set_group_style(group: number, scale: number, alpha: number): void;
     /**
+     * Clockwise turn (radians) of a group's objects, each about its own centre; ink does not turn.
+     */
+    set_group_turn(group: number, radians: number): void;
+    /**
      * Every group at once, four values each (as set_group_offset, set_group_style):
-     * `values[4 * g..4 * g + 4]` for group g. Group 0 is left alone.
+     * `values[4 * g..4 * g + 4]` for group g, then one turn each (set_group_turn).
+     * Group 0 is left alone.
      */
     set_groups(values: Float32Array | number[]): void;
     /**
@@ -95,6 +100,7 @@ export interface InitOutput {
     readonly wgpucanvasrenderer_set_drag_offset: (a: number, b: number, c: number) => void;
     readonly wgpucanvasrenderer_set_group_offset: (a: number, b: number, c: number, d: number) => void;
     readonly wgpucanvasrenderer_set_group_style: (a: number, b: number, c: number, d: number) => void;
+    readonly wgpucanvasrenderer_set_group_turn: (a: number, b: number, c: number) => void;
     readonly wgpucanvasrenderer_set_groups: (a: number, b: number, c: number) => void;
     readonly wgpucanvasrenderer_set_mesh: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
     readonly wgpucanvasrenderer_update_scene: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
@@ -104,10 +110,10 @@ export interface InitOutput {
     readonly wasm_bindgen__convert__closures_____invoke__h20c71f1a90c3e0fb: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen__convert__closures_____invoke__h21e7be30f19a858b: (a: number, b: number, c: any, d: any) => void;
     readonly wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_32: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_33: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_34: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen__convert__closures_____invoke__h2bb8a541ec1b0ebd: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__h2bb8a541ec1b0ebd_31: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen__convert__closures_____invoke__h2bb8a541ec1b0ebd_32: (a: number, b: number, c: any) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;

@@ -189,7 +189,7 @@ export default function TerminalAccountDialog({
                   onClick={() => setShowPassword(v => !v)}
                   aria-label={ui(showPassword ? '비밀번호 숨기기' : '비밀번호 보기')}
                 >
-                  {ui(showPassword ? '숨김' : '보기')}
+                  {ui(showPassword ? '숨기기' : '표시')}
                 </button>
               </div>
               {errors.password && <span className="canvas-terminal-account-error" role="alert">{ui(errors.password)}</span>}

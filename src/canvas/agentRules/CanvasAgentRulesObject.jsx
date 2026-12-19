@@ -6,11 +6,12 @@ import AgentRulesTreePanel from './AgentRulesTreePanel.jsx';
 import AgentRulesVisualEditor from './AgentRulesVisualEditor.jsx';
 import {
   DEFAULT_AGENT_RULES_ROOT,
+  buildAgentRulesPatch,
   createRuleFolder,
   deleteRuleEntry,
   findRuleEntry,
   joinRulePath,
-  normalizeAgentRulesFiles,
+  readAgentRulesData,
   renameRuleEntry,
   upsertRuleFile,
 } from './agentRulesModel.js';
@@ -39,13 +40,10 @@ export default function CanvasAgentRulesObject({
   const getIdeSnapshot = useCallback(() => (ideStore ? ideStore.getSnapshot() : EMPTY_IDE), [ideStore]);
   const ideState = useSyncExternalStore(subscribeIde, getIdeSnapshot, getIdeSnapshot);
 
-  const files = useMemo(() => normalizeAgentRulesFiles(item?.agentRulesFiles), [item?.agentRulesFiles]);
+  const rulesData = useMemo(() => readAgentRulesData(item), [item]);
+  const files = rulesData.files;
   const fileCount = useMemo(() => files.filter(e => e.kind === 'file').length, [files]);
-  const activePath = useMemo(() => {
-    const requested = item?.agentRulesActivePath;
-    if (requested && findRuleEntry(files, requested)?.kind === 'file') return requested;
-    return files.find(e => e.kind === 'file')?.path || '';
-  }, [files, item?.agentRulesActivePath]);
+  const activePath = rulesData.activePath;
   const activeEntry = useMemo(() => findRuleEntry(files, activePath), [files, activePath]);
 
   const [syncing, setSyncing] = useState(false);
@@ -54,8 +52,8 @@ export default function CanvasAgentRulesObject({
 
   const patchItem = useCallback(patch => {
     if (readOnly || !onChange) return;
-    onChange(id, patch);
-  }, [id, onChange, readOnly]);
+    onChange(id, buildAgentRulesPatch(item, patch));
+  }, [id, item, onChange, readOnly]);
 
   const handleSelectFile = useCallback(nextPath => {
     setError('');
@@ -133,7 +131,7 @@ export default function CanvasAgentRulesObject({
     setError('');
     setNotice('');
     try {
-      const root = item?.agentRulesRoot || DEFAULT_AGENT_RULES_ROOT;
+      const root = rulesData.root || DEFAULT_AGENT_RULES_ROOT;
       await ideStore.createFolder(root).catch(() => {});
       for (const entry of files) {
         const vmPath = joinRulePath(root, entry.path);
@@ -150,9 +148,9 @@ export default function CanvasAgentRulesObject({
     } finally {
       setSyncing(false);
     }
-  }, [ideStore, ideState.connected, readOnly, item?.agentRulesRoot, files]);
+  }, [ideStore, ideState.connected, readOnly, rulesData.root, files]);
 
-  const rootLabel = item?.agentRulesRoot || DEFAULT_AGENT_RULES_ROOT;
+  const rootLabel = rulesData.root || DEFAULT_AGENT_RULES_ROOT;
 
   return (
     <section
@@ -162,7 +160,7 @@ export default function CanvasAgentRulesObject({
       <header className="ar-header">
         <div className="ar-title-group">
           <span className="ar-mark" aria-hidden="true"><Icon name="shield" size={14} /></span>
-          <strong className="ar-title">{item?.agentRulesTitle || ui('에이전트 규칙')}</strong>
+          <strong className="ar-title">{rulesData.title || ui('에이전트 규칙')}</strong>
           <span className="ar-root-pill" title={rootLabel}>{rootLabel}</span>
           <span className="ar-count-pill">{ui('{count}개 파일', { count: fileCount })}</span>
           <span className="ar-mcp-pill" title={ui('MCP 서버에서 canvas://agent-rules 및 canvas_agent_rules로 접근 가능')}>MCP</span>

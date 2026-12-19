@@ -23,6 +23,7 @@ import {
   deleteRuleEntry,
   isAgentRulesObject,
   newAgentRulesObject,
+  readAgentRulesData,
   renameRuleEntry,
   searchRuleFiles,
   upsertRuleFile,
@@ -141,11 +142,14 @@ test('JSON, YAML, and XML parsers/serializers handle structured edits and diagno
 });
 
 test('Agent Rules directory tree CRUD preserves parent folders and validates bounds', () => {
-  const base = newAgentRulesObject({ title: 'Team Rules', root: '/.agents/rules' });
+  const base = { kind: 'shape', shapeType: 'rectangle', ...newAgentRulesObject({ title: 'Team Rules', root: '/.agents/rules' }) };
   assert.ok(validAgentRulesItem(base));
-  assert.equal(base.agentRulesActivePath, '/rules/requirements.md');
+  assert.equal(base.format, 'agent-rules');
+  assert.equal(base.runtimeRole, undefined);
+  const data = readAgentRulesData(base);
+  assert.equal(data.activePath, '/rules/requirements.md');
 
-  let files = createRuleFolder(base.agentRulesFiles, '/specs/api');
+  let files = createRuleFolder(data.files, '/specs/api');
   files = upsertRuleFile(files, '/specs/api/auth.yaml', createRuleTemplate('yaml', 'Auth'), undefined);
   const tree = buildRuleTree(files);
   assert.ok(tree.some(node => node.name === 'specs' && node.kind === 'folder'));
@@ -159,12 +163,29 @@ test('Agent Rules directory tree CRUD preserves parent folders and validates bou
 
   files = deleteRuleEntry(files, '/docs');
   assert.ok(!files.some(e => e.path.startsWith('/docs')));
+
+  // Legacy runtimeRole items remain readable and valid for backwards compatibility.
+  const legacy = {
+    kind: 'shape',
+    shapeType: 'rectangle',
+    runtimeRole: 'agent-rules',
+    agentRulesTitle: 'Legacy Rules',
+    agentRulesRoot: '/.agents/rules',
+    agentRulesDefaultMode: 'matrix',
+    agentRulesActivePath: '/rules/requirements.md',
+    agentRulesFiles: data.files,
+  };
+  assert.ok(isAgentRulesObject(legacy));
+  assert.ok(validAgentRulesItem(legacy));
+  assert.equal(readAgentRulesData(legacy).title, 'Legacy Rules');
 });
 
 test('agent-rules object integrates cleanly with objectCreation, manifest, and WebGPU policy', () => {
   assert.equal(isBoxCreationTool('agent-rules'), true);
   const created = buildCreatedObject('agent-rules', { point: { x: 0.5, y: 0.5 } }, { permission: ['default'] });
   assert.ok(isAgentRulesObject(created.item));
+  assert.equal(created.item.format, 'agent-rules');
+  assert.equal(created.item.runtimeRole, undefined);
   for (const key of Object.keys(created.item)) {
     assert.ok(CANVAS_ITEM_FIELDS.has(key), `Unexpected field on agent-rules item: ${key}`);
   }
@@ -175,7 +196,8 @@ test('agent-rules object integrates cleanly with objectCreation, manifest, and W
   const manifest = exportManifest({ rules1: created.item });
   const plan = planManifest(manifest, {}, ['default']);
   assert.equal(plan.creates.length, 1);
-  assert.equal(plan.creates[0].item.runtimeRole, 'agent-rules');
+  assert.equal(plan.creates[0].item.format, 'agent-rules');
+  assert.equal(plan.creates[0].item.runtimeRole, undefined);
 });
 
 test('canvasMcpEngine exposes canvas_agent_rules CRUD, matrix upsert, search, and canvas://agent-rules resource', async () => {
@@ -285,7 +307,9 @@ test('Node MCP server exposes canvas_agent_rules and canvas://agent-rules over s
   });
   assert.equal(resUpsert.message.type, 'canvas_ops');
   assert.equal(resUpsert.message.operations[0].action, 'patch');
-  assert.ok(resUpsert.message.operations[0].patch.agentRulesFiles.some(e => e.path === '/config/cli.yaml'));
+  const patchedItem = { ...starter, ...resUpsert.message.operations[0].patch };
+  assert.equal('agentRulesFiles' in resUpsert.message.operations[0].patch, false);
+  assert.ok(readAgentRulesData(patchedItem).files.some(e => e.path === '/config/cli.yaml'));
 
   // 2. Verify actual stdio MCP server lists canvas_agent_rules tool and canvas://agent-rules resource
   const child = spawn(process.execPath, ['mcp/canvas-mcp-server.mjs'], { stdio: ['pipe', 'pipe', 'pipe'] });

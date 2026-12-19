@@ -1,3 +1,4 @@
+import { isFlow } from '../flow/model.js';
 import { hasFrameControls } from '../portfolio/frameModel.js';
 import { imageLabel, isBuildSource } from '../containers/containerModel.js';
 import { objectContentView } from '../objectContentCache.js';
@@ -7,15 +8,20 @@ import { canRasterStyle } from '../styling/styledShapeRaster.js';
 import { hasAdvancedStyle } from '../styling/objectStyleModel.js';
 import { isVectorItem, isRasterImage } from '../vectorHitTest.js';
 import { isRasterContent as isRasterText } from '../plainTextRaster.js';
+import { contentSource, isHtmlContent } from '../content/contentPresentation.js';
+import { isStaticHtml } from '../content/staticHtml.js';
+import { isAgentRulesObject } from '../agentRules/agentRulesModel.js';
+import { isCodeVizObject } from '../codeViz/codeVizModel.js';
 
 // Captures are SVG markup (`bytes`: its share of the batch source), decoded only when
 // rasterized. Evicting one brings its stand-in back, so the budget holds whole canvases.
 const MAX_ENTRIES = 4000, MAX_BYTES = 192_000_000;
 const CONFIRM_TIMEOUT_MS = 5000;
 const EMPTY = new Map();
-// Runtime objects that hold still between runs. Others (a terminal, a conveyor belt
-// whose surface runs) stay DOM.
-const STILL_ROLES = new Set(['timer', 'notebook', 'notebook-cell', 'executor', 'output', 'container', 'container-image', 'paas-app', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'kube-deployment', 'kube-service', 'kube-pod', 'assembler', 'placer', 'ide', 'agent-rules', 'code-viz', 'graph', 'cad-3d', 'logic-lab']);
+// Runtime objects that hold still between runs. A connected terminal and a belt carrying
+// something do not: the page keeps those in DOM while they run (LiveContentContext.js,
+// transitPlayer.js) and they are drawn here at rest.
+const STILL_ROLES = new Set(['terminal', 'conveyor', 'timer', 'notebook', 'notebook-cell', 'executor', 'output', 'container', 'container-image', 'paas-app', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'kube-deployment', 'kube-service', 'kube-pod', 'assembler', 'storage-bin', 'placer', 'ide', 'agent-rules', 'code-viz', 'graph', 'cad-3d', 'logic-lab']);
 let nextKey = 1;
 
 /** Captured images by key, for the rasterizer. Descriptors carry only the key. */
@@ -23,7 +29,7 @@ const images = new Map();
 export const snapshotImage = key => images.get(key) || null;
 
 /** Objects the GPU can stand in for: everything normally rendered as DOM except
- * what never holds still (terminals, HTML frames, media, a counting timer). */
+ * what never holds still (HTML frames, uploaded media, a counting timer). */
 export function canUseGpuObject(item) {
   // A frame is a huge box holding only an outline and a caption: cheaper as DOM.
   // A frame is captured too: drawing everything on the GPU leaves no DOM to show it.
@@ -32,8 +38,10 @@ export function canUseGpuObject(item) {
   // text and code objects are captured from their exact DOM so WebGPU matches DOM 1:1.
   if (isVectorItem(item) && !isRasterText(item) && (!hasAdvancedStyle(item) || canRasterStyle(item))) return false;
   if (item.runtimeRole && (!STILL_ROLES.has(item.runtimeRole) || item.timerDeadline)) return false;
-  if (item.language === 'html' && ['text', 'code'].includes(item.kind)) return false;
-  if (item.kind === 'link' && item.mediaType && item.mediaType !== 'link') return false;
+  // An HTML page runs in a frame nothing can read, unless it is only a picture.
+  if (isHtmlContent(item) && !isStaticHtml(contentSource(item))) return false;
+  // A YouTube object is a thumbnail until it plays (then it is live content).
+  if (item.kind === 'link' && item.mediaType && !['link', 'youtube'].includes(item.mediaType)) return false;
   const state = item.runtimeState;
   return !(state?.running || state?.status === 'running' || state?.status === 'queued');
 }
@@ -49,19 +57,21 @@ export function canUseGpuObject(item) {
  */
 export function editsOnSingleSelect(item) {
   if (!item || !canUseGpuObject(item)) return false;
-  if (item.runtimeRole) return true;
+  if (item.runtimeRole || isFlow(item) || isAgentRulesObject(item) || isCodeVizObject(item)) return true;
   if (item.kind === 'frame') return hasFrameControls(item);
+  if (item.kind === 'link') return item.mediaType === 'youtube';
+  if (isHtmlContent(item)) return true;
   return ['table', 'question', 'value', 'project', 'pdf'].includes(item.kind);
 }
 /** Contents that respond to a press before the object is selected: these return to
  * the DOM as soon as the pointer is over them. */
-export const isPressable = item => Boolean(item?.runtimeRole) || hasFrameControls(item) || ['question', 'value', 'project', 'pdf', 'link', 'user-group'].includes(item?.kind)
+export const isPressable = item => Boolean(item?.runtimeRole) || isFlow(item) || isAgentRulesObject(item) || isCodeVizObject(item) || hasFrameControls(item) || ['question', 'value', 'project', 'pdf', 'link', 'user-group'].includes(item?.kind)
   || (['text', 'code'].includes(item?.kind) && Boolean(item.language));
 /** Objects drawn from other canvas items as well as their own. */
-export const hasOutsideContent = item => ['notebook', 'notebook-cell', 'code-viz'].includes(item?.runtimeRole);
+export const hasOutsideContent = item => ['notebook', 'notebook-cell', 'code-viz'].includes(item?.runtimeRole) || isCodeVizObject(item);
 // Objects that draw what is connected to them (images, switches, backends, service targets)
 // or what they hold (a placer counts its objects).
-const LINKED_ROLES = ['container', 'paas-app', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'kube-deployment', 'kube-service', 'kube-pod', 'placer'];
+const LINKED_ROLES = ['container', 'paas-app', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'kube-deployment', 'kube-service', 'kube-pod', 'storage-bin', 'placer'];
 export const showsConnectedImages = item => LINKED_ROLES.includes(item?.runtimeRole);
 // Of code that is built, a container names only the object: typing in it changes nothing there.
 const sameImage = (a, b) => (isBuildSource(a) && isBuildSource(b) ? imageLabel(a) === imageLabel(b) : renderValueEqual(objectContentView(a), objectContentView(b)));
@@ -187,16 +197,23 @@ export function createGpuObjectStore() {
     remove(id) { id = String(id); if (entries.has(id)) write(next => forget(next, id)); },
     /** The last capture of `id`, current or not. */
     peek(id) { return entries.get(String(id)) || null; },
+    /** Ids whose capture went stale, until useWarmCapture.js takes them: what an object shows
+     * may come from elsewhere (a connected style, a run), and then its item stays the same. */
+    outdated: new Set(),
     invalidate(id) {
       id = String(id);
       const entry = entries.get(id);
       if (!entry) return;
+      // What could not be captured may be possible now.
+      const again = api.failed.delete(id);
+      if (api.keepStale && !disabled) api.outdated.add(id);
+      if (again && entry.stale) write(() => {});
       if (api.keepStale && !disabled) { if (!entry.stale) write(next => next.set(id, { ...entry, stale: true, phase: entry.phase === 'dom' ? 'dom' : 'gpu' })); return; }
       write(next => forget(next, id));
     },
     // `epoch` counts clears: everything has to be captured again.
     epoch: 0,
-    clear() { api.epoch++; api.restored = false; api.refused.clear(); api.failed.clear(); if (entries.size) write(next => { for (const id of [...next.keys()]) forget(next, id); }); },
+    clear() { api.epoch++; api.outdated.clear(); api.restored = false; api.refused.clear(); api.failed.clear(); if (entries.size) write(next => { for (const id of [...next.keys()]) forget(next, id); }); },
     /** The GPU is gone: every object returns to the DOM for good. */
     disable() { disabled = true; api.clear(); },
   };

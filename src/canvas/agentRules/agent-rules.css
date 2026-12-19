@@ -112,9 +112,13 @@
 
 .ar-mcp-pill {
   background: rgba(5, 150, 105, 0.14);
-  color: #059669;
+  color: #046c4e;
   font-weight: 700;
   font-family: var(--font-mono, monospace);
+}
+.canvas-app-page[data-theme="dark"] .ar-mcp-pill {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
 }
 
 .canvas-app-page[data-theme="dark"] .ar-root-pill {
@@ -450,6 +454,9 @@
   font-family: var(--font-mono, monospace);
   flex-shrink: 0;
 }
+.canvas-app-page[data-theme="dark"] .ar-tree-ext-pill {
+  color: #c4b5fd !important;
+}
 
 .ar-tree-row-actions {
   display: none;
@@ -512,6 +519,10 @@
   background: color-mix(in srgb, var(--ar-badge-color, #7055d6) 16%, transparent);
   color: var(--ar-badge-color, #7055d6);
   flex-shrink: 0;
+}
+.canvas-app-page[data-theme="dark"] .ar-format-badge {
+  background: rgba(167, 139, 250, 0.2);
+  color: #ddd6fe;
 }
 
 .ar-editor-path {
@@ -903,17 +914,27 @@
 
 .ar-prio-badge.is-p0 {
   background: rgba(220, 38, 38, 0.14);
-  color: #dc2626;
+  color: #b91c1c;
 }
-
 .ar-prio-badge.is-p1 {
   background: rgba(217, 119, 6, 0.16);
-  color: #b45309;
+  color: #92400e;
 }
-
 .ar-prio-badge.is-p2 {
   background: rgba(37, 99, 235, 0.14);
-  color: #2563eb;
+  color: #1d4ed8;
+}
+.canvas-app-page[data-theme="dark"] .ar-prio-badge.is-p0 {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+}
+.canvas-app-page[data-theme="dark"] .ar-prio-badge.is-p1 {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fcd34d;
+}
+.canvas-app-page[data-theme="dark"] .ar-prio-badge.is-p2 {
+  background: rgba(59, 130, 246, 0.22);
+  color: #93c5fd;
 }
 
 .ar-row-ops-col,

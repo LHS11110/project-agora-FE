@@ -1,7 +1,7 @@
-// Pure-JS educational C++ step-by-step trace engine with STL container recognition
-// and realistic Stack / Heap + pointer & smart-pointer memory visualization.
+// Pure-JS educational C++ step-by-step trace engine with STL container recognition,
+// line-by-line loops/conditionals, and Stack/Heap + pointer & smart-pointer memory visualization.
 
-const MAX_STEPS = 200;
+const MAX_STEPS = 220;
 
 function stripCppComments(src) {
   return String(src || '')
@@ -91,9 +91,79 @@ function formatCppVal(entry) {
   return String(entry.value ?? '');
 }
 
+/**
+ * Parse brace-delimited C++ lines inside main() (or top-level) into a lightweight AST
+ * so for/while/if blocks execute line-by-line with accurate line numbers.
+ */
+function parseCppStatements(rawLines) {
+  const entries = [];
+  for (let i = 0; i < rawLines.length; i++) {
+    const text = rawLines[i].trim();
+    if (!text || text.startsWith('#') || text.startsWith('using ')) continue;
+    const closeElse = /^\}\s*(else\b.*)$/.exec(text);
+    if (closeElse) {
+      entries.push({ line: i + 1, text: '}' });
+      entries.push({ line: i + 1, text: closeElse[1].trim() });
+    } else {
+      entries.push({ line: i + 1, text });
+    }
+  }
+  // If `int main(...)` exists, extract its body; otherwise execute all statements.
+  const mainIdx = entries.findIndex(e => /^(?:int|void)\s+main\s*\(/.test(e.text));
+  let start = 0;
+  let end = entries.length;
+  if (mainIdx >= 0) {
+    let depth = 0;
+    let opened = false;
+    start = mainIdx + 1;
+    for (let i = mainIdx; i < entries.length; i++) {
+      for (const ch of entries[i].text) {
+        if (ch === '{') { depth++; opened = true; }
+        else if (ch === '}') depth--;
+      }
+      if (opened && depth === 0) { end = i; break; }
+    }
+    if (entries[mainIdx].text.endsWith('{')) start = mainIdx + 1;
+    else if (entries[mainIdx + 1]?.text === '{') start = mainIdx + 2;
+  }
+
+  function parseBlock(from, to) {
+    const nodes = [];
+    let i = from;
+    while (i < to) {
+      const cur = entries[i];
+      if (cur.text === '{' || cur.text === '}') { i++; continue; }
+      const ctrlMatch = /^(for|while|if|else\s+if|else)\b/.exec(cur.text);
+      if (ctrlMatch && (cur.text.endsWith('{') || entries[i + 1]?.text === '{')) {
+        const bodyStart = cur.text.endsWith('{') ? i + 1 : i + 2;
+        let depth = 1;
+        let j = bodyStart;
+        while (j < to && depth > 0) {
+          for (const ch of entries[j].text) {
+            if (ch === '{') depth++;
+            else if (ch === '}') depth--;
+          }
+          if (depth === 0) break;
+          j++;
+        }
+        const header = cur.text.replace(/\{\s*$/, '').trim();
+        nodes.push({ kind: 'block', line: cur.line, header, body: parseBlock(bodyStart, j) });
+        i = j + 1;
+        continue;
+      }
+      nodes.push({ kind: 'stmt', line: cur.line, text: cur.text });
+      i++;
+    }
+    return nodes;
+  }
+
+  return parseBlock(start, end);
+}
+
 export function traceCppCode(source = '') {
   const cleaned = stripCppComments(source);
   const rawLines = cleaned.split('\n');
+  const ast = parseCppStatements(rawLines);
 
   let stackAddrCounter = 0x7ffd1000;
   let heapAddrCounter = 0x55a01000;
@@ -105,8 +175,8 @@ export function traceCppCode(source = '') {
     return block;
   };
 
-  const stackVars = new Map(); // name -> { name, type, stackAddr, value, isPointer, targetAddr, smartKind, container }
-  const heapBlocks = new Map(); // addr -> block
+  const stackVars = new Map();
+  const heapBlocks = new Map();
   const stdoutLines = [];
   const steps = [];
   let prevSummary = {};
@@ -121,7 +191,26 @@ export function traceCppCode(source = '') {
     if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
       return s.slice(1, -1);
     }
-    // Method queries like st.top(), pq.top(), vec.size(), q.front()
+    if (s.startsWith('(') && s.endsWith(')')) return evalScalar(s.slice(1, -1));
+    if (s.startsWith('!')) return !evalScalar(s.slice(1));
+
+    // Comparison operators
+    for (const op of ['&&', '||', '==', '!=', '<=', '>=', '<', '>']) {
+      const idx = s.indexOf(op);
+      if (idx > 0 && !s.startsWith('"')) {
+        const l = evalScalar(s.slice(0, idx));
+        const r = evalScalar(s.slice(idx + op.length));
+        if (op === '&&') return Boolean(l) && Boolean(r);
+        if (op === '||') return Boolean(l) || Boolean(r);
+        if (op === '==') return l === r;
+        if (op === '!=') return l !== r;
+        if (op === '<=') return Number(l) <= Number(r);
+        if (op === '>=') return Number(l) >= Number(r);
+        if (op === '<') return Number(l) < Number(r);
+        if (op === '>') return Number(l) > Number(r);
+      }
+    }
+
     const methodQ = /^([A-Za-z_]\w*)\.(top|front|back|size|empty)\(\)$/.exec(s);
     if (methodQ) {
       const v = stackVars.get(methodQ[1]);
@@ -132,7 +221,7 @@ export function traceCppCode(source = '') {
       if (methodQ[2] === 'size') return v?.container?.entries ? v.container.entries.length : items.length;
       if (methodQ[2] === 'empty') return (v?.container?.entries ? v.container.entries.length : items.length) === 0;
     }
-    // Indexing `vec[i]`
+
     const idxQ = /^([A-Za-z_]\w*)\[(.+)\]$/.exec(s);
     if (idxQ) {
       const v = stackVars.get(idxQ[1]);
@@ -143,7 +232,7 @@ export function traceCppCode(source = '') {
       }
       if (v?.container?.items) return v.container.items[Number(k)] ?? 0;
     }
-    // Pointer dereference `*ptr`
+
     if (s.startsWith('*') && /^[A-Za-z_]\w*$/.test(s.slice(1).trim())) {
       const p = stackVars.get(s.slice(1).trim());
       if (p?.targetAddr) {
@@ -155,12 +244,14 @@ export function traceCppCode(source = '') {
       }
       return 0;
     }
-    // Simple arithmetic `a + b`
-    const arith = /^([A-Za-z_]\w*|-?\d+)\s*([+\-*/%])\s*([A-Za-z_]\w*|-?\d+)$/.exec(s);
-    if (arith) {
+
+    const arith = /^(.+?)\s*([+\-*/%])\s*(.+)$/.exec(s);
+    if (arith && !s.startsWith('"') && !s.startsWith('-')) {
       const a = Number(evalScalar(arith[1]));
       const b = Number(evalScalar(arith[3]));
-      return arith[2] === '+' ? a + b : arith[2] === '-' ? a - b : arith[2] === '*' ? a * b : arith[2] === '/' ? Math.trunc(a / b) : a % b;
+      if (Number.isFinite(a) && Number.isFinite(b)) {
+        return arith[2] === '+' ? a + b : arith[2] === '-' ? a - b : arith[2] === '*' ? a * b : arith[2] === '/' ? Math.trunc(a / b) : a % b;
+      }
     }
     if (stackVars.has(s)) {
       const entry = stackVars.get(s);
@@ -266,13 +357,32 @@ export function traceCppCode(source = '') {
     });
   }
 
-  for (let idx = 0; idx < rawLines.length; idx++) {
-    const lineNo = idx + 1;
-    const line = rawLines[idx].trim();
-    if (!line || line.startsWith('#') || line.startsWith('using ') || line === '{' || line === '}' || /^int\s+main\s*\(/.test(line) || /^return\b/.test(line)) {
-      continue;
+  function execSimpleStmt(rawStmt, lineNo, { silent = false } = {}) {
+    const stmt = String(rawStmt || '').replace(/;\s*$/, '').trim();
+    if (!stmt || /^return\b/.test(stmt)) return;
+
+    // Increment / Decrement `i++`, `++i`, `i--`, `--i`
+    const incDec = /^(?:(\+\+|--)([A-Za-z_]\w*)|([A-Za-z_]\w*)(\+\+|--))$/.exec(stmt);
+    if (incDec) {
+      const op = incDec[1] || incDec[4];
+      const name = incDec[2] || incDec[3];
+      if (stackVars.has(name)) {
+        const entry = stackVars.get(name);
+        entry.value = Number(entry.value || 0) + (op === '++' ? 1 : -1);
+        if (!silent) snapshot(lineNo, `${name} = ${entry.value}`);
+      }
+      return;
     }
-    const stmt = line.replace(/;\s*$/, '').trim();
+
+    // Compound assignment `sum += i`
+    const augAssign = /^([A-Za-z_]\w*)\s*(\+=|-=|\*=)\s*(.+)$/.exec(stmt);
+    if (augAssign && stackVars.has(augAssign[1])) {
+      const entry = stackVars.get(augAssign[1]);
+      const rhs = Number(evalScalar(augAssign[3]));
+      entry.value = augAssign[2] === '+=' ? Number(entry.value) + rhs : augAssign[2] === '-=' ? Number(entry.value) - rhs : Number(entry.value) * rhs;
+      if (!silent) snapshot(lineNo, `${entry.name} = ${entry.value}`);
+      return;
+    }
 
     // std::cout << ...
     if (/^(?:std::)?cout\s*<</.test(stmt)) {
@@ -282,11 +392,11 @@ export function traceCppCode(source = '') {
         .map(p => String(evalScalar(p)))
         .join('');
       stdoutLines.push(out);
-      snapshot(lineNo, `stdout: ${out}`);
-      continue;
+      if (!silent) snapshot(lineNo, `stdout: ${out}`);
+      return;
     }
 
-    // Smart pointers: `auto p = std::make_unique<T>(v)` / `make_shared<T>(v)`
+    // Smart pointers
     const smartDecl = /^(?:auto|std::(?:unique_ptr|shared_ptr)<[^>]+>)\s+([A-Za-z_]\w*)\s*=\s*(?:std::)?make_(unique|shared)<([^>]+)>\(([^)]*)\)$/.exec(stmt);
     if (smartDecl) {
       const [, name, kind, innerType, rawVal] = smartDecl;
@@ -300,11 +410,10 @@ export function traceCppCode(source = '') {
         smartKind: kind,
         targetAddr: block.addr,
       });
-      snapshot(lineNo, `${name} -> ${block.addr} (${kind}_ptr)`);
-      continue;
+      if (!silent) snapshot(lineNo, `${name} -> ${block.addr} (${kind}_ptr)`);
+      return;
     }
 
-    // Shared pointer copy: `auto s2 = s1`
     const smartCopy = /^auto\s+([A-Za-z_]\w*)\s*=\s*([A-Za-z_]\w*)$/.exec(stmt);
     if (smartCopy && stackVars.has(smartCopy[2])) {
       const src = stackVars.get(smartCopy[2]);
@@ -313,11 +422,10 @@ export function traceCppCode(source = '') {
         heapBlocks.get(src.targetAddr).refCount += 1;
       }
       stackVars.set(copy.name, copy);
-      snapshot(lineNo, `${copy.name} shares ${copy.targetAddr || copy.value}`);
-      continue;
+      if (!silent) snapshot(lineNo, `${copy.name} shares ${copy.targetAddr || copy.value}`);
+      return;
     }
 
-    // Heap allocation: `int* p = new int(99)`
     const newDecl = /^([A-Za-z_][\w:]*)\s*\*\s*([A-Za-z_]\w*)\s*=\s*new\s+([A-Za-z_][\w:]*)(?:\(([^)]*)\)|\{([^}]*)\})?$/.exec(stmt);
     if (newDecl) {
       const [, baseType, name, allocType, parenArg, braceArg] = newDecl;
@@ -330,11 +438,10 @@ export function traceCppCode(source = '') {
         isPointer: true,
         targetAddr: block.addr,
       });
-      snapshot(lineNo, `new ${allocType}(${val}) -> ${block.addr}`);
-      continue;
+      if (!silent) snapshot(lineNo, `new ${allocType}(${val}) -> ${block.addr}`);
+      return;
     }
 
-    // Stack address pointer: `int* ptr = &count`
     const addrDecl = /^([A-Za-z_][\w:]*)\s*\*\s*([A-Za-z_]\w*)\s*=\s*&([A-Za-z_]\w*)$/.exec(stmt);
     if (addrDecl) {
       const [, baseType, name, targetName] = addrDecl;
@@ -346,22 +453,20 @@ export function traceCppCode(source = '') {
         isPointer: true,
         targetAddr: target?.stackAddr || 'nullptr',
       });
-      snapshot(lineNo, `${name} = &${targetName} (${target?.stackAddr || 'nullptr'})`);
-      continue;
+      if (!silent) snapshot(lineNo, `${name} = &${targetName} (${target?.stackAddr || 'nullptr'})`);
+      return;
     }
 
-    // `delete ptr`
     const delMatch = /^delete(?:\[\])?\s+([A-Za-z_]\w*)$/.exec(stmt);
     if (delMatch) {
       const p = stackVars.get(delMatch[1]);
       if (p?.targetAddr && heapBlocks.has(p.targetAddr)) {
         heapBlocks.get(p.targetAddr).freed = true;
       }
-      snapshot(lineNo, `delete ${delMatch[1]} (${p?.targetAddr || 'null'})`);
-      continue;
+      if (!silent) snapshot(lineNo, `delete ${delMatch[1]} (${p?.targetAddr || 'null'})`);
+      return;
     }
 
-    // Pointer dereference write: `*ptr = 25`
     const derefWrite = /^\*\s*([A-Za-z_]\w*)\s*=\s*(.+)$/.exec(stmt);
     if (derefWrite) {
       const p = stackVars.get(derefWrite[1]);
@@ -372,11 +477,10 @@ export function traceCppCode(source = '') {
           if (sv.stackAddr === p.targetAddr) sv.value = val;
         }
       }
-      snapshot(lineNo, `*${derefWrite[1]} = ${val}`);
-      continue;
+      if (!silent) snapshot(lineNo, `*${derefWrite[1]} = ${val}`);
+      return;
     }
 
-    // STL container declaration: `std::vector<int> v = {1, 2, 3}` etc.
     const stlDecl = /^(?:std::)?(vector|array|deque|list|forward_list|stack|queue|priority_queue|map|multimap|unordered_map|set|unordered_set)<(.+)>\s+([A-Za-z_]\w*)(?:\s*=\s*\{([^}]*)\}|\s*\{([^}]*)\})?$/.exec(stmt);
     if (stlDecl) {
       const [, stlKind, tArgs, name, eqInit, braceInit] = stlDecl;
@@ -407,11 +511,10 @@ export function traceCppCode(source = '') {
         heapAddr,
         container,
       });
-      snapshot(lineNo, `init ${name}`);
-      continue;
+      if (!silent) snapshot(lineNo, `init ${name}`);
+      return;
     }
 
-    // Container method mutations: `v.push_back(40)`, `st.push(1)`, `st.pop()`, `s.insert(x)`
     const methodMut = /^([A-Za-z_]\w*)\.(push_back|emplace_back|push_front|pop_back|pop_front|push|pop|insert|erase|clear)\(([^)]*)\)$/.exec(stmt);
     if (methodMut) {
       const [, name, method, rawArgs] = methodMut;
@@ -448,11 +551,10 @@ export function traceCppCode(source = '') {
           heapBlocks.get(v.heapAddr).value = formatCppVal(v);
         }
       }
-      snapshot(lineNo, `${name}.${method}(${args.join(', ')})`);
-      continue;
+      if (!silent) snapshot(lineNo, `${name}.${method}(${args.join(', ')})`);
+      return;
     }
 
-    // Subscript write: `vec[1] = 25` or `freq["vec"] = 4`
     const subWrite = /^([A-Za-z_]\w*)\[(.+?)\]\s*=\s*(.+)$/.exec(stmt);
     if (subWrite) {
       const [, name, keyExpr, valExpr] = subWrite;
@@ -469,29 +571,95 @@ export function traceCppCode(source = '') {
         }
         if (v.heapAddr && heapBlocks.has(v.heapAddr)) heapBlocks.get(v.heapAddr).value = formatCppVal(v);
       }
-      snapshot(lineNo, `${name}[${key}] = ${val}`);
-      continue;
+      if (!silent) snapshot(lineNo, `${name}[${key}] = ${val}`);
+      return;
     }
 
-    // Primitive/string declaration: `int count = 10` / `std::string s = "hi"`
     const primDecl = /^(?:const\s+)?(?:std::)?(int|long|double|float|bool|char|string|size_t|auto)\s+([A-Za-z_]\w*)\s*=\s*(.+)$/.exec(stmt);
     if (primDecl) {
       const [, type, name, rhs] = primDecl;
       const val = evalScalar(rhs);
       stackVars.set(name, { name, type, stackAddr: allocStack(), value: val });
-      snapshot(lineNo, `${type} ${name} = ${val}`);
-      continue;
+      if (!silent) snapshot(lineNo, `${type} ${name} = ${val}`);
+      return;
     }
 
-    // Reassignment `count = count + 1`
     const assign = /^([A-Za-z_]\w*)\s*=\s*(.+)$/.exec(stmt);
     if (assign && stackVars.has(assign[1])) {
       const val = evalScalar(assign[2]);
       stackVars.get(assign[1]).value = val;
-      snapshot(lineNo, `${assign[1]} = ${val}`);
+      if (!silent) snapshot(lineNo, `${assign[1]} = ${val}`);
     }
   }
 
+  function execNodes(nodes) {
+    for (let i = 0; i < nodes.length; i++) {
+      if (steps.length >= MAX_STEPS) return;
+      const node = nodes[i];
+      if (node.kind === 'stmt') {
+        execSimpleStmt(node.text, node.line);
+        continue;
+      }
+
+      // `for (init; cond; update)`
+      const forClassic = /^for\s*\(([^;]*);([^;]*);([^)]*)\)$/.exec(node.header);
+      if (forClassic) {
+        const [, initPart, condPart, updatePart] = forClassic;
+        if (initPart.trim()) execSimpleStmt(initPart, node.line);
+        let guard = 0;
+        while ((!condPart.trim() || Boolean(evalScalar(condPart))) && guard++ < 60 && steps.length < MAX_STEPS) {
+          execNodes(node.body);
+          if (updatePart.trim()) execSimpleStmt(updatePart, node.line);
+        }
+        continue;
+      }
+
+      // Range-based `for (auto x : vec)`
+      const forRange = /^for\s*\((?:const\s+)?(?:auto|[A-Za-z_][\w:]*)\s*&?\s*([A-Za-z_]\w*)\s*:\s*([A-Za-z_]\w*)\)$/.exec(node.header);
+      if (forRange) {
+        const [, loopVar, colName] = forRange;
+        const col = stackVars.get(colName);
+        const list = col?.container?.items || [];
+        for (const item of list) {
+          if (steps.length >= MAX_STEPS) break;
+          stackVars.set(loopVar, { name: loopVar, type: 'auto', stackAddr: stackVars.get(loopVar)?.stackAddr || allocStack(), value: item });
+          snapshot(node.line, `${loopVar} = ${item}`);
+          execNodes(node.body);
+        }
+        continue;
+      }
+
+      // `while (cond)`
+      const whileMatch = /^while\s*\((.+)\)$/.exec(node.header);
+      if (whileMatch) {
+        let guard = 0;
+        while (Boolean(evalScalar(whileMatch[1])) && guard++ < 60 && steps.length < MAX_STEPS) {
+          execNodes(node.body);
+        }
+        continue;
+      }
+
+      // `if (cond)` / `else if (cond)` / `else`
+      const ifMatch = /^if\s*\((.+)\)$/.exec(node.header);
+      if (ifMatch) {
+        const branches = [{ cond: ifMatch[1], body: node.body }];
+        while (i + 1 < nodes.length && nodes[i + 1].kind === 'block' && /^else\b/.test(nodes[i + 1].header)) {
+          i++;
+          const next = nodes[i];
+          const elif = /^else\s+if\s*\((.+)\)$/.exec(next.header);
+          branches.push({ cond: elif ? elif[1] : null, body: next.body });
+        }
+        for (const br of branches) {
+          if (br.cond === null || Boolean(evalScalar(br.cond))) {
+            execNodes(br.body);
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  execNodes(ast);
   if (!steps.length) snapshot(1, 'init');
   return { ok: true, language: 'cpp', sourceMode: 'builtin', steps, error: null };
 }

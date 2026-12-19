@@ -4,7 +4,7 @@ import { translate } from '../../src/i18n/locale.js';
 const { chromium } = await import(process.env.AGORA_E2E_PLAYWRIGHT_MODULE || 'playwright-core');
 const origin = process.env.AGORA_E2E_ORIGIN || 'https://localhost:5223';
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
-const user = { email: 'locale@example.invalid', nickname: 'Locale Test', tag_number: 7, role: 'ROLE_USER', status: 'ACTIVE' };
+const user = { user_id: 7, email: 'locale@example.invalid', nickname: 'Locale Test', tag_number: 7, role: 'ROLE_USER', status: 'ACTIVE' };
 const token = 'eyJhbGciOiJIUzI1NiJ9.' + Buffer.from(JSON.stringify({ exp: Date.now() / 1000 + 600 })).toString('base64url') + '.locale';
 const settings = { canvas_name: 'Locale fixture', settings_revision: 0, visibility: 'private', can_manage: true };
 const snapshot = {

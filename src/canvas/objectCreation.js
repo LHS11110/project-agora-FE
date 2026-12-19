@@ -14,6 +14,7 @@ import { NETWORK_DEFAULTS, NETWORK_ROLES } from './containers/networkModel.js';
 import { KUBE_DEFAULTS, KUBE_ROLES } from './containers/kubeModel.js';
 import { ASSEMBLY_ROLES, newAssembler, newConveyor, newPlacer } from './assembly/assemblyModel.js';
 import { newIdeObject } from './ide/ideModel.js';
+import { newFlow } from './flow/model.js';
 import { newAgentRulesObject } from './agentRules/agentRulesModel.js';
 import { newCodeVizObject } from './codeViz/codeVizModel.js';
 import { newCircuit } from './logic/simulator.js';
@@ -26,7 +27,7 @@ export const DRAG_CREATE_THRESHOLD_PX = 6;
 
 export const BOX_CREATION_TOOLS = new Set([
   'link', 'user-group', 'table', 'frame', 'env-frame', 'project', 'question', 'chart',
-  'timer', 'continuous-value', 'discrete-value', 'notebook', 'terminal', 'executor', 'container', 'container-image', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'logic-lab', 'paas-app','kube-deployment', 'kube-service', 'kube-pod', 'assembler', 'conveyor', 'placer', 'ide', 'agent-rules', 'code-viz', 'graph', 'cad-3d',
+  'timer', 'continuous-value', 'discrete-value', 'notebook', 'terminal', 'executor', 'container', 'container-image', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'logic-lab', 'paas-app','kube-deployment', 'kube-service', 'kube-pod', 'assembler', 'storage-bin', 'conveyor', 'placer', 'ide', 'agent-flow', 'agent-rules', 'code-viz', 'graph', 'cad-3d',
   'execution-output', 'html', 'css', 'js', 'shape', 'text', 'markdown',
   'math', 'code', 'note',
 ]);
@@ -188,11 +189,12 @@ export function buildCreatedObject(tool, placement, context = {}) {
       ...box(0.56, 0.42),
       permission,
     };
+  } else if (tool === 'agent-flow') {
+    item = { ...newFlow(), ...box(0.56, 0.54), permission };
   } else if (tool === 'agent-rules') {
     item = {
       kind: 'shape',
       shapeType: 'rectangle',
-      runtimeRole: 'agent-rules',
       ...newAgentRulesObject({
         title: context.agentRulesTitle,
         root: context.agentRulesRoot,
@@ -205,7 +207,6 @@ export function buildCreatedObject(tool, placement, context = {}) {
     item = {
       kind: 'shape',
       shapeType: 'rectangle',
-      runtimeRole: 'code-viz',
       ...newCodeVizObject({
         language: context.vizLanguage,
         preset: context.vizPreset,
@@ -233,8 +234,8 @@ export function buildCreatedObject(tool, placement, context = {}) {
     item = { kind: 'shape', shapeType: 'rectangle', runtimeRole: tool, ...KUBE_DEFAULTS[tool](), ...box(size[0], size[1]), permission };
   } else if (ASSEMBLY_ROLES.includes(tool)) {
     // A belt is long and thin; a placer has room for a few products.
-    const size = { assembler: [0.3, 0.42], conveyor: [0.3, 0.05], placer: [0.62, 0.56] }[tool];
-    const defaults = { assembler: newAssembler, conveyor: newConveyor, placer: newPlacer }[tool]();
+    const size = { 'storage-bin': [0.36, 0.32], assembler: [0.3, 0.42], conveyor: [0.3, 0.05], placer: [0.62, 0.56] }[tool];
+    const defaults = { 'storage-bin': () => ({}), assembler: newAssembler, conveyor: newConveyor, placer: newPlacer }[tool]();
     item = { kind: 'shape', shapeType: 'rectangle', runtimeRole: tool, ...defaults, ...box(size[0], size[1]), permission };
   } else if (tool === 'container' || tool === 'container-image') {
     const image = tool === 'container-image';

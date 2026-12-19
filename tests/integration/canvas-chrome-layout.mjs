@@ -69,6 +69,20 @@ try {
       if (problems.length) await page.screenshot({ path: `${shots}/chrome-failed.png` });
       assert.deepEqual(problems, [], `${locale} ${width}x${height}`);
     }
+    await page.locator('.canvas-topbar > .canvas-chrome-toggle').click();
+    const folded = page.locator('.canvas-topbar.is-collapsed');
+    await folded.waitFor();
+    for (const width of [320, 390, 820, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await folded.evaluate(bar => {
+        const rect = bar.getBoundingClientRect();
+        return rect.right <= innerWidth && [...bar.querySelectorAll('.canvas-chrome-label, .canvas-folded-language, .canvas-chrome-toggle')]
+          .filter(el => el.offsetWidth).every(el => {
+            const box = el.getBoundingClientRect();
+            return box.right <= rect.right && Math.abs(box.top + box.height / 2 - rect.top - rect.height / 2) < 2;
+          });
+      }), `collapsed toolbar ${locale} ${width}`);
+    }
     await page.context().close();
   }
   for (const theme of ['light', 'dark']) {

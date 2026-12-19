@@ -267,3 +267,71 @@
     padding: 18px 16px;
   }
 }
+
+html[data-theme="dark"] .legal-page {
+  background: var(--fl-bg, #17161d);
+  color: var(--fl-ink, #ece9f2);
+}
+html[data-theme="dark"] .legal-header {
+  background: rgba(23, 22, 29, 0.92);
+  border-bottom-color: var(--fl-border, #322f3c);
+}
+html[data-theme="dark"] .legal-back-home {
+  color: var(--fl-secondary, #b6afc2);
+}
+html[data-theme="dark"] .legal-back-home:hover {
+  color: var(--fl-accent, #a993f4);
+}
+html[data-theme="dark"] .legal-kicker,
+html[data-theme="dark"] .legal-card-head span {
+  color: var(--fl-accent, #b5a0f8);
+}
+html[data-theme="dark"] .legal-hero h1,
+html[data-theme="dark"] .legal-card-head h2 {
+  color: var(--fl-ink, #ece9f2);
+}
+html[data-theme="dark"] .legal-hero p,
+html[data-theme="dark"] .legal-card p {
+  color: var(--fl-secondary, #b6afc2);
+}
+html[data-theme="dark"] .legal-meta-bar {
+  background: #211f2b;
+  border-color: var(--fl-border, #322f3c);
+  color: var(--fl-secondary, #b6afc2);
+}
+html[data-theme="dark"] .legal-tabs {
+  background: #211f2b;
+  border-color: var(--fl-border, #322f3c);
+}
+html[data-theme="dark"] .legal-tab {
+  color: var(--fl-secondary, #b6afc2);
+}
+html[data-theme="dark"] .legal-tab.is-active {
+  background: #312945;
+  color: #dfd4ff;
+  box-shadow: none;
+}
+html[data-theme="dark"] .legal-card,
+html[data-theme="dark"] .legal-table-wrap {
+  background: #1f1e27;
+  border-color: var(--fl-border, #322f3c);
+}
+html[data-theme="dark"] .legal-table th {
+  background: #262432;
+  border-bottom-color: var(--fl-border, #322f3c);
+  color: var(--fl-ink, #ece9f2);
+}
+html[data-theme="dark"] .legal-table td {
+  border-bottom-color: #2b2936;
+  color: var(--fl-secondary, #b6afc2);
+}
+html[data-theme="dark"] .legal-table td:first-child {
+  color: var(--fl-ink, #ece9f2);
+}
+html[data-theme="dark"] .legal-footer {
+  background: #1a1922;
+  border-top-color: var(--fl-border, #322f3c);
+}
+html[data-theme="dark"] .legal-footer-inner {
+  color: var(--fl-secondary, #b6afc2);
+}

@@ -49,7 +49,7 @@ function Order({ order, product, writable, onFocus, onApprove, onRevise, onRemov
       <label>{ui('고칠 점 · 에이전트가 이 내용을 보고 다시 코딩합니다')}<textarea id={`${fieldId}-feedback`} name="assembly-feedback" rows={3} maxLength={MAX_FEEDBACK} autoFocus value={feedback} onChange={event => setFeedback(event.target.value)} /></label>
       <div className="container-actions"><button type="submit" data-object-action="assembly" disabled={!feedback.trim()}>{ui('수정 요청 보내기')}</button><button type="button" className="is-quiet" data-object-action="assembly" onClick={() => setFeedback(null)}>{ui('취소')}</button></div>
     </form> : <div className="container-actions">
-      {product && <button type="button" className="is-quiet" data-object-action="assembly" onClick={onFocus}>{ui('보기')}</button>}
+      {product && <button type="button" className="is-quiet" data-object-action="assembly" onClick={onFocus}>{ui('열기')}</button>}
       {order.status === 'review' && <button type="button" className="is-primary" data-object-action="assembly" disabled={!writable || !product} onClick={onApprove}><Icon name="check" size={13} />{ui('승인 후 배치')}</button>}
       {order.status === 'review' && <button type="button" className="is-quiet" data-object-action="assembly" disabled={!writable} onClick={() => setFeedback(order.feedback || '')}>{ui('수정 요청')}</button>}
       {['waiting', 'revise', 'placed'].includes(order.status) && <button type="button" className="is-danger" data-object-action="assembly" disabled={!writable} onClick={onRemove}>{ui('지우기')}</button>}

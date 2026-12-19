@@ -1,3 +1,5 @@
+import { spriteOwner } from '../connectors/connectorLabels.js';
+
 const WORDS_PER_INSTANCE = 12;
 // Batches with this texture id draw an ink mesh: their start is the mesh id.
 const MESH_BATCH = 0x80000000;
@@ -85,7 +87,10 @@ export class WgpuSceneBatcher {
 
     for (let i = 0; i < length; i++) {
       const record = ordered[i];
-      if (!record || record.hidden || (hiddenIds && hiddenIds.has(record.id))) continue;
+      if (!record || record.hidden) continue;
+      // A connector's label goes where its connector goes.
+      const owner = spriteOwner(record.id);
+      if (hiddenIds && hiddenIds.has(owner)) continue;
       if (record.mesh) {
         const pb = record.paintedBounds, meshGroup = groupOf(record.id);
         if (useCull && !meshGroup && pb && (pb.maxX < cMinX || pb.minX > cMaxX || pb.maxY < cMinY || pb.minY > cMaxY)) continue;
@@ -108,8 +113,8 @@ export class WgpuSceneBatcher {
       const raster = record.raster;
       if (!handle || !descriptor || !raster) continue;
 
-      const group = groupOf(record.id);
-      const shifted = Boolean(dragIds && !gpuOffset && dragIds.has(record.id));
+      const group = groupOf(owner);
+      const shifted = Boolean(dragIds && !gpuOffset && dragIds.has(owner));
       if (useCull && !group && !shifted && record.paintedBounds) {
         const pb = record.paintedBounds;
         if (pb.maxX < cMinX || pb.minX > cMaxX || pb.maxY < cMinY || pb.minY > cMaxY) {

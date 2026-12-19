@@ -139,30 +139,30 @@ export default {
   'code-viz': {
     needs: 'write', related: ['code', 'ide', 'connect'],
     ko: {
-      intro: 'Python·C++·Java·Lean 4 코드의 표준 라이브러리 자료구조, 변수와 스택·힙 메모리, Lean 4 증명 목표 트리를 교육용으로 단계별 시각화하는 도구예요.',
+      intro: 'Python·C++·Rust·Java·Lean 4 코드의 표준 라이브러리 자료구조, 변수와 스택·힙 메모리, Lean 4 증명 목표 트리를 교육용으로 단계별 시각화하는 도구예요.',
       steps: [
         '코드 시각화 도구를 고르고 크기만큼 드래그해 캔버스에 놓아요.',
-        '상단에서 [[시각화 언어]](Python, C++, Java, Lean 4)와 교육용 예제를 고르거나 [[코드 편집]]을 눌러 직접 코드를 작성해요.',
+        '상단에서 [[시각화 언어]](Python, C++, Rust, Java, Lean 4)와 교육용 예제를 고르거나 [[코드 편집]]을 눌러 직접 코드를 작성해요.',
         '재생 버튼이나 [[실행 단계 슬라이더]]를 움직이며 각 줄의 자료구조(벡터·덱·힙·맵·연결 리스트·그래프)와 [[변수·메모리]] 변화를 확인해요.',
         'Lean 4 모드에서는 [[증명·목표 트리]]에서 전술(induction, cases, rw, simp 등)에 따라 가정과 목표가 어떻게 증명되는지 단계별로 살펴봐요.',
         '기존 코드 객체를 연결 도구로 코드 시각화 객체에 이으면 연결된 코드가 실시간으로 시각화돼요.',
       ],
       tips: [
-        'C++에서는 포인터·스마트 포인터의 스택/힙 주소와 delete 해제 상태까지 한눈에 비교할 수 있어요.',
+        'C++에서는 포인터·스마트 포인터의 스택/힙 주소와 delete 해제 상태까지, Rust에서는 이동·대여·복제·Box/Rc/Arc 참조 수와 drop 해제 상태를 한눈에 비교할 수 있어요.',
         '실행 권한이 있다면 [[VM 실행]]으로 실제 캔버스 VM의 실행 결과와 추적을 바로 반영할 수 있어요.',
       ],
     },
     en: {
-      intro: 'Visualizes Python, C++, Java and Lean 4 standard-library data structures, variables, stack/heap memory and Lean 4 proof trees step by step for teaching.',
+      intro: 'Visualizes Python, C++, Rust, Java and Lean 4 standard-library data structures, variables, stack/heap memory and Lean 4 proof trees step by step for teaching.',
       steps: [
         'Choose the code visualizer tool and drag on the canvas to place it.',
-        'Pick a [[시각화 언어]] (Python, C++, Java, Lean 4) and an educational example, or press [[코드 편집]] to write your own code.',
+        'Pick a [[시각화 언어]] (Python, C++, Rust, Java, Lean 4) and an educational example, or press [[코드 편집]] to write your own code.',
         'Use the playback controls or [[실행 단계 슬라이더]] to inspect standard data structures (vectors, deques, heaps, maps, linked lists, graphs) and [[변수·메모리]] changes at every line.',
         'In Lean 4 mode, follow how tactics (induction, cases, rw, simp) transform hypotheses and goals in [[증명·목표 트리]].',
         'Connect an existing code object to the visualizer with the connect tool to visualize it live.',
       ],
       tips: [
-        'In C++, stack vs heap addresses, smart pointer ref counts and freed blocks after delete are displayed clearly.',
+        'In C++ you can see stack/heap addresses and freed blocks after delete; in Rust you can compare moves, borrows, clones, Box/Rc/Arc ref counts and drops.',
         'With execute permission, press [[VM 실행]] to run and trace directly on the live canvas VM.',
       ],
     },
@@ -198,12 +198,12 @@ export default {
     ko: {
       intro: '캔버스 위에서 고치고 실행하는 코드 조각이에요. 실행 객체, 결과 객체와 이어 흐름을 만들 수 있어요.',
       steps: ['코드 객체 도구를 고르고 놓을 자리를 클릭해요.', '코드를 적고 Ctrl/⌘+S로 저장해요.', '객체를 선택하고 설정 패널에서 [[프로그래밍 언어]]와 [[파일 이름]]을 정해요.', '객체를 선택한 채 Shift+Enter를 눌러 실행해요. 결과를 계속 보려면 실행 결과 객체를 이어 두세요.'],
-      tips: ['Python·JavaScript·C·C++·Java·Shell·Lean을 실행할 수 있어요. 다른 언어는 구문 강조만 돼요.', '같은 언어의 코드 객체는 변수와 함수를 함께 써요. C·C++·Java는 main이 필요해요.', '보거나 적기만 할 때는 실행 권한이 없어도 돼요.'],
+      tips: ['Python·JavaScript·C·C++·Rust·Java·Shell·Lean을 실행할 수 있어요. 다른 언어는 구문 강조만 돼요.', '같은 언어의 코드 객체는 변수와 함수를 함께 써요. C·C++·Rust·Java는 main이 필요해요.', '보거나 적기만 할 때는 실행 권한이 없어도 돼요.'],
     },
     en: {
       intro: 'A piece of code you edit and run on the canvas. Join it to an execution node and a result node to build a flow.',
       steps: ['Choose the code tool and click where it should go.', 'Write the code and save with Ctrl/⌘+S.', 'Select the object and set the [[프로그래밍 언어]] and [[파일 이름]] in the settings panel.', 'With the object selected, press Shift+Enter to run it. Connect a result node to keep the output in view.'],
-      tips: ['Python, JavaScript, C, C++, Java, Shell and Lean can run. Other languages only get highlighting.', 'Code nodes in the same language share variables and functions. C, C++ and Java need a main.', 'You can read and write code without permission to run it.'],
+      tips: ['Python, JavaScript, C, C++, Rust, Java, Shell and Lean can run. Other languages only get highlighting.', 'Code nodes in the same language share variables and functions. C, C++, Rust and Java need a main.', 'You can read and write code without permission to run it.'],
     },
   },
   executor: {
@@ -386,6 +386,60 @@ export default {
       intro: 'Order the code you want and an agent delivers it as a code node. Nothing moves on until you approve it.',
       steps: ['Place an assembler and connect it to a conveyor, then to a placer.', 'Describe the code, choose a language and press [[주문]].', 'An agent connected through MCP takes the order and makes a code node.', 'Look at the result with [[보기]] and press [[승인 후 배치]].', 'If something needs fixing, send it under [[수정 요청]]. The agent revises the same object.'],
       tips: ['Orders are handled only while an agent is connected through MCP. The MCP button at the top shows how.', 'Give an example of the input and output to get closer to what you want.'],
+    },
+  },
+  'agent-flow': {
+    related: ['assembler', 'agent-rules', 'ide'],
+    ko: {
+      intro: '여러 에이전트 작업과 사람 승인 단계를 그래프로 연결해 순서대로 실행하는 오케스트레이션 도구예요.',
+      steps: [
+        '에이전트 오케스트레이션 도구를 골라 캔버스에 놓아요.',
+        '[[＋ 작업]]과 [[＋ 승인]]으로 단계를 추가하고 [[연결 →]]로 선행·후행 순서를 이어 주세요.',
+        '[[실행 목표]]와 각 단계의 [[작업 지시]], [[담당자]]를 입력해요. 담당자를 비우면 쓰기 권한이 있는 MCP 에이전트가 맡을 수 있어요.',
+        '[[▶ 실행]]을 누르면 MCP 클라이언트가 canvas_flow로 작업을 가져가고, 승인 단계는 직접 [[승인]]해야 다음으로 넘어가요.',
+      ],
+      tips: [
+        '[[IDE에서 열기]]를 누르면 IDE 페이지에서도 같은 워크플로 그래프를 편집하고 관리할 수 있어요.',
+        '비밀번호나 API 키 같은 비밀 정보는 목표나 지시 사항에 입력하지 마세요.',
+      ],
+    },
+    en: {
+      intro: 'Orchestrates multi-agent tasks and human approval steps as a directed graph.',
+      steps: [
+        'Choose the agent orchestration tool and place it on the canvas.',
+        'Add steps with [[＋ 작업]] and [[＋ 승인]], then connect dependencies with [[연결 →]].',
+        'Fill in [[실행 목표]], each step’s [[작업 지시]], and optional [[담당자]]. Leaving the assignee blank lets any MCP agent with write access claim it.',
+        'Press [[▶ 실행]] so MCP clients pull tasks via canvas_flow; approval steps wait until you press [[승인]].',
+      ],
+      tips: [
+        'Press [[IDE에서 열기]] to edit and manage the same workflow graph inside the IDE page.',
+        'Never enter passwords, API keys, or other secrets into goals or task instructions.',
+      ],
+    },
+  },
+  'storage-bin': {
+    related: ['conveyor', 'placer', 'assembler'],
+    ko: {
+      intro: '캔버스 객체를 끌어 넣어 보관하거나 연결된 컨베이어 벨트로 차례대로 보내는 보관함이에요.',
+      steps: [
+        '보관함 도구를 골라 캔버스에 놓아요.',
+        '보관할 코드나 메모 객체를 보관함 위로 끌어 넣어요.',
+        '연결 도구로 보관함에서 컨베이어 벨트나 배치 객체로 이으면 보관된 객체를 다음 단계로 보낼 수 있어요.',
+      ],
+      tips: [
+        '컨테이너에 연결해 두면 도착한 객체가 컨테이너와 함께 이동해요.',
+      ],
+    },
+    en: {
+      intro: 'A storage bin where you drag canvas objects to store them or send them onto a connected conveyor belt.',
+      steps: [
+        'Choose the storage bin tool and place it on the canvas.',
+        'Drag code, notes, or other objects into the bin to store them.',
+        'Use the connect tool to link the bin to a conveyor belt or placer to forward stored objects downstream.',
+      ],
+      tips: [
+        'Connect the bin to a container so arriving objects move along with it.',
+      ],
     },
   },
   conveyor: {

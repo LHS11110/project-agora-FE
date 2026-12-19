@@ -1,5 +1,10 @@
+import { createFlowViews } from '../canvas/flow/graphView.js';
+import { isFlow, newFlow } from '../canvas/flow/model.js';
 import CanvasContextShare from "../canvas/mcp/CanvasContextShare.jsx";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { CaptureHostContext } from '../canvas/gpuObjects/CaptureHostContext.js';
+import ConnectorLabelCapture from '../canvas/connectors/ConnectorLabelCapture.jsx';
+import { createConnectorLabelStore, isLabelKey } from '../canvas/connectors/connectorLabels.js';
 import {LiveContentContext,createLiveContentRegistry} from '../canvas/content/LiveContentContext.js';
 import ItemSubset from '../canvas/ItemSubset.js';
 import useCanvasWatch from '../canvas/useCanvasWatch.js';
@@ -23,7 +28,8 @@ import { ProjectContext, createProjectStore } from '../canvas/projects/projectSt
 import { validProject, validateProjectLinks, newIssue, newProject, removeProject } from '../canvas/projects/projectModel.js';
 import { createIdeStagingStore } from '../canvas/ide/ideStagingStore.js';
 import { newIdeObject } from '../canvas/ide/ideModel.js';
-import { newAgentRulesObject } from '../canvas/agentRules/agentRulesModel.js';
+import { isAgentRulesObject, newAgentRulesObject } from '../canvas/agentRules/agentRulesModel.js';
+import { isCodeVizObject, newCodeVizObject } from '../canvas/codeViz/codeVizModel.js';
 import { serviceFromLocation, serviceUrl } from '../canvas/services/workspaceServices.js';
 import WorkspaceServiceSwitcher from '../canvas/services/WorkspaceServiceSwitcher.jsx';
 const ChannelServiceView = lazy(() => import('../canvas/services/ChannelServiceView.jsx'));
@@ -227,6 +233,7 @@ import { GpuAnimations, UNSEEN_POSE, gpuPlayable } from '../canvas/portfolio/gpu
 import { cursorColor } from '../components/canvas/RemoteCursorLayer.jsx';
 import { installSoundUnlock, playSoundCue } from '../canvas/audio/soundEffects.js';
 import { useAuth } from '../state/AuthContext.jsx';
+import { applyDocumentTheme, persistTheme, readStoredTheme } from '../state/theme.js';
 
 import '../canvas/canvas-studio.css';
 import '../canvas/panels/tablet-layout.css';
@@ -237,7 +244,11 @@ const EMPTY_ID_SET = new Set();
 const NO_WAYPOINTS = Object.freeze([]);
 const DEPARTED_ENTRY_MS = 2000, MAX_DEPARTED_ENTRIES = 96;
 const VECTOR_KINDS = new Set(['shape', 'connector', 'stroke', 'text']);
-const isDomRenderedKind = item => Boolean(item.runtimeRole) || !VECTOR_KINDS.has(item.kind);
+const isDomRenderedKind = item => Boolean(item.runtimeRole) || isFlow(item) || isAgentRulesObject(item) || isCodeVizObject(item) || !VECTOR_KINDS.has(item.kind);
+const CANVAS_TOAST_DURATION_MS = 4500;
+const CANVAS_ERROR_TOAST_DURATION_MS = 6000;
+const ERROR_TOAST_PATTERN = /못했습니다|실패|오류|권한|잠겨|만 가능합니다|초과|연결이 복구|연결된 뒤|겹쳐|가득 차|취소했습니다|저장하지 않았습니다|확인해주세요|확인하세요|failed|error|denied|invalid|locked|could not|cannot|unable/i;
+const isErrorToastMessage = message => Boolean(message) && ERROR_TOAST_PATTERN.test(String(message));
 const EMPTY_STYLE_OBJ = {};
 const automergeReady = Automerge.initializeWasm(automergeWasmUrl);
 
@@ -346,14 +357,26 @@ function CanvasWorkspace() {
   const [projectInitialBoardId, setProjectInitialBoardId] = useState(null);
   const [ideInitialPath, setIdeInitialPath] = useState('');
   const [ideInitialTab, setIdeInitialTab] = useState('');
+  const [ideInitialFlowId, setIdeInitialFlowId] = useState('');
   const [ideInitialRulesId, setIdeInitialRulesId] = useState('');
   const [ideInitialRulesPath, setIdeInitialRulesPath] = useState('');
+  const [ideInitialVizOpen, setIdeInitialVizOpen] = useState(false);
+  const [ideInitialVizLanguage, setIdeInitialVizLanguage] = useState('python');
+  const [ideInitialVizCode, setIdeInitialVizCode] = useState('');
+  const [ideInitialVizStep, setIdeInitialVizStep] = useState(0);
+  const [ideInitialVizNonce, setIdeInitialVizNonce] = useState(0);
   const switchService = useCallback((nextService, opts = {}) => {
     if (opts.boardId !== undefined) setProjectInitialBoardId(opts.boardId);
     if (opts.idePath !== undefined) setIdeInitialPath(opts.idePath);
     if (opts.ideTab !== undefined) setIdeInitialTab(opts.ideTab);
+    if (opts.flowId !== undefined) setIdeInitialFlowId(opts.flowId);
     if (opts.rulesObjectId !== undefined) setIdeInitialRulesId(opts.rulesObjectId);
     if (opts.rulesPath !== undefined) setIdeInitialRulesPath(opts.rulesPath);
+    if (opts.vizOpen !== undefined) setIdeInitialVizOpen(Boolean(opts.vizOpen));
+    if (opts.vizLanguage !== undefined) setIdeInitialVizLanguage(opts.vizLanguage);
+    if (opts.vizCode !== undefined) setIdeInitialVizCode(opts.vizCode);
+    if (opts.vizStep !== undefined) setIdeInitialVizStep(Number(opts.vizStep) || 0);
+    if (opts.vizOpen || opts.vizCode !== undefined) setIdeInitialVizNonce(n => n + 1);
     navigate(serviceUrl(canvasId, nextService), { scroll: false });
   }, [canvasId, navigate]);
   const sendRawRef = useRef(null);
@@ -381,8 +404,13 @@ function CanvasWorkspace() {
   runtimeStore.openIdeService = (path, opts = {}) => switchService('ide', {
     idePath: path || '',
     ideTab: opts.ideTab || 'explorer',
+    flowId: opts.flowId || '',
     rulesObjectId: opts.rulesObjectId || '',
     rulesPath: opts.rulesPath || '',
+    ...(opts.vizOpen !== undefined ? { vizOpen: opts.vizOpen } : {}),
+    ...(opts.vizLanguage !== undefined ? { vizLanguage: opts.vizLanguage } : {}),
+    ...(opts.vizCode !== undefined ? { vizCode: opts.vizCode } : {}),
+    ...(opts.vizStep !== undefined ? { vizStep: opts.vizStep } : {}),
   });
   const boardRef = useRef(null);
   const cancelCameraMotionRef = useRef(() => { });
@@ -540,7 +568,8 @@ function CanvasWorkspace() {
     const stored = Number(localStorage.getItem(STROKE_WIDTH_KEY));
     return Number.isFinite(stored) && stored >= MIN_STROKE_WIDTH && stored <= MAX_STROKE_WIDTH ? stored : 4;
   });
-  const [theme, setTheme] = useState(() => localStorage.getItem('agora_canvas_theme') || 'light');
+  const [theme, setTheme] = useState(readStoredTheme);
+  useEffect(() => { applyDocumentTheme(theme); }, [theme]);
   const [showGrid, setShowGrid] = useState(() => localStorage.getItem('agora_canvas_grid') !== 'false');
   const [gridSpacing, setGridSpacing] = useState(() => ({ x: gridInterval(localStorage.getItem('agora_canvas_grid_spacing_x') ?? localStorage.getItem('agora_canvas_grid_spacing') ?? BASE_GRID_INTERVAL), y: gridInterval(localStorage.getItem('agora_canvas_grid_spacing_y') ?? localStorage.getItem('agora_canvas_grid_spacing') ?? BASE_GRID_INTERVAL) }));
   const [snapToGrid, setSnapToGrid] = useState(() => localStorage.getItem('agora_canvas_snap_grid') === 'true');
@@ -635,7 +664,29 @@ function CanvasWorkspace() {
   const settingsQueueRef = useRef(Promise.resolve());
   const canvasSettingsRef = useRef(null); canvasSettingsRef.current = settings;
   useEffect(() => () => { for (const request of settingsRequestsRef.current.values()) { clearTimeout(request.timer); request.reject(new Error('캔버스 연결이 종료되었습니다.')); } settingsRequestsRef.current.clear(); }, []);
-  const [toast, setToast] = useState('');
+  const [toastState, setToastState] = useState({ id: 0, text: '' });
+  const [toastPaused, setToastPaused] = useState(false);
+  const toast = toastState.text;
+  const setToast = useCallback((next) => {
+    setToastState((current) => {
+      const value = typeof next === 'function' ? next(current.text) : next;
+      const text = value ? String(value) : '';
+      if (!text) return current.text ? { id: current.id + 1, text: '' } : current;
+      return { id: current.id + 1, text };
+    });
+  }, []);
+  const toastIsError = isErrorToastMessage(toast);
+  useEffect(() => {
+    if (!toast) setToastPaused(false);
+  }, [toast]);
+  useEffect(() => {
+    if (!toast || toast === CONNECT_PROMPT || toastPaused) return undefined;
+    const duration = isErrorToastMessage(toast) ? CANVAS_ERROR_TOAST_DURATION_MS : CANVAS_TOAST_DURATION_MS;
+    const timer = window.setTimeout(() => {
+      setToastState((current) => (current.id === toastState.id ? { id: current.id + 1, text: '' } : current));
+    }, duration);
+    return () => window.clearTimeout(timer);
+  }, [toast, toastState.id, toastPaused]);
   const { beginUpload: trackUpload, uploads: fileUploads } = useCanvasFileUploads(canvasId);
   const beginUpload = name => {
     setToast('');
@@ -1094,7 +1145,7 @@ function CanvasWorkspace() {
     const key = String(id);
     const previous = itemsRef.current[key];
     const mediaOnly = (portfolioViewingRef.current && ['pdf', 'link'].includes(previous?.kind) && update && typeof update === 'object' && Object.keys(update).length > 0 && Object.keys(update).every(key => ['mediaState', 'mediaLoop', 'pdfPage'].includes(key)) || portfolioViewingRef.current && previous?.kind === 'value' && update && typeof update === 'object' && Object.keys(update).length > 0 && Object.keys(update).every(key => ['valueNumber', 'valueText'].includes(key))) && canUseItem(previous, accessRef.current, 'write');
-    if (!(['table', 'chart', 'question', 'value', 'pdf', 'link'].includes(previous?.kind) || ['notebook', 'notebook-cell', 'terminal', 'timer', 'container', 'container-image', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'logic-lab', 'paas-app','kube-deployment', 'kube-service', 'kube-pod', 'assembler', 'conveyor', 'placer', 'ide', 'agent-rules', 'code-viz', 'graph', 'cad-3d'].includes(previous?.runtimeRole)) || !hostSessionRef.current.editable || isObjectLocked(previous) || (!canWriteItem(previous) && !mediaOnly)) return false;
+    if (!(['table', 'chart', 'question', 'value', 'pdf', 'link'].includes(previous?.kind) || ['notebook', 'notebook-cell', 'terminal', 'timer', 'container', 'container-image', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'logic-lab', 'paas-app','kube-deployment', 'kube-service', 'kube-pod', 'assembler', 'storage-bin', 'conveyor', 'placer', 'ide', 'agent-rules', 'code-viz', 'graph', 'cad-3d'].includes(previous?.runtimeRole) || isFlow(previous) || isAgentRulesObject(previous) || isCodeVizObject(previous)) || !hostSessionRef.current.editable || isObjectLocked(previous) || (!canWriteItem(previous) && !mediaOnly)) return false;
     const nextItem = typeof update === 'function' ? update(previous) : { ...previous, ...update };
     if (!nextItem || nextItem === previous) return false;
     itemsRef.current = changeItems(itemsRef.current, { [key]: nextItem });
@@ -1401,10 +1452,17 @@ function CanvasWorkspace() {
       setToast('연결이 복구되면 화살표 모양을 다시 변경해주세요.');
     }
   };
-  const addItem = useCallback((id, item) => {
+  const addItem = useCallback((id, item, fallbackError = '') => {
     item = snapNewItem(item, activeGridInterval(snapToGrid, gridSpacing), boardSize);
-    if (!canvasSnapshotLoadedRef.current || !hostSessionRef.current.editable) return false;
+    if (!canvasSnapshotLoadedRef.current || !hostSessionRef.current.editable) {
+      if (fallbackError) setToast(fallbackError);
+      return false;
+    }
     if (!canWriteItem(item)) { setToast(WRITE_DENIED); return false; }
+    if (item?.kind === 'project' && item.projectType === 'board' && accessRef.current?.is_admin !== true) {
+      setToast(ui('프로젝트 생성은 캔버스 관리자만 가능합니다.'));
+      return false;
+    }
     if (item?.kind === 'connector' && !connectorGeometry(item, itemsRef.current, boardSize.width, boardSize.height, spatialIndex)) { setToast('객체가 겹쳐 연결을 만들 수 없습니다. 객체를 옮긴 뒤 다시 연결해주세요.'); return false; }
     const sharedItem = makeCollaborativeItem(item);
     const key = String(id);
@@ -1416,6 +1474,7 @@ function CanvasWorkspace() {
       if (!setItems((current) => changeItems(current, { [key]: sharedItem }), [key])) {
         collaborativeDocsRef.current.delete(key);
         collaborativeBaseDocsRef.current.delete(key);
+        if (fallbackError) setToast(fallbackError);
         return false;
       }
       itemSyncVersionsRef.current.set(key, version);
@@ -1428,11 +1487,17 @@ function CanvasWorkspace() {
       if (sharedItem.kind === 'note') saveCollaborativeItemRef.current?.(id, { silent: true });
       return true;
     }
-    if (!sendItemChange({ type: 'item_update', item_id: id, item: sharedItem }, null)) return false;
-    if (!setItems((current) => changeItems(current, { [key]: sharedItem }), [key])) return false;
+    if (!sendItemChange({ type: 'item_update', item_id: id, item: sharedItem }, null)) {
+      if (fallbackError) setToast(fallbackError);
+      return false;
+    }
+    if (!setItems((current) => changeItems(current, { [key]: sharedItem }), [key])) {
+      if (fallbackError) setToast(fallbackError);
+      return false;
+    }
     refreshSpatialIndex([key]);
     return true;
-  }, [boardSize, markItemDirty, refreshSpatialIndex, selectItems, sendItemChange, setItems, snapToGrid, gridSpacing]);
+  }, [boardSize, markItemDirty, refreshSpatialIndex, selectItems, sendItemChange, setItems, setToast, snapToGrid, gridSpacing]);
   const addItems = useCallback(entries => {
     if (!canvasSnapshotLoadedRef.current || !hostSessionRef.current.editable) return false;
     const changes = {};
@@ -1765,6 +1830,8 @@ function CanvasWorkspace() {
   const outlinedSelection = selectedObjectIdSet.size > OUTLINE_SELECTION_LIMIT ? EMPTY_ID_SET : selectedObjectIdSet;
   // Objects whose DOM has been captured are drawn by the GPU until they are used.
   const gpuStore = useMemo(() => createGpuObjectStore(), []);
+  runtimeStore.flowView = useMemo(() => createFlowViews(), [canvasId]);
+  runtimeStore.invalidateFlow = useCallback(id => { if (!gpuStore.peek(id)?.stale) gpuStore.invalidate(id); }, [gpuStore]);
   gpuStoreRef.current = gpuStore;
   const frameEditsRef = useRef(null);
   frameEditsRef.current = { setLocked: updateItemLocked, setHidden: updateItemHidden };
@@ -1795,6 +1862,10 @@ function CanvasWorkspace() {
   // capture that failed or has not reached the screen after an edit.
   // Presentations too: animations are played by the GPU (gpuAnimation.js).
   const gpuOnly = gpuStore.enabled;
+  // Names on connectors, captured apart from the objects (connectorLabels.js).
+  const connectorLabels = useMemo(() => createConnectorLabelStore(), []);
+  const labelVersion = useSyncExternalStore(connectorLabels.subscribe, connectorLabels.getSnapshot, connectorLabels.getSnapshot);
+  const confirmPresented = useCallback((id, key) => (isLabelKey(key) ? connectorLabels : gpuStore).confirm(id, key), [connectorLabels, gpuStore]);
   // Several selected objects stay as the GPU draws them; only one selected alone gets DOM.
   const domSelection = gpuOnly && smallSelection.size > 1 ? EMPTY_ID_SET : smallSelection;
   // What the pointer can meet on the GPU: captured sprites, stale pictures being recaptured,
@@ -1829,11 +1900,13 @@ function CanvasWorkspace() {
   useLayoutEffect(() => { transitPlayer.update(items); }, [items, transitPlayer]);
   useEffect(() => () => transitPlayer.dispose(), [transitPlayer]);
   const assemblyController = useMemo(() => createAssemblyController({
+    query: area => spatialIndexRef.current?.query(area),
     getItems: () => itemsRef.current, patchItems: (changes) => hostSessionRef.current?.editable ? patchItems(changes) : false,
     canWrite: item => canWriteItem(item) && !isObjectLocked(item), notify: text => setToast(text),
     focus: id => runtimeStore.focusCanvasObject?.(id), player: transitPlayer,
   }), [patchItems, canWriteItem, transitPlayer, runtimeStore]);
   runtimeStore.assembly = assemblyController;
+  runtimeStore.webAssets = webAssetStore;
   // A move that ended lets go once these items have its objects where it put them.
   useEffect(() => { moveGroups.settle(items, boardSize); }, [items, moveGroups, boardSize]);
   // GPU-only: animations of objects the GPU draws are played by it (gpuAnimation.js).
@@ -2051,7 +2124,7 @@ function CanvasWorkspace() {
   }, [entered, hostStatus.editable, gpuOnly, entryProgress, gpuStore]);
   // For measurements (docs/benchmarks): which objects are stand-ins, and what is captured.
   useEffect(() => { const board = boardRef.current; if (board) board.__agoraDiagnostics = { scene: sceneModelRef.current, gpu: gpuStore, waiting: waitingRef }; }, [gpuStore]);
-  const gpuOnlySets = useMemo(() => (gpuOnly ? { paint: paintIds, handover: handoverIds, exact: true } : null), [gpuOnly, paintIds, handoverIds]);
+  const gpuOnlySets = useMemo(() => (gpuOnly ? { paint: paintIds, handover: handoverIds, exact: true, labels: connectorLabels } : null), [gpuOnly, paintIds, handoverIds, connectorLabels]);
   sceneModelRef.current.theme = theme;
   const sceneModel = sceneModelRef.current.update(portfolioEntries, items, boardSize, representationScale, sceneDomIds, outlinedSelection, spatialIndex.stats.boundsCalculated, spatialIndex, 'high', gpuActive ? gpuStore : null, gpuOnlySets);
   useEffect(() => {
@@ -2079,7 +2152,7 @@ function CanvasWorkspace() {
     if (!gpuOnly || !sceneDomIds.size) return EMPTY_ID_SET;
     const ids = [...sceneDomIds].filter(id => items[id] && sceneModel.showsDom(id, items[id]) === false);
     return ids.length ? new Set(ids) : EMPTY_ID_SET;
-  }, [gpuOnly, sceneDomIds, items, sceneModel, gpuObjects, sceneModel.revision]);
+  }, [gpuOnly, sceneDomIds, items, sceneModel, gpuObjects, sceneModel.revision, labelVersion]);
   const gpuShellState = useMemo(() => ({ ids: shellIds, preparingId: openingTargetId, gpuStore }), [shellIds, openingTargetId, gpuStore]);
   if (sceneRef.current) { sceneRef.current.__agoraSceneStats = sceneModel.stats; sceneRef.current.__agoraContentCacheStats = objectContentCacheStats; sceneRef.current.__agoraSpatialStats = spatialIndex.stats; }
   const depthLayers = useMemo(() => {
@@ -2107,7 +2180,7 @@ function CanvasWorkspace() {
     const shows = gpuOnly ? (id, item) => sceneModelRef.current.showsDom(id, item)
       : (id, item) => persistent.has(id) || needsVectorDom(id, item, EMPTY_ID_SET, null, null, boardSize, representationScale, 'high');
     return buildDepthRenderGroups(depthLayers, (id, item) => item.kind !== 'frame' && shows(id, item), renderGroupCacheRef.current);
-  }, [depthLayers, liveContentIds, styledDomIds, visibilityDomIds, domEntrance, boardSize, representationScale, gpuOnly, gpuOnlySets]);
+  }, [depthLayers, liveContentIds, styledDomIds, visibilityDomIds, domEntrance, boardSize, representationScale, gpuOnly, gpuOnlySets, labelVersion]);
   const blurBudgetRef = useRef(null);
   const blurBudgetIds = useMemo(() => {
     if (!styledDomIds.size) { blurBudgetRef.current = null; return null; }
@@ -2401,6 +2474,10 @@ function CanvasWorkspace() {
     }, [canWriteCanvas, centeredItemPosition, user, permission, addItem, setActiveTool, selectItems, setToast]);
     const createProjectBoardOnCanvas = useCallback((title) => {
       if (!canWriteCanvas) return null;
+      if (accessRef.current?.is_admin !== true) {
+        setToast(ui('프로젝트 생성은 캔버스 관리자만 가능합니다.'));
+        return null;
+      }
       const id = createId();
       const base = newProject();
       const pos = centeredItemPosition(base.width, base.height);
@@ -2411,10 +2488,9 @@ function CanvasWorkspace() {
         y: pos.y,
         permission,
       };
-      if (addItem(id, item)) {
+      if (addItem(id, item, ui('연결이 복구되면 프로젝트 보드를 다시 생성해주세요.'))) {
         return id;
       }
-      setToast(ui('연결이 복구되면 프로젝트 보드를 다시 생성해주세요.'));
       return null;
     }, [canWriteCanvas, centeredItemPosition, permission, addItem, setToast]);
     const placeIdeObjectOnCanvas = useCallback((rootPath = '/', openPath = '') => {
@@ -2453,7 +2529,6 @@ function CanvasWorkspace() {
       const item = {
         kind: 'shape',
         shapeType: 'rectangle',
-        runtimeRole: 'agent-rules',
         ...newAgentRulesObject(options),
         x: pos.x,
         y: pos.y,
@@ -2471,6 +2546,34 @@ function CanvasWorkspace() {
         return id;
       }
       setToast(ui('연결이 복구되면 에이전트 규칙 객체를 다시 배치해주세요.'));
+      return null;
+    }, [canWriteCanvas, centeredItemPosition, permission, addItem, switchService, setActiveTool, selectItems, setToast]);
+    const placeCodeVizOnCanvas = useCallback((options = {}) => {
+      if (!canWriteCanvas) return null;
+      const id = createId();
+      const width = 0.62;
+      const height = 0.48;
+      const pos = centeredItemPosition(width, height);
+      const item = {
+        kind: 'shape',
+        shapeType: 'rectangle',
+        ...newCodeVizObject(options),
+        x: pos.x,
+        y: pos.y,
+        width,
+        height,
+        permission,
+      };
+      if (addItem(id, item)) {
+        if (options.switchToCanvas) {
+          switchService('canvas');
+          setActiveTool('select');
+          selectItems([id]);
+          requestAnimationFrame(() => focusCanvasObject(id));
+        }
+        return id;
+      }
+      setToast(ui('연결이 복구되면 코드 시각화 객체를 다시 배치해주세요.'));
       return null;
     }, [canWriteCanvas, centeredItemPosition, permission, addItem, switchService, setActiveTool, selectItems, setToast]);
     const focusObjectInCanvas = useCallback((itemId) => {
@@ -2533,6 +2636,7 @@ function CanvasWorkspace() {
       stopObjectDrag,
       startGroupRotation,
     } = useCanvasObjectInteractions({
+      assemblyController,
       frameMemberIds: id => frameStore.getSnapshot().find(frame => frame.id === id)?.objectIds || [], canWriteItem, snapToGrid, gridSpacing,
       alignmentGuides, guideStore, getCameraScale: () => cameraScaleRef.current,
       moveItems, flushMoves, beginObjectMove, previewObjectMove, finishObjectMove, liveMove: liveMoveRef.current, moveVectors,
@@ -2575,7 +2679,7 @@ function CanvasWorkspace() {
         hideCursor();
       }
     });
-    const changeTheme = (nextTheme) => { localStorage.setItem('agora_canvas_theme', nextTheme); setTheme(nextTheme); };
+    const changeTheme = (nextTheme) => { setTheme(persistTheme(nextTheme)); };
     const toggleGrid = () => { const next = !showGrid; localStorage.setItem('agora_canvas_grid', String(next)); setShowGrid(next); };
     const toggleXAxis = () => { const next = !showXAxis; localStorage.setItem('agora_canvas_x_axis', String(next)); setShowXAxis(next); };
     const toggleYAxis = () => { const next = !showYAxis; localStorage.setItem('agora_canvas_y_axis', String(next)); setShowYAxis(next); };
@@ -3416,10 +3520,11 @@ function CanvasWorkspace() {
               <div className="coordinate-plane" style={coordinatePlaneStyle} aria-hidden="true">{(showXAxis || showYAxis) && <CanvasAxisTicks boardRef={boardRef} camera={camera} showXAxis={showXAxis} showYAxis={showYAxis} isLabelCovered={isAxisLabelCovered} />}{showXAxis && <span className="coordinate-x" />}{showYAxis && <span className="coordinate-y" />}{(showXAxis || showYAxis) && <i className="coordinate-origin">0</i>}</div>
               <BlurBudgetContext.Provider value={blurBudgetIds}><div className="canvas-scene" ref={sceneRef} style={sceneStyle}>
                 {renderGroups.map((layer, index) => <div className="canvas-depth-layer" key={layer.key} data-depth={layer.depths.at(-1)} style={{ position: 'absolute', inset: 0, zIndex: index + 1, pointerEvents: 'none' }}>
-                  {(index === 0 || layer.vectorCount > 0) && <Suspense fallback={null}><VectorLayer token={token} style={vectorLayerStyle} worldSize={boardSize} items={layer.vectors} referenceItems={items} routingRevision={spatialIndex.stats.boundsCalculated} inkItems={layer.inkItems} previewStrokes={layer.hasDepthZero ? remoteDrawingStrokes : undefined} camera={camera} onReady={layer.hasDepthZero ? uiActions.onVectorDraftReady : undefined} onDragReady={getVectorDragCallback(layer.key)} onGpuObjectPresented={gpuStore.confirm} moveGroups={gpuOnly ? moveGroups : null} /></Suspense>}
+                  {(index === 0 || layer.vectorCount > 0) && <Suspense fallback={null}><VectorLayer token={token} style={vectorLayerStyle} worldSize={boardSize} items={layer.vectors} referenceItems={items} routingRevision={spatialIndex.stats.boundsCalculated} inkItems={layer.inkItems} previewStrokes={layer.hasDepthZero ? remoteDrawingStrokes : undefined} camera={camera} onReady={layer.hasDepthZero ? uiActions.onVectorDraftReady : undefined} onDragReady={getVectorDragCallback(layer.key)} onGpuObjectPresented={confirmPresented} moveGroups={gpuOnly ? moveGroups : null} /></Suspense>}
                   <div className="canvas-world-layer" style={worldLayerStyle}><GpuShellContext.Provider value={gpuShellState}><PresentationContext.Provider value={portfolioViewing}><VisibilityContext.Provider value={visibilityContextValue}><Suspense fallback={null}><CanvasLayerObjects pendingEntrance={pendingEntrance} objects={layer.domObjects} allItems={items} domSelection={domSelection} editingId={editingId} connectionStartId={connectionStartId} world={boardSize} scale={representationScale} token={token} runtimeStore={runtimeStore} selected={selectedObjectIdSet} singleSelection={hasSingleSelection} activeTool={activeTool} dirtyItems={dirtyItems} editorsByItem={editorsByItem} actions={objectActions} access={capabilities} canWriteItem={uiActions.canWriteItem} canExecuteItem={canExecuteItem} containerLinks={containerLinks} networkViews={objectViews} /></Suspense></VisibilityContext.Provider></PresentationContext.Provider></GpuShellContext.Provider></div>
                 </div>)}
-                {warmTuples.length > 0 && <div className="canvas-capture-host" inert="" aria-hidden="true" style={captureHostStyle}><AnimationContext.Provider value={null}><PresentationContext.Provider value={portfolioViewing}><VisibilityContext.Provider value={visibilityContextValue}><Suspense fallback={null}><CanvasLayerObjects objects={warmTuples} allItems={items} domSelection={EMPTY_ID_SET} editingId={null} connectionStartId={null} world={boardSize} scale={representationScale} token={token} runtimeStore={runtimeStore} selected={EMPTY_ID_SET} singleSelection={false} activeTool={activeTool} dirtyItems={dirtyItems} editorsByItem={editorsByItem} actions={objectActions} access={capabilities} canWriteItem={uiActions.canWriteItem} canExecuteItem={canExecuteItem} containerLinks={containerLinks} networkViews={objectViews} /></Suspense></VisibilityContext.Provider></PresentationContext.Provider></AnimationContext.Provider></div>}
+                {gpuOnly && <ConnectorLabelCapture store={connectorLabels} items={items} resetKey={gpuResetKey} active={hostStatus.editable} sceneRef={sceneRef} style={captureHostStyle} />}
+                {warmTuples.length > 0 && <div className="canvas-capture-host" inert="" aria-hidden="true" style={captureHostStyle}><CaptureHostContext.Provider value><AnimationContext.Provider value={null}><PresentationContext.Provider value={portfolioViewing}><VisibilityContext.Provider value={visibilityContextValue}><Suspense fallback={null}><CanvasLayerObjects objects={warmTuples} allItems={items} domSelection={EMPTY_ID_SET} editingId={null} connectionStartId={null} world={boardSize} scale={representationScale} token={token} runtimeStore={runtimeStore} selected={EMPTY_ID_SET} singleSelection={false} activeTool={activeTool} dirtyItems={dirtyItems} editorsByItem={editorsByItem} actions={objectActions} access={capabilities} canWriteItem={uiActions.canWriteItem} canExecuteItem={canExecuteItem} containerLinks={containerLinks} networkViews={objectViews} /></Suspense></VisibilityContext.Provider></PresentationContext.Provider></AnimationContext.Provider></CaptureHostContext.Provider></div>}
                 <div className="canvas-world-layer" style={worldLayerOverlayStyle}>
                   <AlignmentGuidesOverlay store={guideStore} width={boardSize.width} height={boardSize.height} />
                   <MoveVectorOverlay store={moveVectors} width={boardSize.width} height={boardSize.height} scale={camera.scale} />
@@ -3472,7 +3577,7 @@ function CanvasWorkspace() {
               {activeTool === 'anchor' && <div className="draw-cursor-label"><Icon name="anchor" size={13} /> {ui('저장할 위치를 클릭하세요.')}</div>}{activeTool === 'laser' && <div className="draw-cursor-label laser-cursor-label"><Icon name="laser" size={13} />{" " + ui("가리키는 중 · 1.6초 후 사라짐") + ""}</div>}{activeTool === 'pen' && <div className="draw-cursor-label"><Icon name="pen" size={13} />{" " + ui("그리는 중") + ""}</div>}{activeTool === 'eraser' && <div className="draw-cursor-label"><Icon name="eraser" size={13} />{" " + ui("드로잉을 드래그해 지우기") + ""}</div>}{activeTool === 'connect' && <div className="draw-cursor-label"><Icon name="connect" size={13} /> {connectionStartId ? ui("도착 오브젝트 선택") : ui("시작 오브젝트 선택")}</div>}{activeTool === 'link' && !sharePosition && <div className="draw-cursor-label"><Icon name="link" size={13} />{" " + ui("공유 자료를 놓을 위치 선택") + ""}</div>}
             </div>
           </main>
-          <ResizablePanel {...inspectorHandle}><Suspense fallback={null}><CanvasInspectorPanel personalTimer={personalTimerElement} onSaveAnchor={uiActions.onSaveAnchor} portfolioFrames={allFrames} frameControls={frameControls} canExecuteItem={canExecuteItem} portfolioActions={portfolioActions} portfolioViewing={portfolioViewing} spatialIndex={spatialIndex} updateContentSetting={uiActions.updateContentSetting} updateChartItem={uiActions.updateChartItem} onOpenAgentRulesInIde={(rulesObjectId, rulesPath) => switchService('ide', { ideTab: 'rules', rulesObjectId, rulesPath })} onNavigateObject={uiActions.onNavigateObject} onOpenComments={uiActions.onOpenComments} {...{
+          <ResizablePanel {...inspectorHandle}><Suspense fallback={null}><CanvasInspectorPanel personalTimer={personalTimerElement} onSaveAnchor={uiActions.onSaveAnchor} portfolioFrames={allFrames} frameControls={frameControls} canExecuteItem={canExecuteItem} portfolioActions={portfolioActions} portfolioViewing={portfolioViewing} spatialIndex={spatialIndex} updateContentSetting={uiActions.updateContentSetting} updateChartItem={uiActions.updateChartItem} onOpenAgentRulesInIde={(rulesObjectId, rulesPath) => switchService('ide', { ideTab: 'rules', rulesObjectId, rulesPath })} onOpenCodeVizInIde={({ language, code, step }) => switchService('ide', { ideTab: 'explorer', vizOpen: true, vizLanguage: language, vizCode: code, vizStep: step || 0 })} onNavigateObject={uiActions.onNavigateObject} onOpenComments={uiActions.onOpenComments} {...{
             activeTool,
             canvasId,
             canvasParticipants: mentionParticipants,
@@ -3683,11 +3788,26 @@ function CanvasWorkspace() {
                     canExecute={!watchState.watching_id && canUseCanvas(capabilities, 'execute')}
                     initialPath={ideInitialPath}
                     initialTab={ideInitialTab}
+                    initialFlowId={ideInitialFlowId}
+                    canRunFlow={canExecuteItem}
                     initialRulesObjectId={ideInitialRulesId}
                     initialRulesPath={ideInitialRulesPath}
+                    initialVizOpen={ideInitialVizOpen}
+                    initialVizLanguage={ideInitialVizLanguage}
+                    initialVizCode={ideInitialVizCode}
+                    initialVizStep={ideInitialVizStep}
+                    initialVizNonce={ideInitialVizNonce}
                     onExecuteCode={(request, onOutput) => runtimeRequestRef.current({ action: 'execute', ...request }, onOutput)}
                     onPlaceIdeObjectOnCanvas={placeIdeObjectOnCanvas}
+                    onCreateFlow={() => {
+                      const id = createId(), width = 0.56, height = 0.54;
+                      const item = { ...newFlow(), ...centeredItemPosition(width,height), width, height, permission };
+                      return canWriteCanvas && addItem(id,item) ? id : null;
+                    }}
+                    onUpdateFlow={updateTableItem}
+                    canWriteFlow={item => canWriteItem(item) && !isObjectLocked(item)}
                     onPlaceAgentRulesOnCanvas={placeAgentRulesOnCanvas}
+                    onPlaceCodeVizOnCanvas={placeCodeVizOnCanvas}
                     onUpdateAgentRulesObject={updateTableItem}
                     onFocusCanvasObject={focusObjectInCanvas}
                   />
@@ -3725,7 +3845,33 @@ function CanvasWorkspace() {
           {fileUploads[0].percent != null && fileUploads[0].percent < 100 && <span aria-hidden="true">{fileUploads[0].percent}%</span>}
           {fileUploads.length > 1 && <span>{ui('외 {count}개', { count: fileUploads.length - 1 })}</span>}
         </div>}
-        {toast && <div className="toast-message" role="status"><Icon name="check" size={16} />{ui(toast)}</div>}
+        {toast && (
+          <div
+            className={`toast-message canvas-toast${toastIsError ? ' is-error' : ''}`}
+            role={toastIsError ? 'alert' : 'status'}
+            onMouseEnter={() => setToastPaused(true)}
+            onMouseLeave={() => setToastPaused(false)}
+            onFocus={() => setToastPaused(true)}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setToastPaused(false);
+            }}
+          >
+            {toastIsError
+              ? <span className="toast-error-badge" aria-hidden="true">!</span>
+              : <Icon name="check" size={16} />}
+            <span className="toast-text">{ui(toast)}</span>
+            <button
+              type="button"
+              className="toast-close"
+              data-testid="canvas-toast-close"
+              aria-label={ui('알림 닫기')}
+              title={ui('닫기')}
+              onClick={() => setToast('')}
+            >
+              <Icon name="close" size={14} />
+            </button>
+          </div>
+        )}
         {comments.activeId && <ObjectCommentsPanel token={token} comments={comments} participants={mentionParticipants} connection={connection} />}
         <MentionNotifications notifications={comments.notifications} onJump={jumpToMention} onDismiss={comments.dismiss} channelName={id => textChannels.find(channel => channel.id === id)?.name} />
         {showRuntimeSettings && <RuntimeSettingsDialog request={management => executeCanvasCode({ canvasId, action: 'manage', management, sendRaw, pendingRequests: runtimeSocketRequestsRef.current })} canManage={canWriteCanvas && canUseCanvas(capabilities, 'execute')} canvasId={canvasId} token={token} user={user} initialLanguage={selectedItem?.language || 'cpp'} isRunning={() => runtimeStore.isRunning()} onClose={() => { setShowRuntimeSettings(false); containerController.refresh({ now: true }); }} />}

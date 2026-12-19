@@ -85,7 +85,7 @@ export const CANVAS_MCP_TOOLS = Object.freeze([
       type: 'object',
       properties: {
         id: { type: 'string', description: 'Optional custom ID (auto-generated if omitted).' },
-        kind: { type: 'string', description: 'Object kind (shape, text, note, code, math, table, chart, frame, value, question, link, user-group, terminal, agent-rules, code-viz).' },
+        kind: { type: 'string', description: 'Object kind (shape, text, note, code, math, table, chart, frame, value, question, link, user-group, terminal, agent-flow, agent-rules, code-viz).' },
         fields: { type: 'object', description: 'Additional object fields (x, y, width, height, text, code, language, shapeType, fill, color, title, runtimeRole, etc.).' },
       },
       required: ['kind'],

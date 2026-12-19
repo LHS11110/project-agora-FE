@@ -9,7 +9,7 @@ import { canUseGpuObject } from '../gpuObjects/gpuObjectStore.js';
 //
 // The objects of one playback (one run, one setting) form one move group
 // (wgpu/moveGroups.js): each frame sets the group's offset, scale and opacity, a
-// single uniform write however many objects play. The objects themselves are drawn
+// single uniform write however many objects play (offset, scale, turn and opacity). The objects themselves are drawn
 // as at rest, so nothing is re-rasterized and no DOM is mounted for them.
 //
 // Mirrors the DOM playback (animationStore.js: WAAPI with the effect's keyframes, the
@@ -19,18 +19,17 @@ import { canUseGpuObject } from '../gpuObjects/gpuObjectStore.js';
 // Objects the GPU shows through a capture of their DOM are captured at rest (the
 // capture host has no animation context), so they play here too.
 //
-// Kept in the DOM: rotation (spin: the group has no rotation), objects revealed by
-// their animation (their resting picture is the hidden one), objects the GPU cannot
-// draw at all (live content), and scaling a stroke (stroke meshes take an offset and
-// an opacity only).
+// Kept in the DOM: objects revealed by their animation (their resting picture is the
+// hidden one), objects the GPU cannot draw at all (live content), and scaling or turning
+// a stroke (stroke meshes take an offset and an opacity only).
 
-const SCALING = new Set(['zoom', 'pulse']);
-export const GPU_ANIMATION_EFFECTS = new Set(['fade', 'slide-up', 'slide-left', 'zoom', 'pulse', 'float']);
+const CENTRED = new Set(['zoom', 'pulse', 'spin']);
+export const GPU_ANIMATION_EFFECTS = new Set(['fade', 'slide-up', 'slide-left', 'zoom', 'pulse', 'float', 'spin']);
 
 /** Whether the GPU can play `effect` on `item`. */
 export function gpuPlayable(item, effect) {
   if (!GPU_ANIMATION_EFFECTS.has(effect) || readObjectVisibility(item).hidden) return false;
-  if (item.kind === 'stroke') return !SCALING.has(effect);
+  if (item.kind === 'stroke') return !CENTRED.has(effect);
   return isVectorItem(item) || isRasterImage(item) || isRasterText(item) || canUseGpuObject(item);
 }
 /** Whether `item`'s running animation can be played by the GPU. */
@@ -61,6 +60,7 @@ function tracks(config) {
     case 'slide-left': return { alpha: [0, 1], dx: [d, 0] };
     case 'zoom': return { alpha: [0, 1], scale: [.8, 1] };
     case 'pulse': return { scale: [1, 1.08, 1] };
+    case 'spin': return { turn: [0, 2 * Math.PI] };
     case 'float': return { dy: [0, -d, 0] };
     default: return {};
   }
@@ -73,7 +73,7 @@ const sample = (values, p) => {
 
 /**
  * The pose `elapsed` ms after the playback started: { dx, dy } in world pixels, the
- * scale about each object's centre and the opacity. Null once a single run is over.
+ * scale and turn (radians) about each object's centre and the opacity. Null once a single run is over.
  */
 export function animationPose(config, elapsed) {
   const delay = Math.max(0, Number(config?.delay) || 0), duration = Math.max(1, Number(config?.duration) || 1000);
@@ -81,7 +81,7 @@ export function animationPose(config, elapsed) {
   if (!config?.loop && active >= duration) return null;
   const progress = active <= 0 ? 0 : config.loop ? (active % duration) / duration : active / duration;
   const p = (EASINGS[config.easing] || EASINGS.linear)(progress), t = tracks(config);
-  return { dx: sample(t.dx, p) ?? 0, dy: sample(t.dy, p) ?? 0, scale: sample(t.scale, p) ?? 1, alpha: sample(t.alpha, p) ?? 1 };
+  return { dx: sample(t.dx, p) ?? 0, dy: sample(t.dy, p) ?? 0, scale: sample(t.scale, p) ?? 1, alpha: sample(t.alpha, p) ?? 1, turn: sample(t.turn, p) ?? 0 };
 }
 
 const configKey = config => `${config.effect}|${config.duration}|${config.delay}|${config.loop ? 1 : 0}|${config.easing}|${config.distance}`;

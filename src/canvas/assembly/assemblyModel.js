@@ -17,7 +17,8 @@ import { isTextContent } from '../content/contentPresentation.js';
 // belts until it arrives (transitPlayer.js).
 
 export const ASSEMBLER_ROLE = 'assembler', CONVEYOR_ROLE = 'conveyor', PLACER_ROLE = 'placer';
-export const ASSEMBLY_ROLES = [ASSEMBLER_ROLE, CONVEYOR_ROLE, PLACER_ROLE];
+export const ASSEMBLY_ROLES = [ASSEMBLER_ROLE, CONVEYOR_ROLE, PLACER_ROLE, 'storage-bin'];
+export const isBin = item => item?.kind === 'shape' && item.runtimeRole === 'storage-bin';
 export const isAssemblyObject = item => item?.kind === 'shape' && ASSEMBLY_ROLES.includes(item.runtimeRole);
 export const isAssembler = item => item?.kind === 'shape' && item.runtimeRole === ASSEMBLER_ROLE;
 export const isConveyor = item => item?.kind === 'shape' && item.runtimeRole === CONVEYOR_ROLE;
@@ -31,7 +32,7 @@ export const ORDER_STATUSES = ['waiting', 'coding', 'review', 'revise', 'placed'
 /** Orders an agent should work on. */
 export const OPEN_STATUSES = ['waiting', 'coding', 'revise'];
 export const ORDER_LABELS = { waiting: '에이전트 대기', coding: '코딩 중', review: '검증 대기', revise: '수정 요청', placed: '배치됨' };
-export const ROLE_LABELS = { [ASSEMBLER_ROLE]: '조립 객체', [CONVEYOR_ROLE]: '컨베이어 벨트', [PLACER_ROLE]: '배치 객체' };
+export const ROLE_LABELS = { 'storage-bin': '보관함', [ASSEMBLER_ROLE]: '조립 객체', [CONVEYOR_ROLE]: '컨베이어 벨트', [PLACER_ROLE]: '배치 객체' };
 export const LAYOUT_LABELS = { grid: '격자', row: '가로 한 줄', column: '세로 한 줄' };
 
 // Who an agent is, as it names itself when it claims an order.
@@ -62,7 +63,8 @@ export function validTransit(transit) {
 }
 export function validProduct(product) {
   return plain(product) && ID.test(product.assembler || '') && ORDER_ID.test(product.order || '') && ['review', 'revise', 'placed'].includes(product.stage)
-    && (product.transit === undefined || validTransit(product.transit)) && Object.keys(product).every(key => ['assembler', 'order', 'stage', 'transit'].includes(key));
+    && (product.carrier === undefined || (typeof product.carrier === 'string' && ID.test(product.carrier)))
+    && (product.transit === undefined || validTransit(product.transit)) && Object.keys(product).every(key => ['assembler', 'order', 'stage', 'transit', 'carrier'].includes(key));
 }
 
 /** Problems with the assembly fields of `item`, as a message, or '' when there are none. */
@@ -275,7 +277,7 @@ export function placedContents(items, placerId) {
  * changes, so pictures of placers are taken again only when one does.
  */
 export function createPlacerIndex() {
-  const placers = new ItemSubset(isPlacer);
+  const placers = new ItemSubset(item => isPlacer(item) || isBin(item));
   let views = new Map();
   return {
     update(items, query) {
@@ -361,12 +363,27 @@ export function shipProduct(items, assemblerId, id, { now = Date.now() } = {}) {
   if (!product) fail('검증할 결과 객체가 지워졌습니다. 주문을 지우고 다시 요청하세요.');
   const route = assemblyRoute(items, assemblerId);
   if (!route.placer && !route.conveyors.length) fail('조립 객체에 컨베이어 벨트나 배치 객체를 연결하세요.');
+  const changes = transport(items, order.productId, route, { assembler: String(assemblerId), order: order.id }, now);
+  changes[assemblerId] = withOrder(assembler, id, entry => { const next = { ...entry, status: 'placed', at: now }; delete next.feedback; return next; });
+  return changes;
+}
+
+function transport(items, productId, route, metadata, now) {
+  const product = items[productId];
   const size = sizeOf(product);
   let slot;
   const changes = {};
-  if (route.placer) {
-    const placer = items[route.placer], ids = placedContents(items, route.placer).filter(entry => entry !== order.productId);
-    const layout = layoutSlots(placer, [...ids.map(entry => sizeOf(items[entry])), size]);
+  if (route.container) {
+    const container = items[route.container];
+    const y = container.y + sizeOf(container).height + PADDING / CANVAS_SPACE.height;
+    const x = Object.entries(items).reduce((right, [id, item]) =>
+      id !== productId && item?.assemblyProduct?.carrier === route.container
+        ? Math.max(right, item.x + sizeOf(item).width + PADDING / CANVAS_SPACE.width) : right, container.x);
+    slot = { x, y, width: size.width };
+    metadata = { ...metadata, carrier: route.container };
+  } else if (route.placer) {
+    const placer = items[route.placer], ids = placedContents(items, route.placer).filter(entry => entry !== productId);
+    const layout = layoutSlots(isBin(placer) ? { ...placer, layoutMode: 'row' } : placer, [...ids.map(entry => sizeOf(items[entry])), size]);
     slot = layout.slots.at(-1);
     const bigger = grown(placer, layout);
     if (bigger) changes[route.placer] = bigger;
@@ -387,7 +404,62 @@ export function shipProduct(items, assemblerId, id, { now = Date.now() } = {}) {
   const points = path.filter((point, index) => !index || Math.hypot(point.x - path[index - 1].x, point.y - path[index - 1].y) > 0.5).slice(0, MAX_PATH)
     .map(point => [Number((point.x / CANVAS_SPACE.width).toFixed(6)), Number((point.y / CANVAS_SPACE.height).toFixed(6))]);
   const transit = points.length >= 2 ? { path: points, start: now, duration, ...(route.conveyors.length ? { via: route.conveyors.slice(0, MAX_VIA) } : {}) } : undefined;
-  changes[order.productId] = { ...final, assemblyProduct: { assembler: String(assemblerId), order: order.id, stage: 'placed', ...(transit ? { transit } : {}) } };
-  changes[assemblerId] = withOrder(assembler, id, entry => { const next = { ...entry, status: 'placed', at: now }; delete next.feedback; return next; });
+  changes[productId] = { ...final, assemblyProduct: { ...metadata, stage: 'placed', ...(transit ? { transit } : {}) } };
   return changes;
+}
+// Only follow outgoing links for manual deliveries. Leave space for both endpoints
+// of every belt and for a final slot in the synchronized path.
+export function deliveryRoute(items, source, resume = false) {
+  const conveyors = isConveyor(items[source]) && !resume ? [source] : [];
+  const seen = new Set([source]);
+  const links = Object.values(items).filter(item => item?.kind === 'connector');
+  let at = source;
+  while (conveyors.length < (MAX_PATH - 2) / 2) {
+    const next = links.filter(edge => String(edge.from) === at).map(edge => String(edge.to))
+      .filter(id => !seen.has(id) && (isConveyor(items[id]) || isPlacer(items[id]) || isBin(items[id]) || items[id]?.runtimeRole === 'container')).sort()[0];
+    if (!next) break;
+    if (items[next].runtimeRole === 'container') return { conveyors, container: next };
+    if (!isConveyor(items[next])) return { conveyors, placer: next };
+    conveyors.push(next);
+    seen.add(next);
+    at = next;
+  }
+  return { conveyors, placer: !conveyors.length && isBin(items[source]) ? source : null };
+}
+
+function inside(item, point) {
+  const c = centerPx(item), box = px(item);
+  const dx = point.x * CANVAS_SPACE.width - c.x, dy = point.y * CANVAS_SPACE.height - c.y;
+  const angle = (Number(item.rotation) || 0) * Math.PI / 180;
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  return Math.abs(dx*cos + dy*sin) <= box.w/2 && Math.abs(dy*cos - dx*sin) <= box.h/2;
+}
+
+export function dropTarget(items, point, query) {
+  const hits = query?.({ minX: point.x, maxX: point.x, minY: point.y, maxY: point.y });
+  const candidates = hits ? Array.from(hits, hit => String(hit.id)) : Object.keys(items);
+  return candidates.reverse().find(id => (isBin(items[id]) || isConveyor(items[id])) && inside(items[id], point));
+}
+
+export function deliver(items, source, ids, now = Date.now(), resume = false) {
+  const route = deliveryRoute(items, source, resume);
+  const changes = {};
+  if (!route.container && !route.conveyors.length && (!route.placer || resume && route.placer === source)) return changes;
+  const current = { ...items };
+  for (const id of ids) {
+    const item = current[id], prior = item?.assemblyProduct;
+    if (!item || id === route.container || isAssemblyObject(item) || !finite(item.x) || !finite(item.y)
+      || ['connector','stroke','frame','channel','host-tombstone'].includes(item.kind)
+      || item.type === 'chat_room' || (prior && prior.stage !== 'placed')) continue;
+    const metadata = { assembler: prior?.assembler || source, order: prior?.order || 'manual' };
+    const patch = transport(current, id, route, metadata, now);
+    Object.assign(current, patch);
+    Object.assign(changes, patch);
+  }
+  return changes;
+}
+
+export function atBeltEnd(belt, item) {
+  const center = centerPx(item);
+  return beltEnds(belt).some(end => Math.hypot(center.x - end.x, center.y - end.y) < 1);
 }

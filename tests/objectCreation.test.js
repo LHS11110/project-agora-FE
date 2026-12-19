@@ -119,3 +119,51 @@ test('all created objects emit only CANVAS_ITEM_FIELDS and pass manifest validat
   assert.equal(sanitized[0].profile_image, '/api/users/profile-images/42');
   assert.match(sanitized[0].borderColor, /^#[0-9a-f]{6}$/i);
 });
+
+test('all created objects emit only broker-whitelisted wire fields and runtime roles', () => {
+  // Exact field and runtimeRole whitelist enforced by agora-cpp CanvasBrokerOperations.hpp.
+  const BROKER_FIELDS = new Set([
+    'circuit','paasPort','paasRoute','paasMemory','paasInstances','paasEnv',
+    'assemblyLanguage','assemblyOrders','assemblyProduct','conveyorSpeed','layoutMode','layoutColumns','layoutGap','layoutFit',
+    'containerName','containerCommand','containerEnv','containerState',
+    'imageSource','imageName','dockerfile','imageState',
+    'networkName','networkCidr','routerNat','lbAlgorithm','lbPorts','lbHealth','aclDefault','aclRules','networkState',
+    'kubeName','kubeCommand','kubeEnv','kubeReplicas','kubePort','kubeTargetPort','kubeState',
+    'timerDuration','timerRemaining','timerDeadline',
+    'frameId','frameRoles','frameEnv','animationPriority','frameOrder','frameLinkPriority',
+    'portfolioCursor','animation','animationPlayback','portfolioPages','portfolioDescription',
+    'projectType','projectBoard','projectIssueType','projectStatus','projectRequestedStatus','projectAssignee','projectPriority','projectStart','projectDue','projectParent','projectDependencies','projectSprint','projectPoints','projectRank','projectHistory','projectConfig',
+    'notebookCells','notebookResults','notebookCellIds','notebookId','notebookCell','notebookResult',
+    'valueType','valueNumber','valueMin','valueMax','valueStep','valueText','valueOptions',
+    'pdfPage','mediaState','mediaLoop','runtimeState',
+    'questionType','questionPrompt','questionOptions','questionAnswer','questionSubmitted','questionMaxScore','questionScore','questionFeedback','questionVersion','questionGradedVersion',
+    'kind','text','code','formula','format','filename','language','shapeType','visualStyle','volumeStyle','chartType','color','fill','permission','groupId','src','url','title','mediaType','from','to','fromPort','toPort','startHead','endHead','brush','embedUrl','videoId','renderMode','label','labelMode','groupTitle','thumbnail','cornerStyle','runtimeRole','runtimeResults',
+    'shadowBlur','shadowOpacity','shadowOffsetX','shadowOffsetY','depth','x','y','width','height','rotation','fontSize','strokeWidth','bend','opacity','contentScale','contentScaleX','contentScaleY','bendPointCount','headSize','vertexCount','fillOpacity','sketchFillOpacity',
+    'points','rows','columns','simulatePressure','complete','strokeEnabled','shadowEnabled','locked','imageFrameEnabled','bendPoints','waypoints',
+    'cadShapes','cadView','members','channelType','name','order','categoryId',
+    'ideTitle','ideRootPath','ideOpenPath','ideOpenTabs',
+    'graphMode','graphExpressions','graphView','automerge_snapshot','automerge_changes',
+  ]);
+  const BROKER_RUNTIME_ROLES = new Set([
+    'executor','output','terminal','notebook','notebook-cell','timer','ide','logic-lab','graph','cad-3d',
+    'paas-app','container','container-image','network-switch','network-router','network-lb','network-acl',
+    'kube-deployment','kube-service','kube-pod','assembler','storage-bin','conveyor','placer',
+  ]);
+
+  const ctx = {
+    boardSize: CANVAS_SPACE,
+    permission: ['default'],
+    user: { user_id: 7, nickname: 'Tester', tag_number: 1 },
+  };
+  for (const tool of BOX_CREATION_TOOLS) {
+    if (tool === 'link') continue;
+    for (const placement of [{ dragged: false, point: { x: 0.5, y: 0.5 } }, { dragged: true, x: 0.2, y: 0.2, width: 0.4, height: 0.3 }]) {
+      const { item } = buildCreatedObject(tool, placement, ctx);
+      const illegalFields = Object.keys(item).filter(field => !BROKER_FIELDS.has(field));
+      assert.deepEqual(illegalFields, [], `${tool}: must not emit non-broker fields (${illegalFields.join(', ')})`);
+      if (item.runtimeRole !== undefined) {
+        assert.ok(BROKER_RUNTIME_ROLES.has(item.runtimeRole), `${tool}: runtimeRole "${item.runtimeRole}" must be accepted by broker`);
+      }
+    }
+  }
+});

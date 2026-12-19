@@ -1,6 +1,7 @@
 // Schema, parsing, persistence, and CSS synthesis for Figma-grade canvas styling.
 // Extended metadata lives in BE-whitelisted string fields (`brush` on non-strokes,
 // `format` on strokes) using the `style1:` JSON envelope alongside native fields.
+import { hasCustomShapeRole } from '../shapeRole.js';
 
 export const STYLE_PREFIX = 'style1:';
 
@@ -666,7 +667,7 @@ export function buildDomSurfaceStyle(item = {}) {
     }
   }
   if (style.explicitEffects || !filtersEqualDefault(style.filters)) {
-    const isDomCard = !(item.kind === 'shape' && !item.runtimeRole) && !['connector', 'stroke'].includes(item.kind);
+    const isDomCard = !(item.kind === 'shape' && !hasCustomShapeRole(item)) && !['connector', 'stroke'].includes(item.kind);
     const isNotchedNote = item.kind === 'note' && !style.explicitFills && !style.cornerRadius?.explicit;
     const useBackdropBoxShadowOnly = isDomCard && style.explicitEffects && !isNotchedNote;
     const filterStr = buildCssFilterString(style, null, { includeDropShadow: !useBackdropBoxShadowOnly });
@@ -684,7 +685,7 @@ export function buildDomSurfaceStyle(item = {}) {
     }
     // Vector shapes blur inside AdvancedShapeSurface (outline-clipped, blur-budgeted);
     // a host backdrop would add an unbudgeted, rectangular second blur pass.
-    const isVectorShape = item.kind === 'shape' && !item.runtimeRole;
+    const isVectorShape = item.kind === 'shape' && !hasCustomShapeRole(item);
     if (!useBackdropBoxShadowOnly && !isVectorShape) {
       const backdrop = buildBackdropFilterString(style);
       if (backdrop) {

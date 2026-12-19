@@ -16,6 +16,7 @@ import { canRasterStyle, drawStyledShape } from './styling/styledShapeRaster.js'
 import { drawSnapshot } from './gpuObjects/snapshotSheet.js';
 import { snapshotImage } from './gpuObjects/gpuObjectStore.js';
 import { textColorRanges } from './content/textColors.js';
+import { labelPicture } from './connectors/connectorLabels.js';
 
 const fields = ['__textAlign','__fontWeight','__fontFamily','__snapshot','__overviewKind','__previewKey','__codeStatus','renderMode','code','filename','language','__imagePreview','imageFrameEnabled','kind','shapeType','volumeStyle','vertexCount','cornerStyle','fillOpacity','sketchFillOpacity','width','height','color','fill','strokeEnabled','visualStyle','strokeWidth','startHead','endHead','headSize','bend','bendPoints','waypoints','bendPointCount','from','to','fromPort','toPort','brush','opacity','simulatePressure','complete','text','fontSize','contentScale','contentScaleX','contentScaleY'];
 const renderFields = [...fields,'runtimeState','x','y','rotation','points','shadowEnabled','shadowBlur','shadowOpacity','shadowOffsetX','shadowOffsetY','__selectionOutline'];
@@ -84,6 +85,10 @@ export function rasterDescriptor(id, item, world, referenceItems, routeKey = '',
   // drawing would route on its own: it can still be the direct line of an unfinished
   // route after the original's route finished, and the key would never change again.
   const geometry = item.kind === 'connector' ? connectorGeometry(item, referenceItems, world.width, world.height) : null;
+  // A route is in world coordinates; what scales or turns it (an animation) does so about
+  // the middle of its box, as the DOM does.
+  const routeBox = geometry && connectorGeometryBounds(item, geometry, world.width, world.height);
+  if (routeBox) { centerX = (routeBox.minX + routeBox.maxX) * world.width / 2; centerY = (routeBox.minY + routeBox.maxY) * world.height / 2; }
   const appearanceRoute = item.kind === 'connector'
     ? geometry?.points
     : (item.kind === 'text' || item.kind === 'code' || item.kind === 'shape' || item.__imagePreview ? routeKey : '');
@@ -166,7 +171,7 @@ export function rasterizeObject(id, descriptor, world, referenceItems, preferred
   const { shadow } = descriptor;
   const borderPad = descriptor.local.kind === 'shape' && descriptor.local.strokeEnabled !== false ? Math.ceil(shapeStrokeWidth(descriptor.local) / 2) + 2 : 2;
   let pad = Math.max(descriptor.local.__selectionOutline ? 4 : 2, borderPad + (shadow.enabled ? Math.ceil(shadow.blur * 3 + Math.max(Math.abs(shadow.x), Math.abs(shadow.y))) : 0));
-  const snapshot = descriptor.local.__snapshot ? snapshotImage(descriptor.local.__snapshot) : null;
+  const snapshot = descriptor.local.__snapshot ? snapshotImage(descriptor.local.__snapshot) || labelPicture(descriptor.local.__snapshot) : null;
   if (snapshot) pad = snapshot.pad;
   let left = bounds.minX * world.width - pad, top = bounds.minY * world.height - pad;
   let right = bounds.maxX * world.width + pad, bottom = bounds.maxY * world.height + pad;
@@ -198,7 +203,12 @@ export function rasterizeObject(id, descriptor, world, referenceItems, preferred
   }
   context.imageSmoothingQuality=textAppearance.smoothingQuality||'high';
   context.setTransform(ratio,0,0,ratio,-left*ratio,-top*ratio);
-  if (descriptor.local.__snapshot) { if (snapshot) drawSnapshot(context, snapshot, ratio, !clip, (bounds.maxX - bounds.minX) * world.width, (bounds.maxY - bounds.minY) * world.height); }
+  if (descriptor.local.__snapshot) {
+    // A connector's label carries its opacity; the picture of an object already has it.
+    context.globalAlpha = descriptor.local.opacity == null ? 1 : Math.max(0, Math.min(1, Number(descriptor.local.opacity) || 0));
+    if (snapshot) drawSnapshot(context, snapshot, ratio, !clip, (bounds.maxX - bounds.minX) * world.width, (bounds.maxY - bounds.minY) * world.height);
+    context.globalAlpha = 1;
+  }
   else if (descriptor.local.kind === 'shape' && canRasterStyle(descriptor.local)) drawStyledShape(context, descriptor.local, (bounds.maxX-bounds.minX)*world.width, (bounds.maxY-bounds.minY)*world.height);
   else if (descriptor.local.__overviewKind) drawRichOverview(context, descriptor.local, world, textAppearance, textAppearance.imagePreview);
   else if (descriptor.local.__imagePreview) drawImagePreview(context, descriptor.local, world, textAppearance.imagePreview);

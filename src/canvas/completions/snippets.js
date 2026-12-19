@@ -27,7 +27,7 @@ export const completionSnippets = {
   cpp: [['main', '#include <iostream>\n\nint main() {\n\t$0\n\treturn 0;\n}', '프로그램 시작점'], ['for', 'for (const auto& ${1:item} : ${2:items}) {\n\t$0\n}', '컬렉션 반복'], ['cout', 'std::cout << ${1:value} << std::endl;$0', '값 출력']],
   csharp: [['class', 'public class ${1:Name}\n{\n\t$0\n}', '클래스 정의'], ['foreach', 'foreach (var ${1:item} in ${2:items})\n{\n\t$0\n}', '반복문'], ['cw', 'Console.WriteLine(${1:value});$0', '값 출력']],
   go: [['main', 'package main\n\nimport "fmt"\n\nfunc main() {\n\t${0:fmt.Println("Hello")}\n}', '프로그램 시작점'], ['func', 'func ${1:name}(${2:args}) ${3:error} {\n\t$0\n}', '함수 정의'], ['for', 'for ${1:index}, ${2:item} := range ${3:items} {\n\t$0\n}', '반복문']],
-  rust: [['fn', 'fn ${1:name}(${2:args}) {\n\t$0\n}', '함수 정의'], ['for', 'for ${1:item} in ${2:items} {\n\t$0\n}', '반복문'], ['println', 'println!("{}", ${1:value});$0', '값 출력'], ['match', 'match ${1:value} {\n\t${2:pattern} => ${3:result},\n\t_ => ${0:default},\n}', '패턴 매칭']],
+  rust: [['main', 'fn main() {\n\t$0\n}', '프로그램 시작점'], ['fn', 'fn ${1:name}(${2:args}) {\n\t$0\n}', '함수 정의'], ['for', 'for ${1:item} in ${2:items} {\n\t$0\n}', '반복문'], ['println', 'println!("{}", ${1:value});$0', '값 출력'], ['match', 'match ${1:value} {\n\t${2:pattern} => ${3:result},\n\t_ => ${0:default},\n}', '패턴 매칭']],
   swift: [['func', 'func ${1:name}(${2:args}) {\n\t$0\n}', '함수 정의'], ['for', 'for ${1:item} in ${2:items} {\n\t$0\n}', '반복문']],
   dart: [['main', 'void main() {\n\t$0\n}', '프로그램 시작점'], ['for', 'for (final ${1:item} in ${2:items}) {\n\t$0\n}', '반복문']],
   ruby: [['def', 'def ${1:name}(${2:args})\n\t$0\nend', '함수 정의'], ['each', '${1:items}.each do |${2:item}|\n\t$0\nend', '컬렉션 반복']],

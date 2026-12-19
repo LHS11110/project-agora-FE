@@ -6,20 +6,24 @@ import { useUiLocale } from '../../i18n/useUiLocale.js';
 import Icon from '../../components/Icon.jsx';
 import TerminalObject from '../runtime/TerminalObject.jsx';
 import IdeYjsMonacoEditor from '../ide/IdeYjsMonacoEditor.jsx';
+import IdeCodeVizPanel from '../codeViz/IdeCodeVizPanel.jsx';
+import FlowEditor from '../flow/FlowEditor.jsx';
+import { isFlow } from '../flow/model.js';
 import AgentRulesTreePanel from '../agentRules/AgentRulesTreePanel.jsx';
 import AgentRulesVisualEditor from '../agentRules/AgentRulesVisualEditor.jsx';
 import { isRichRuleExtension } from '../agentRules/agentRulesFormats.js';
 import {
   DEFAULT_AGENT_RULES_ROOT,
   MAX_AGENT_RULES_TITLE,
+  buildAgentRulesPatch,
   createRuleFolder,
   deleteRuleEntry,
   findRuleEntry,
   isAgentRulesObject,
   isValidRuleRoot,
   joinRulePath,
-  normalizeAgentRulesFiles,
   normalizeRulePath,
+  readAgentRulesData,
   renameRuleEntry,
   upsertRuleFile,
 } from '../agentRules/agentRulesModel.js';
@@ -168,9 +172,16 @@ export default function IdeServiceView({
   initialTab = '',
   initialRulesObjectId = '',
   initialRulesPath = '',
+  initialVizOpen = false,
+  initialVizLanguage = 'python',
+  initialVizCode = '',
+  initialVizStep = 0,
+  initialVizNonce = 0,
   onExecuteCode,
   onPlaceIdeObjectOnCanvas,
+  onCreateFlow, onUpdateFlow, canWriteFlow, initialFlowId, canRunFlow,
   onPlaceAgentRulesOnCanvas,
+  onPlaceCodeVizOnCanvas,
   onUpdateAgentRulesObject,
   onFocusCanvasObject,
 }) {
@@ -190,7 +201,7 @@ export default function IdeServiceView({
     setSidebarTab(tab);
   };
   const [sidebarTab, setSidebarTab] = useState(initialTab === 'rules' ? 'rules' : 'explorer'); // 'explorer' | 'staging' | 'rules'
-  const [activeEditorKind, setActiveEditorKind] = useState(initialTab === 'rules' ? 'rules' : 'vm'); // 'vm' | 'rules'
+  const [activeEditorKind, setActiveEditorKind] = useState(initialTab === 'flow' ? 'flow' : initialTab === 'rules' ? 'rules' : 'vm'); // 'vm' | 'rules'
   const [activeRulesId, setActiveRulesId] = useState(initialRulesObjectId || '');
   const [activeRulesPath, setActiveRulesPath] = useState(initialRulesPath || '');
   const [vmVisualMode, setVmVisualMode] = useState(false);
@@ -203,6 +214,9 @@ export default function IdeServiceView({
   const [recipient, setRecipient] = useState('');
   const [selection, setSelection] = useState(null);
   const [snapshot, setSnapshot] = useState(null);
+  const [flowId, setFlowId] = useState(initialFlowId || '');
+  const flows = useMemo(() => activeEditorKind === 'flow' ? Object.keys(items).filter(id => isFlow(items[id])) : [], [activeEditorKind,items]);
+  const activeFlow = flows.includes(flowId) ? flowId : flows[0];
   const [openTabs, setOpenTabs] = useState([]);
   const [activePath, setActivePath] = useState('');
   const [loadingPath, setLoadingPath] = useState('');
@@ -218,7 +232,36 @@ export default function IdeServiceView({
   const [bottomTab, setBottomTab] = useState('terminal'); // 'terminal' | 'output'
   const [runOutput, setRunOutput] = useState(null);
   const [running, setRunning] = useState(false);
+  const [vizPanelOpen, setVizPanelOpen] = useState(Boolean(initialVizOpen));
+  const [debugCursor, setDebugCursor] = useState({ activeLine: null, nextLine: null });
+  const [breakpointsByPath, setBreakpointsByPath] = useState(() => ({}));
+  const stepControlRef = useRef(null);
   const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (initialVizOpen) setVizPanelOpen(true);
+  }, [initialVizOpen, initialVizNonce]);
+
+  const activeFileBreakpoints = useMemo(
+    () => (activePath ? (breakpointsByPath[activePath] || new Set()) : new Set()),
+    [activePath, breakpointsByPath],
+  );
+
+  const handleToggleFileBreakpoint = useCallback(lineNumber => {
+    if (!activePath) return;
+    setBreakpointsByPath(prev => {
+      const nextSet = new Set(prev[activePath] || []);
+      if (nextSet.has(lineNumber)) nextSet.delete(lineNumber);
+      else nextSet.add(lineNumber);
+      return { ...prev, [activePath]: nextSet };
+    });
+  }, [activePath]);
+
+  const handleDebugCursorChange = useCallback(cursor => {
+    setDebugCursor(prev => (
+      prev.activeLine === cursor.activeLine && prev.nextLine === cursor.nextLine ? prev : cursor
+    ));
+  }, []);
 
   const openTabsRef = useRef(openTabs);
   openTabsRef.current = openTabs;
@@ -321,9 +364,14 @@ export default function IdeServiceView({
     return ruleSets.find(entry => entry.id === activeRulesId) || ruleSets[0];
   }, [ruleSets, activeRulesId]);
 
-  const selectedRuleFiles = useMemo(
-    () => (selectedRuleSet ? normalizeAgentRulesFiles(selectedRuleSet.item?.agentRulesFiles) : []),
+  const selectedRuleData = useMemo(
+    () => (selectedRuleSet ? readAgentRulesData(selectedRuleSet.item) : null),
     [selectedRuleSet],
+  );
+
+  const selectedRuleFiles = useMemo(
+    () => (selectedRuleData ? selectedRuleData.files : []),
+    [selectedRuleData],
   );
 
   const effectiveRulePath = useMemo(() => {
@@ -331,10 +379,10 @@ export default function IdeServiceView({
     if (activeRulesPath && findRuleEntry(selectedRuleFiles, activeRulesPath)?.kind === 'file') {
       return activeRulesPath;
     }
-    const persisted = selectedRuleSet.item?.agentRulesActivePath;
+    const persisted = selectedRuleData?.activePath;
     if (persisted && findRuleEntry(selectedRuleFiles, persisted)?.kind === 'file') return persisted;
     return selectedRuleFiles.find(e => e.kind === 'file')?.path || '';
-  }, [selectedRuleSet, selectedRuleFiles, activeRulesPath]);
+  }, [selectedRuleSet, selectedRuleData, selectedRuleFiles, activeRulesPath]);
 
   const activeRuleEntry = useMemo(
     () => (effectiveRulePath ? findRuleEntry(selectedRuleFiles, effectiveRulePath) : null),
@@ -343,7 +391,7 @@ export default function IdeServiceView({
 
   const patchSelectedRuleSet = useCallback(patch => {
     if (!selectedRuleSet || !canWrite || !onUpdateAgentRulesObject) return;
-    onUpdateAgentRulesObject(selectedRuleSet.id, patch);
+    onUpdateAgentRulesObject(selectedRuleSet.id, buildAgentRulesPatch(selectedRuleSet.item, patch));
   }, [selectedRuleSet, canWrite, onUpdateAgentRulesObject]);
 
   const handleCreateRuleSet = useCallback(() => {
@@ -364,7 +412,7 @@ export default function IdeServiceView({
     setError('');
     setNotice('');
     try {
-      const targetRoot = selectedRuleSet.item?.agentRulesRoot || DEFAULT_AGENT_RULES_ROOT;
+      const targetRoot = selectedRuleData?.root || DEFAULT_AGENT_RULES_ROOT;
       await ideStore.createFolder(targetRoot).catch(() => {});
       for (const entry of selectedRuleFiles) {
         const vmPath = joinRulePath(targetRoot, entry.path);
@@ -667,6 +715,11 @@ export default function IdeServiceView({
           <Icon name="layers" size={18} />
           {stagedList.length > 0 && <span className="ide-rail-badge">{stagedList.length}</span>}
         </button>
+        <button type="button" title={ui('에이전트 오케스트레이션')} aria-label={ui('에이전트 오케스트레이션')}
+          className={activeEditorKind === 'flow' ? 'is-active' : ''}
+          onClick={() => setActiveEditorKind(activeEditorKind === 'flow' ? 'vm' : 'flow')}>
+          <Icon name="network" size={18}/>
+        </button>
         <button
           type="button"
           aria-expanded={panelOpen && sidebarTab === 'rules'}
@@ -683,7 +736,7 @@ export default function IdeServiceView({
         <button title={ui('폴더 열기')} onClick={()=>setTool('folder')}><Icon name="folder" size={16}/>+</button>
         <button title={ui('파일 열기 (Ctrl+P)')} onClick={()=>setTool('file')}><Icon name="document" size={17}/></button>
         <button title={ui('GitHub 커밋 및 이력')} disabled={!activeSession} onClick={()=>setTool('git')}>Git</button>
-        <button title={recipient?'MCP 공유 중 · '+recipient:'MCP 공유'} className={recipient?'is-sharing':''} onClick={()=>setTool('share')}>MCP</button>
+        <button title={recipient ? ui('MCP 공유 중 · {recipient}', { recipient }) : ui('MCP 공유')} className={recipient?'is-sharing':''} onClick={()=>setTool('share')}>MCP</button>
         <button
           type="button"
           className={bottomOpen ? 'is-active' : ''}
@@ -691,6 +744,16 @@ export default function IdeServiceView({
           onClick={() => setBottomOpen(v => !v)}
         >
           <Icon name="terminal" size={18} />
+        </button>
+        <button
+          type="button"
+          data-testid="ide-rail-viz-toggle"
+          aria-expanded={vizPanelOpen}
+          className={vizPanelOpen ? 'is-active' : ''}
+          title={ui('우측 한 줄 실행 · 자료구조/메모리 시각화 패널 토글')}
+          onClick={() => setVizPanelOpen(v => !v)}
+        >
+          <Icon name="dockRight" size={18} />
         </button>
         {onPlaceIdeObjectOnCanvas && canWrite && (
           <button
@@ -733,11 +796,14 @@ export default function IdeServiceView({
                       setActiveEditorKind('rules');
                     }}
                   >
-                    {ruleSets.map(({ id: setId, item: setItem }) => (
-                      <option key={setId} value={setId}>
-                        {setItem.agentRulesTitle || ui('에이전트 규칙')} ({setItem.agentRulesRoot || DEFAULT_AGENT_RULES_ROOT})
-                      </option>
-                    ))}
+                    {ruleSets.map(({ id: setId, item: setItem }) => {
+                      const meta = readAgentRulesData(setItem);
+                      return (
+                        <option key={setId} value={setId}>
+                          {meta.title || ui('에이전트 규칙')} ({meta.root || DEFAULT_AGENT_RULES_ROOT})
+                        </option>
+                      );
+                    })}
                   </select>
                   <div className="ide-rules-set-actions">
                     {onFocusCanvasObject && (
@@ -762,7 +828,7 @@ export default function IdeServiceView({
                       name="ide-rules-set-title"
                       disabled={!canWrite}
                       maxLength={MAX_AGENT_RULES_TITLE}
-                      value={selectedRuleSet.item?.agentRulesTitle || ''}
+                      value={selectedRuleData?.title || ''}
                       placeholder={ui('에이전트 규칙')}
                       onChange={e => patchSelectedRuleSet({ agentRulesTitle: e.target.value.slice(0, MAX_AGENT_RULES_TITLE) })}
                     />
@@ -770,11 +836,11 @@ export default function IdeServiceView({
                   <label>
                     <span>{ui('VM 동기화 루트 경로')}</span>
                     <input
-                      key={`${selectedRuleSet.id}:${selectedRuleSet.item?.agentRulesRoot || DEFAULT_AGENT_RULES_ROOT}`}
+                      key={`${selectedRuleSet.id}:${selectedRuleData?.root || DEFAULT_AGENT_RULES_ROOT}`}
                       type="text"
                       name="ide-rules-set-root"
                       disabled={!canWrite}
-                      defaultValue={selectedRuleSet.item?.agentRulesRoot || DEFAULT_AGENT_RULES_ROOT}
+                      defaultValue={selectedRuleData?.root || DEFAULT_AGENT_RULES_ROOT}
                       placeholder="/.agents/rules"
                       onBlur={e => {
                         const normalized = normalizeRulePath(e.target.value || DEFAULT_AGENT_RULES_ROOT);
@@ -1034,7 +1100,7 @@ export default function IdeServiceView({
             >
               <Icon name="shield" size={11} />
               <span className="ide-tab-label" title={effectiveRulePath}>
-                {selectedRuleSet.item?.agentRulesTitle || ui('에이전트 규칙')}: {baseName(effectiveRulePath)}
+                {selectedRuleData?.title || ui('에이전트 규칙')}: {baseName(effectiveRulePath)}
               </span>
             </div>
           )}
@@ -1099,6 +1165,16 @@ export default function IdeServiceView({
               )}
               <button
                 type="button"
+                data-testid="ide-toolbar-viz-toggle"
+                className={`ide-small-btn${vizPanelOpen ? ' is-active' : ''}`}
+                onClick={() => setVizPanelOpen(v => !v)}
+                title={ui('우측 패널에서 코드를 한 줄씩 실행하며 자료구조와 메모리 상태를 확인합니다.')}
+              >
+                <Icon name="dockRight" size={11} />
+                <span>{ui(vizPanelOpen ? '시각화 닫기' : '한 줄 실행 · 시각화')}</span>
+              </button>
+              <button
+                type="button"
                 className={`ide-small-btn${showDiskDiff ? ' is-active' : ''}`}
                 onClick={handleToggleDiskDiff}
                 title={ui('스테이징 버퍼와 실제 VM 디스크(/workspace) 내용 비교')}
@@ -1149,7 +1225,20 @@ export default function IdeServiceView({
 
         {/* Editor Canvas OR Disk Comparison View OR Agent Rules Studio */}
         <div className="ide-editor-stage">
-          {activeEditorKind === 'rules' && selectedRuleSet ? (
+          {activeEditorKind === 'flow' ? (
+            <div className="flow-workspace">
+              <div className="flow-picker">
+                <strong>{ui('오케스트레이션')}</strong>
+                {activeFlow && <select id={`${fieldId}-flow-select`} name="ide-flow-select" aria-label={ui('워크플로 선택')} value={activeFlow} onChange={e=>setFlowId(e.target.value)}>
+                  {flows.map(id=><option key={id} value={id}>{items[id].title} · {id.slice(0,6)}</option>)}
+                </select>}
+                <button disabled={!canWrite} onClick={()=>{ const id=onCreateFlow(); if(id) setFlowId(id); }}>{ui('＋ 새 워크플로')}</button>
+                {activeFlow && <button onClick={()=>onFocusCanvasObject(activeFlow)}>{ui('캔버스에서 보기')}</button>}
+              </div>
+              {activeFlow ? <FlowEditor view={runtimeStore.flowView("ide:"+activeFlow)} canRun={canRunFlow(items[activeFlow])} key={activeFlow} id={activeFlow} item={items[activeFlow]} onChange={onUpdateFlow} readOnly={!canWriteFlow(items[activeFlow])}/>
+                : <p>{ui('새 워크플로를 만들면 캔버스에도 같은 그래프가 추가됩니다.')}</p>}
+            </div>
+          ) : activeEditorKind === 'rules' && selectedRuleSet ? (
             <AgentRulesVisualEditor
               path={effectiveRulePath}
               content={activeRuleEntry?.content ?? ''}
@@ -1229,6 +1318,12 @@ export default function IdeServiceView({
                 theme={theme}
                 readOnly={!canWrite}
                 awareness={activeFile.awareness}
+                highlightedLine={vizPanelOpen && activeEditorKind === 'vm' ? debugCursor.activeLine : null}
+                nextLine={vizPanelOpen && activeEditorKind === 'vm' ? debugCursor.nextLine : null}
+                breakpoints={activeFileBreakpoints}
+                onToggleBreakpoint={vizPanelOpen && activeEditorKind === 'vm' ? handleToggleFileBreakpoint : null}
+                onStepOver={vizPanelOpen && activeEditorKind === 'vm' ? () => stepControlRef.current?.stepNext?.() : null}
+                onStepBack={vizPanelOpen && activeEditorKind === 'vm' ? () => stepControlRef.current?.stepPrev?.() : null}
                 onSave={() => { if (canWrite) void handleSave(activePath); }}
                 onRun={() => { if (canExecute) void handleRunActiveFile(); }}
                 onCursorChange={(cursor, readSelection) => {
@@ -1265,6 +1360,10 @@ export default function IdeServiceView({
                   <span>{ui('에이전트 규칙 세트 만들기')}</span>
                 </button>
               )}
+              <button type="button" className="ide-small-btn" data-testid="ide-welcome-viz-open" onClick={() => setVizPanelOpen(true)}>
+                <Icon name="dockRight" size={13} />
+                <span>{ui('우측 한 줄 실행 · 시각화 패널 열기')}</span>
+              </button>
             </div>
           )}
         </div>
@@ -1321,6 +1420,26 @@ export default function IdeServiceView({
           </section>
         )}
       </div>
+
+      {/* Right Collapsible Line-by-Line Debugger & Data Structure / Memory / Proof Visualizer */}
+      <IdeCodeVizPanel
+        open={vizPanelOpen}
+        onClose={() => setVizPanelOpen(false)}
+        activePath={activeEditorKind === 'vm' ? activePath : ''}
+        activeCode={activeEditorKind === 'vm' ? (activeFile?.text ?? '') : ''}
+        canWrite={canWrite}
+        canExecute={canExecute}
+        initialLanguage={initialVizLanguage}
+        initialCode={initialVizCode}
+        initialStep={initialVizStep}
+        initialNonce={initialVizNonce}
+        fileBreakpoints={activeFileBreakpoints}
+        onToggleFileBreakpoint={handleToggleFileBreakpoint}
+        onDebugCursorChange={handleDebugCursorChange}
+        stepControlRef={stepControlRef}
+        onExecuteCode={onExecuteCode}
+        onPlaceCodeVizOnCanvas={onPlaceCodeVizOnCanvas}
+      />
     </div>
   );
 }

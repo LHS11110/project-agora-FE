@@ -1,6 +1,7 @@
 import { readObjectStyle, hasAdvancedStyle, buildStrokeDashArray, filtersEqualDefault } from './objectStyleModel.js';
 import { objectCornerRadii } from '../objectCorners.js';
 import { styleImage } from './styleImages.js';
+import { hasCustomShapeRole } from '../shapeRole.js';
 
 const RECTANGLES = new Set(['rectangle', 'square', undefined]);
 const FILLS = new Set(['solid', 'linear', 'radial', 'conic', 'image']);
@@ -8,7 +9,7 @@ const FILLS = new Set(['solid', 'linear', 'radial', 'conic', 'image']);
 /** Styled rectangles that a canvas paints exactly as their DOM surface would:
  * plain fills, corners and an outline. Shadows, blurs, blends and filters need DOM. */
 function rasterStyle(item) {
-  if (item?.kind !== 'shape' || item.runtimeRole || !RECTANGLES.has(item.shapeType) || item.visualStyle === 'sketch' || !hasAdvancedStyle(item)) return null;
+  if (item?.kind !== 'shape' || hasCustomShapeRole(item) || !RECTANGLES.has(item.shapeType) || item.visualStyle === 'sketch' || !hasAdvancedStyle(item)) return null;
   const style = readObjectStyle(item);
   if (style.effects.some(effect => effect.enabled) || style.blendMode !== 'normal' || !filtersEqualDefault(style.filters) || style.customCss) return null;
   if (style.fills.some(fill => fill.visible && (fill.blendMode !== 'normal' || !FILLS.has(fill.type)))) return null;

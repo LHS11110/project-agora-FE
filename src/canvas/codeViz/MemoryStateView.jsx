@@ -3,13 +3,13 @@ import { useUiLocale } from '../../i18n/useUiLocale.js';
 
 export default function MemoryStateView({ language = 'python', frames = [], heap = [] }) {
   useUiLocale();
-  const stackTitle = language === 'java'
+  const stackTitle = language === 'rust' ? ui('스택 · 소유권 (코드 분석)') : language === 'java'
     ? ui('JVM 스택 프레임 & 변수')
     : language === 'cpp'
       ? ui('스택 메모리 (Stack Frames)')
       : ui('콜스택 & 변수 상태');
 
-  const heapTitle = language === 'java'
+  const heapTitle = language === 'rust' ? ui('힙 · 논리 참조 (추정)') : language === 'java'
     ? ui('JVM 힙 객체 (Heap)')
     : language === 'cpp'
       ? ui('동적 힙 메모리 (Heap)')

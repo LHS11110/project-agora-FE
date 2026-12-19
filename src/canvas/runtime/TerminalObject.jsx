@@ -6,6 +6,7 @@ import {ui} from '../../i18n/locale.js';
 import {useUiLocale} from '../../i18n/useUiLocale.js';
 import TerminalTitle from './TerminalTitle.jsx';
 import './terminal.css';
+import {useLiveContent} from '../content/LiveContentContext.js';
 import {objectFontSize,MIN_OBJECT_FONT_SIZE,MAX_OBJECT_FONT_SIZE} from '../objectSize.js';
 import {correctTerminalCoordinates} from './terminalCoordinates.js';
 
@@ -15,6 +16,14 @@ import {correctTerminalCoordinates} from './terminalCoordinates.js';
   const [state,setState]=useState('disconnected'),[error,setError]=useState(''),[account,setAccount]=useState(null);
  const fontSize=Math.max(MIN_OBJECT_FONT_SIZE,Math.min(MAX_OBJECT_FONT_SIZE,objectFontSize(item)));
  useEffect(()=>{const s=session.current;if(s&&s.term.options.fontSize!==fontSize){s.term.options.fontSize=fontSize;s.fit.fit();}},[fontSize]);
+ // The session belongs to this DOM: while there is one, the object stays DOM, selected or
+ // not and in view or not. Without one the GPU draws it (gpuObjectStore.js).
+ const {activate,deactivate}=useLiveContent(id,`terminal:${id}`),holding=useRef(false);
+ useEffect(()=>{
+  if(state==='disconnected'){if(holding.current){holding.current=false;deactivate();}}
+  else if(!holding.current){holding.current=true;activate();}
+ },[state,activate,deactivate]);
+ useEffect(()=>()=>{if(holding.current){holding.current=false;deactivate();}},[deactivate]);
  const mounted=useRef(true);
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
  const disconnect=async(closeRemote=true)=>{

@@ -669,8 +669,7 @@ export function useCanvasStageInteractions(options) {
       });
       if (!created.item) return;
       const id = createId();
-      if (!addItem(id, created.item)) setToast(created.errorToast);
-      else {
+      if (addItem(id, created.item, created.errorToast)) {
         setActiveTool('select');
         if (created.startEditing) startEditing(id);
         else if (created.selectAfterCreate) selectItems([id]);

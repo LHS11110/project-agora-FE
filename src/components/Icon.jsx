@@ -83,6 +83,7 @@ const paths = {
   download: <><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/></>,
   assembler: <><path d="M4 20V10l5 3v-3l5 3V6h6v14Z"/><path d="M16 9h2M16 12.5h2M8 17h.01M12 17h.01"/></>,
   conveyor: <><rect x="2.5" y="9" width="19" height="6" rx="3"/><circle cx="5.5" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/><path d="M9 12h6M13 10l2 2-2 2M7 6h4v3M7 18v-3"/></>,
+  archive: <><rect x="2" y="4" width="20" height="5" rx="1"/><path d="M4 9v10q0 1 1 1h14q1 0 1-1V9M9 13h6"/></>,
   placer: <><rect x="3" y="3" width="18" height="18" rx="2.5" strokeDasharray="3 2.4"/><rect x="6.5" y="7" width="4.5" height="4" rx=".8"/><rect x="13" y="7" width="4.5" height="4" rx=".8"/><rect x="6.5" y="13.5" width="4.5" height="4" rx=".8"/></>,
   mcp: <><circle cx="6.5" cy="7" r="2.5"/><circle cx="17.5" cy="7" r="2.5"/><circle cx="12" cy="17.5" r="2.5"/><path d="M8.5 8.8 11 15M15.5 8.8 13 15M9 7h6"/></>,
   cube3d: <><path d="M12 2.8 20 7.2v9.6L12 21.2 4 16.8V7.2Z"/><path d="M4 7.2 12 11.6l8-4.4M12 11.6v9.6"/></>,

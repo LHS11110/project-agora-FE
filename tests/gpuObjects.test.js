@@ -62,8 +62,10 @@ test('moving an object keeps its capture; changing its content or size drops it'
 test('objects that never hold still stay in the DOM', () => {
   assert.equal(canUseGpuObject(note), true);
   assert.equal(canUseGpuObject({ kind: 'table' }), true);
-  for (const item of [{ kind: 'shape', runtimeRole: 'terminal' }, { kind: 'shape', runtimeRole: 'timer', timerDeadline: 5 }, { kind: 'code', language: 'html', code: 'x' },
-    { kind: 'link', mediaType: 'youtube' }, { kind: 'link', mediaType: 'video' }, { kind: 'shape', runtimeRole: 'output', runtimeState: { running: true } },
+  // At rest these are pictures; the page keeps them in DOM while they run.
+  for (const item of [{ kind: 'shape', runtimeRole: 'terminal' }, { kind: 'shape', runtimeRole: 'conveyor' }, { kind: 'link', mediaType: 'youtube' }, { kind: 'code', language: 'html', code: '<h1>x</h1>' }]) assert.equal(canUseGpuObject(item), true, JSON.stringify(item));
+  for (const item of [{ kind: 'shape', runtimeRole: 'timer', timerDeadline: 5 }, { kind: 'code', language: 'html', code: '<script>1</script>' },
+    { kind: 'link', mediaType: 'video' }, { kind: 'shape', runtimeRole: 'output', runtimeState: { running: true } },
     { kind: 'shape', shapeType: 'rectangle' }, stroke(), { kind: 'connector' }]) assert.equal(canUseGpuObject(item), false, JSON.stringify(item));
 });
 

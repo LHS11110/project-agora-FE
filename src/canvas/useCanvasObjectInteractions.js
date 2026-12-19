@@ -33,7 +33,7 @@ export function useCanvasObjectInteractions(options) {
   const {
     activeTool, frameMemberIds=()=>[], canWriteItem = () => true, snapToGrid=false, gridSpacing=BASE_GRID_INTERVAL,
     alignmentGuides = false, guideStore = null, getCameraScale = () => 1,
-    addItem,
+    addItem, assemblyController,
     boardRef,
     boardSize,
     clearPeerItemGeometryBroadcast,
@@ -89,7 +89,9 @@ export function useCanvasObjectInteractions(options) {
       event.preventDefault(); event.stopPropagation();
       if (!connectionStartId) { setConnectionStartId(id); setToast(CONNECT_PROMPT); return; }
       if (connectionStartId === id) { setConnectionStartId(null); return; }
-      if (itemsRef.current[connectionStartId] && itemsRef.current[id]) addItem(createId(), { ...connectorDraft(connectionStartId, id, itemsRef.current, boardSize, { ...connectorStyle, waypoints: getConnectionWaypoints() }), permission });
+      if (itemsRef.current[connectionStartId] && itemsRef.current[id] && addItem(createId(), { ...connectorDraft(connectionStartId, id, itemsRef.current, boardSize, { ...connectorStyle, waypoints: getConnectionWaypoints() }), permission })) {
+        assemblyController?.connected(connectionStartId, id);
+      }
       setConnectionStartId(null); setActiveTool('select'); return;
     }
     const key = String(id);
@@ -133,6 +135,10 @@ export function useCanvasObjectInteractions(options) {
     const touchStart = event.pointerType !== 'mouse' || !alreadySelected ? { x: event.clientX, y: event.clientY, threshold: event.pointerType !== 'mouse' ? 7 : PRESS_DRAG_THRESHOLD_PX } : null;
     // A frame that may move carries its members; members that may not move stay put.
     const moveTargets=new Set(targetIds);for(const targetId of targetIds)if(itemsRef.current[targetId]?.kind==='frame'&&movable(itemsRef.current[targetId]))for(const memberId of frameMemberIds(targetId))moveTargets.add(memberId);
+    for (const targetId of targetIds) {
+      if (!movable(itemsRef.current[targetId])) continue;
+      for (const member of assemblyController?.members?.(targetId) || []) moveTargets.add(member);
+    }
     const movableIds = [...moveTargets].filter(targetId => movable(itemsRef.current[targetId]));
     if (movableIds.length < moveTargets.size && [...moveTargets].some(targetId => itemsRef.current[targetId] && itemsRef.current[targetId].kind !== 'connector' && !movable(itemsRef.current[targetId]))) setToast(OBJECT_LOCK_MESSAGE);
     if (!movableIds.length || !beginObjectMove(movableIds)) return;
@@ -477,6 +483,9 @@ export function useCanvasObjectInteractions(options) {
       // What was committed: a fast preview is applied only on pointerup.
       const kept = event?.type === 'pointerup' || !drag.fastPreview ? drag.lastMove : null;
       liveMove?.end(kept?.dx || 0, kept?.dy || 0, cancelled || accepted === false || !(kept?.dx || kept?.dy));
+      if (event?.type === 'pointerup' && accepted !== false && movedIds.length === 1 && (kept?.dx || kept?.dy)) {
+        assemblyController?.drop(movedIds[0], pointerPosition(event));
+      }
       refreshSpatialIndex(movedIds.length ? movedIds : undefined);
       return;
     }

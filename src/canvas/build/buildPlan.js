@@ -13,7 +13,7 @@ const EXTENSIONS = {
 const ALIASES = { python: ['pyw'], javascript: ['mjs', 'cjs'], c: ['h'], cpp: ['cc', 'cxx', 'h', 'hh', 'hpp', 'hxx'], html: ['htm'], yaml: ['yml'] };
 const KNOWN = new Set([...Object.values(EXTENSIONS), ...Object.values(ALIASES).flat()]);
 /** Files that say what to install, by name whatever their language. */
-export const PACKAGE_FILES = ['requirements.txt', 'package.json', 'packages.txt'];
+export const PACKAGE_FILES = ['requirements.txt', 'package.json', 'packages.txt', 'Cargo.toml', 'Cargo.lock'];
 
 const extensionOf = name => /\.([A-Za-z0-9]+)$/.exec(name)?.[1].toLowerCase() || '';
 
@@ -31,7 +31,19 @@ export function codeFileName(item) {
 
 const isHeader = name => ['h', 'hh', 'hpp', 'hxx'].includes(extensionOf(name));
 const withoutComments = code => code.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ');
+const withoutRustStringsAndComments = code => code.replace(
+  /r(#*)"[\s\S]*?"\1|"(?:\\.|[^"\\])*"|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
+  token => token.replace(/[^\n]/g, ' '),
+);
+const rustModuleRefs = code => {
+  const refs = new Set();
+  for (const [, name] of withoutRustStringsAndComments(code).matchAll(/\b(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+([A-Za-z_]\w*)\s*;/g)) {
+    refs.add(name);
+  }
+  return refs;
+};
 const MAIN = {
+  rust: code => /\bfn\s+main\s*\(/.test(withoutRustStringsAndComments(code)),
   c: code => /\bmain\s*\([^;{]*\)\s*\{/.test(withoutComments(code)),
   cpp: code => /\bmain\s*\([^;{]*\)\s*(?:->\s*int\s*)?(?:try\s*)?\{/.test(withoutComments(code)),
   java: code => /\bstatic\b[\w\s]*\bvoid\s+main\s*\(/.test(withoutComments(code)),
@@ -54,6 +66,7 @@ const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Whether `code` takes in the file `name` itself, which then is a module rather than something to run. */
 function uses(language, code, name) {
   const stem = escape(name.replace(/\.[^.]+$/, ''));
+  if (language === 'rust') return new RegExp(`\\b(?:pub(?:\\s*\\([^)]*\\))?\\s+)?mod\\s+${stem}\\s*;`).test(withoutRustStringsAndComments(code));
   if (language === 'python') return new RegExp(`^\\s*(?:import\\s+(?:[\\w.]+\\s*,\\s*)*${stem}\\b|from\\s+${stem}\\b)`, 'm').test(code);
   if (language === 'javascript') return new RegExp(`(?:require\\(|from|import)\\s*\\(?\\s*['"]\\./${stem}(?:\\.[cm]?js)?['"]`).test(code);
   if (language === 'bash') return new RegExp(`(?:^|[;&|\\s])(?:source|\\.|bash|sh)\\s+["']?(?:\\./)?${escape(name)}\\b`, 'm').test(code);
@@ -138,6 +151,23 @@ export function planBuild(items, members, connectors) {
   }
   if (cannotOrder) { for (const entry of own) add(entry, 'file'); return fail(cannotOrder); }
   const connected = new Set(flows.flat()), runnable = entry => runtimeLanguages.has(entry.language) && !PACKAGE_FILES.includes(entry.name) && !isHeader(entry.name);
+  const hasCargo = own.some(entry => entry.name === 'Cargo.toml');
+  // Collect Rust files reachable via `mod foo;` / `pub mod foo;` from main files (or lib.rs in Cargo projects).
+  const rustByStem = new Map();
+  for (const entry of own) if (entry.language === 'rust') rustByStem.set(entry.name.replace(/\.[^.]+$/, ''), entry);
+  const rustModules = new Set();
+  const rustQueue = own.filter(entry => entry.language === 'rust' && (MAIN.rust(entry.code) || (hasCargo && entry.name === 'lib.rs')));
+  const rustVisited = new Set(rustQueue.map(entry => entry.id));
+  while (rustQueue.length) {
+    const current = rustQueue.shift();
+    for (const ref of rustModuleRefs(current.code)) {
+      const target = rustByStem.get(ref);
+      if (!target || rustVisited.has(target.id)) continue;
+      rustVisited.add(target.id);
+      if (!MAIN.rust(target.code)) rustModules.add(target.id);
+      rustQueue.push(target);
+    }
+  }
   const running = new Map();
   for (const { codeId, outputIds } of order) {
     const entry = own.find(({ id }) => id === codeId);
@@ -146,13 +176,20 @@ export function planBuild(items, members, connectors) {
     if (!starting.length && !connected.has(codeId) && own.some(other => other.id !== codeId && other.language === entry.language && uses(other.language, other.code, entry.name))) continue;
     running.set(codeId, { ...entry, outputIds });
   }
-  for (const entry of own) if (!running.has(entry.id)) add(entry, PACKAGE_FILES.includes(entry.name) ? 'packages' : 'file');
+  for (const entry of own) if (!running.has(entry.id)) {
+    const isRustMod = entry.language === 'rust' && (rustModules.has(entry.id) || (hasCargo && entry.name === 'lib.rs'));
+    add(entry, PACKAGE_FILES.includes(entry.name) ? 'packages' : isRustMod ? 'library' : 'file');
+  }
 
   const sequence = [...running.values()];
   for (const [index, entry] of sequence.entries()) {
     const compiled = isCompiled(entry.language);
     if (compiled && !MAIN[entry.language](entry.code)) {
       if (entry.language === 'lean4') { add(entry, 'check'); continue; }
+      if (entry.language === 'rust') {
+        if (rustModules.has(entry.id) || (hasCargo && entry.name === 'lib.rs')) { add(entry, 'library'); continue; }
+        return fail('{v0}: Rust 실행 코드에 fn main()이 필요합니다.', { v0: entry.name });
+      }
       const later = sequence.slice(index + 1).some(other => other.language === entry.language && MAIN[entry.language](other.code));
       if (!later) return fail('{v0}: main이 없어 실행 파일로 만들 수 없습니다. 이미지에서는 C·C++·Java 코드가 main부터 실행됩니다.', { v0: entry.name });
       if (entry.language === 'java' && !javaClass(entry.code)) return fail('{v0}: Java 코드에는 클래스가 필요합니다.', { v0: entry.name });
@@ -162,7 +199,7 @@ export function planBuild(items, members, connectors) {
     plan.steps.push(entry);
     add(entry, 'step');
   }
-  if (!plan.steps.length) return fail(plan.entries.some(({ role }) => role === 'check') ? '실행할 코드가 없습니다. Lean 코드에는 main 정의가 필요합니다.' : '실행할 코드가 없습니다. Python, JavaScript, Bash, C, C++, Java 또는 Lean 코드를 넣으세요.');
+  if (!plan.steps.length) return fail(plan.entries.some(({ role }) => role === 'check') ? '실행할 코드가 없습니다. Lean 코드에는 main 정의가 필요합니다.' : '실행할 코드가 없습니다. Python, JavaScript, Bash, C, C++, Rust, Java 또는 Lean 코드를 넣으세요.');
   if (plan.steps.length > MAX_BUILD_STEPS) return fail('한 번에 실행할 코드 객체는 32개 이하여야 합니다.');
 
   const written = new Map();

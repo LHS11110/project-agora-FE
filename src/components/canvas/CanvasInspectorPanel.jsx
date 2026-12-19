@@ -30,7 +30,10 @@ import ShapeFillControls from '../../canvas/ShapeFillControls.jsx';
 import ConnectorPointControls from './ConnectorPointControls.jsx';
 import './inspector-actions.css';
 import ContentRenderControls from '../../canvas/content/ContentRenderControls.jsx';
-import { isTextContent, contentMode } from '../../canvas/content/contentPresentation.js';
+import { isTextContent, contentMode, contentSource } from '../../canvas/content/contentPresentation.js';
+import { isAgentRulesObject } from '../../canvas/agentRules/agentRulesModel.js';
+import { hasCustomShapeRole } from '../../canvas/shapeRole.js';
+import { isCodeVizObject, normalizeVizLanguage } from '../../canvas/codeViz/codeVizModel.js';
 import ConnectorLabelControls from './ConnectorLabelControls.jsx';
 import ConnectorEndpointInfo from './ConnectorEndpointInfo.jsx';
 import PenStyleControls from '../../canvas/PenStyleControls.jsx';
@@ -65,6 +68,7 @@ const InspectorBody = memo(function CanvasInspectorPanel({
   updateContentSetting,
   updateChartItem,
   onOpenAgentRulesInIde,
+  onOpenCodeVizInIde,
   changeSelectionGroup,
   changeStrokeWidth,
   eraserWidth,
@@ -161,7 +165,7 @@ const InspectorBody = memo(function CanvasInspectorPanel({
   };
   const hasSelection = activeTool === 'select' && selectedObjectIds.length > 0;
   useEffect(() => { if (!hasSelection) setShowEnvInSelection(false); }, [hasSelection]);
-  const selectedShapes = useMemo(() => (hasSelection ? selectedObjectIds.map(id => [id, items[id]]).filter(([, item]) => item?.kind === 'shape' && !item.runtimeRole) : []), [hasSelection, selectedObjectIds, items]);
+  const selectedShapes = useMemo(() => (hasSelection ? selectedObjectIds.map(id => [id, items[id]]).filter(([, item]) => item?.kind === 'shape' && !hasCustomShapeRole(item)) : []), [hasSelection, selectedObjectIds, items]);
   const selectedShapeIds = useMemo(() => selectedShapes.map(([id]) => id), [selectedShapes]);
   const editableShape = selectedShapeIds.length > 0 ? selectedShapes[0][1] : null;
   const nonArrowShapeIds = useMemo(() => selectedShapes.filter(([, item]) => item.shapeType !== 'arrow').map(([id]) => id), [selectedShapes]);
@@ -214,7 +218,7 @@ const InspectorBody = memo(function CanvasInspectorPanel({
     : !hasSelection
     ? ui('환경 설정')
     : selectedObjectIds.length === 1
-    ? ui(selectedItem?.runtimeRole === 'agent-rules' ? '에이전트 규칙 편집' : selectedItem?.runtimeRole === 'code-viz' ? '코드 시각화 편집' : (KIND_EDIT_LABELS[selectedItem?.kind] || '객체 편집'))
+    ? ui(isAgentRulesObject(selectedItem) ? '에이전트 규칙 편집' : isCodeVizObject(selectedItem) ? '코드 시각화 편집' : (KIND_EDIT_LABELS[selectedItem?.kind] || '객체 편집'))
     : ui('객체 {count}개 편집', { count: selectedObjectIds.length });
   const envSections = <>
     <details className="inspector-section inspector-timer-section" open={timerOpen} onToggle={handleTimerToggle}>
@@ -257,6 +261,7 @@ const InspectorBody = memo(function CanvasInspectorPanel({
           {selectedObjectIds.length === 1 && selectedItem && <button type="button" className="inspector-secondary-action" disabled={!canWriteItem(selectedItem)} onClick={() => onOpenComments(primarySelectedItemId)}><Icon name="chat" size={14} /><span>{ui('객체 댓글')}</span></button>}
           {selectedItem?.runtimeRole === 'ide' && <section className="inspector-section"><strong className="inspector-label">{ui('VM IDE 객체')}</strong><p className="inspector-hint">{ui('캔버스 VM의 /workspace 디렉터리를 탐색하고 파일을 스테이징 영역에 올려 Yjs로 실시간 공동 편집할 수 있습니다.')}</p><p className="inspector-hint">{ui('비활성 상태에서는 WebGPU로 렌더링되며, 미사용 파일은 유휴 시간이 지나면 자동 저장 후 스테이징에서 내려갑니다.')}</p></section>}
           {(['network-switch', 'network-router', 'network-lb', 'network-acl'].includes(selectedItem?.runtimeRole)) && <section className="inspector-section"><strong className="inspector-label">{ui('가상 네트워크')}</strong><p className="inspector-hint">{ui('연결 도구로 컨테이너·라우터·로드 밸런서를 스위치에 이으세요. ACL은 스위치와 객체 사이에 두고 양쪽과 각각 연결합니다. 로드 밸런서와 컨테이너를 이으면 그 컨테이너가 백엔드가 됩니다.')}</p><p className="inspector-hint">{ui('스위치에 연결된 컨테이너는 다음 시작부터 자기 네트워크 네임스페이스에서 실행되고, 같은 네트워크의 다른 객체 이름으로 서로를 찾을 수 있습니다.')}</p></section>}
+          {(selectedItem?.runtimeRole === "storage-bin" || activeTool === "storage-bin") && <section className="inspector-section"><strong className="inspector-label">{ui("보관함")}</strong><p className="inspector-hint">{ui("보관함에서 벨트 A → 벨트 B 순서로 연결하세요. 컨테이너에 연결하면 도착한 객체가 컨테이너와 함께 움직입니다.")}</p></section>}
           {(['assembler', 'conveyor', 'placer'].includes(selectedItem?.runtimeRole)) && <section className="inspector-section"><strong className="inspector-label">{ui('생성·배치 자동화')}</strong><p className="inspector-hint">{ui('조립 객체 → 컨베이어 벨트 → 배치 객체 순서로 연결 도구로 이으세요. 조립 객체에 주문을 넣으면 MCP 에이전트가 코드 객체를 만들고, 승인하면 벨트를 따라 배치 객체의 다음 칸으로 옮겨집니다.')}</p><p className="inspector-hint">{ui('벨트는 긴 쪽을 따라 움직입니다. 세로로 두거나 회전해도 경로에 맞춰 방향을 정합니다.')}</p></section>}
           {(['kube-deployment', 'kube-service', 'kube-pod'].includes(selectedItem?.runtimeRole)) && <section className="inspector-section"><strong className="inspector-label">{ui('Kubernetes 배포')}</strong><p className="inspector-hint">{ui('연결 도구로 이미지 객체를 Deployment나 Pod에, Service를 Deployment나 Pod에 이으세요. 배포를 누르면 실제 클러스터에서 실행되고 Pod 상태가 객체에 표시됩니다.')}</p><p className="inspector-hint">{ui('같은 캔버스의 Pod끼리는 서비스 이름으로 접속합니다. 다른 캔버스와 인터넷에는 연결되지 않습니다.')}</p></section>}
           {(['container', 'container-image'].includes(selectedItem?.runtimeRole)) && <section className="inspector-section"><strong className="inspector-label">{ui('컨테이너 환경')}</strong><p className="inspector-hint">{ui('연결 도구로 이미지 객체와 컨테이너 객체를 이으세요. 빈 컨테이너는 시작할 때 연결된 이미지로 환경을 구축합니다.')}</p><p className="inspector-hint">{ui('컨테이너는 이 캔버스의 VM 안에서만 실행되며 VM 리소스와 디스크를 함께 씁니다. 실행 중인 컨테이너가 있으면 VM은 꺼지지 않으며, 유지 시간은 실행 환경 설정에서 바꿀 수 있습니다.')}</p></section>}
@@ -268,8 +273,25 @@ const InspectorBody = memo(function CanvasInspectorPanel({
             {selectedItem?.kind === 'chart' && <ChartControls key={primarySelectedItemId} item={selectedItem} onChange={patch => updateChartItem(primarySelectedItemId, patch)} />}
             {selectedItem?.runtimeRole === 'graph' && <GraphInspectorControls key={primarySelectedItemId} item={selectedItem} onChange={patch => updateChartItem(primarySelectedItemId, patch)} />}
             {selectedItem?.runtimeRole === 'cad-3d' && <CadInspectorControls key={primarySelectedItemId} item={selectedItem} onChange={patch => updateChartItem(primarySelectedItemId, patch)} />}
-            {selectedItem?.runtimeRole === 'agent-rules' && <AgentRulesInspectorControls key={primarySelectedItemId} id={primarySelectedItemId} item={selectedItem} onChange={patch => updateChartItem(primarySelectedItemId, patch)} onOpenInIde={onOpenAgentRulesInIde} />}
-            {selectedItem?.runtimeRole === 'code-viz' && <CodeVizInspectorControls key={primarySelectedItemId} item={selectedItem} onChange={patch => updateChartItem(primarySelectedItemId, patch)} />}
+            {isAgentRulesObject(selectedItem) && <AgentRulesInspectorControls key={primarySelectedItemId} id={primarySelectedItemId} item={selectedItem} onChange={patch => updateChartItem(primarySelectedItemId, patch)} onOpenInIde={onOpenAgentRulesInIde} />}
+            {isCodeVizObject(selectedItem) && <CodeVizInspectorControls key={primarySelectedItemId} item={selectedItem} onChange={patch => updateChartItem(primarySelectedItemId, patch)} onOpenInIde={onOpenCodeVizInIde} />}
+            {onOpenCodeVizInIde && selectedObjectIds.length === 1 && isTextContent(selectedItem) && contentMode(selectedItem) === 'code' && ['python', 'py', 'cpp', 'c++', 'rust', 'rs', 'java', 'lean4', 'lean'].includes(String(selectedItem.language || '').toLowerCase()) && (
+              <section className="inspector-section">
+                <strong className="inspector-label">{ui('한 줄 실행 · 시각화')}</strong>
+                <button
+                  type="button"
+                  className="inspector-secondary-action"
+                  onClick={() => onOpenCodeVizInIde({
+                    language: normalizeVizLanguage(selectedItem.language),
+                    code: contentSource(selectedItem),
+                    step: 0,
+                  })}
+                >
+                  <Icon name="dockRight" size={14} />
+                  <span>{ui('IDE 우측 시각화 패널에서 열기')}</span>
+                </button>
+              </section>
+            )}
             {portfolioActions && <PortfolioControls frameControls={frameControls} canExecuteItem={canExecuteItem} items={items} selectedIds={selectedObjectIds} canWriteItem={canWriteItem} frames={portfolioFrames} actions={portfolioActions} viewing={portfolioViewing} activeTool={activeTool} />}
             {showBatchCornerControls && <ObjectCornerControls item={selectedItem || items[cornerState.targetIds[0]]} value={cornerState.value} count={cornerState.targetIds.length} onChange={value => updateObjectCornerStyle(cornerState.targetIds, value)} />}
             {selectedItem?.kind === 'user-group' && <UserGroupControls key={primarySelectedItemId} item={selectedItem} token={token} user={user} canvasParticipants={canvasParticipants} settings={settings} onChange={patch => updateUserGroup(primarySelectedItemId, patch)} />}

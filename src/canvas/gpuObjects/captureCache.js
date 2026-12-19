@@ -1,6 +1,10 @@
+import { isFlow } from '../flow/model.js';
 import { hasFrameControls } from '../portfolio/frameModel.js';
 import { objectContentView } from '../objectContentCache.js';
 import { encodeInSlices } from './domSnapshot.js';
+import { isAgentRulesObject } from '../agentRules/agentRulesModel.js';
+import { isHtmlContent } from '../content/contentPresentation.js';
+import { isCodeVizObject } from '../codeViz/codeVizModel.js';
 
 // Captures kept between visits. Every visit used to capture every object again, and
 // until an object's capture arrived the GPU drew a stand-in for it: opening a canvas
@@ -32,7 +36,9 @@ const redrawn = item => (item.runtimeRole ? REDRAWN_ROLES.has(item.runtimeRole) 
 export function keepable(item) {
   if (!item) return false;
   if (redrawn(item)) return true;
-  if (!KEPT_KINDS.has(item.kind) || item.runtimeRole) return false;
+  // What is connected to a page may have changed since.
+  if (isHtmlContent(item)) return false;
+  if (!KEPT_KINDS.has(item.kind) || item.runtimeRole || isFlow(item) || isAgentRulesObject(item) || isCodeVizObject(item)) return false;
   return !(item.kind === 'link' && item.mediaType && item.mediaType !== 'link');
 }
 

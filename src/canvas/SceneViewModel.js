@@ -10,7 +10,9 @@ import { isRasterImage, isVectorItem, needsVectorDom } from './vectorHitTest.js'
 import { canUseGpuObject, gpuObjectProxy } from './gpuObjects/gpuObjectStore.js';
 import { loadingProxy } from './sceneRepresentation.js';
 import { connectorGeometry } from '../components/connectorGeometry.js';
+import { hasCustomShapeRole } from './shapeRole.js';
 
+const NO_LABELS=itemSnapshot({});
 function sameTuples(before,after){
  if(before===after)return true;
  if(!before||!after||before.length!==after.length)return false;
@@ -40,12 +42,16 @@ export default class SceneViewModel {
    * the GPU draws every object it can ({paint, handover}: see gpuOnlyMode below):
    * `domIds` are then the objects with DOM in the scene, and of those only `paint`
    * (and `handover` until its new capture is on screen) show it; the rest are
-   * invisible shells carrying handles and controls.
+   * invisible shells carrying handles and controls. `labels` (connectorLabels.js) holds
+   * the captured connector labels; without it they are DOM.
    */
   update(entries,items,world,scale,domIds,selected,routingRevision=0,index=null,quality='high',gpu=null,only=null){
     const gpuEntries=gpu?.getSnapshot()||null,gpuBefore=this.gpuEntries||null;this.gpu=gpu;this.gpuEntries=gpuEntries;
     const onlyKey=only?(only.exact?'E:':'')+[...only.paint].join('|')+'#'+[...only.handover].join('|'):'';
-    if(onlyKey!==this.onlyKey){for(const id of [...(this.only?.paint||[]),...(this.only?.handover||[]),...(only?.paint||[]),...(only?.handover||[])])(this.onlyDirty||=new Set()).add(id);if(Boolean(only)!==Boolean(this.only))this.entries=null;}
+    if(onlyKey!==this.onlyKey){for(const id of [...(this.only?.paint||[]),...(this.only?.handover||[]),...(only?.paint||[]),...(only?.handover||[])])(this.onlyDirty||=new Set()).add(id);if(Boolean(only)!==Boolean(this.only)){this.entries=null;this.representations.clear();}}
+    // (Cleared above: what waits for a capture has no picture, and without a GPU none would come.)
+    const labelVersion=only?.labels?.getSnapshot()??-1;
+    if(labelVersion!==this.labelVersion){this.labelVersion=labelVersion;for(const id of this.connectorIds)if(this.byId.get(id)?.tuple[1].label)(this.onlyDirty||=new Set()).add(id);}
     this.only=only;this.onlyKey=onlyKey;
     const locale=getLocale(),qualityChanged=this.quality!==quality||this.locale!==locale||this.drawnTheme!==this.theme;this.quality=quality;this.locale=locale;this.drawnTheme=this.theme;
     const selectionKey=[...selected].join('|'),domKey=[...domIds].join('|');
@@ -126,15 +132,32 @@ export default class SceneViewModel {
     }
     if(!append&&(this.entries!==entries || changed===null)){this.spatial=new Map(entries.map(entry=>[entry.id,entry]));}
     this.selected=selected;this.domIds=domIds;this.entries=entries;this.items=items;this.width=world.width;this.height=world.height;this.scale=scale;this.domKey=domKey;this.selectionKey=selectionKey;this.routingRevision=routingRevision;
+    this.placeLabels(world);
     this.depthLayers=[...this.layers.values()].sort((a,b)=>a.depth-b.depth);return this;
+  }
+  /** The names on connectors the GPU draws (connectorLabels.js): `labels` of each layer. */
+  placeLabels(world){
+    const labels=this.only?.labels,byDepth=new Map();
+    if(labels)for(const id of this.connectorIds){
+      const entry=this.byId.get(id),[,item,,geometry]=entry.tuple;
+      if(!item.label||this.only.paint.has(String(id))||!this.layers.get(entry.depth)?.vectors[id])continue;
+      const name=labels.place(id,item,geometry,world);if(!name)continue;
+      if(!byDepth.has(entry.depth))byDepth.set(entry.depth,{});byDepth.get(entry.depth)[name.id]=name.item;
+    }
+    const before=this.labelLayers||new Map();this.labelLayers=new Map();
+    for(const [depth,layer] of this.layers){
+      const placed=byDepth.get(depth);
+      layer.labels=placed||before.has(depth)?retainSnapshot(before.get(depth),placed||{}):NO_LABELS;
+      if(placed)this.labelLayers.set(depth,layer.labels);
+    }
   }
   entry(entry,items,world,index=null){const item=items[entry.id]||entry.item;return [entry.id,item,entry.bounds,item.kind==='connector'?connectorGeometry(item,items,world.width,world.height,index):null];}
   // Without `gpu` this is a presentation, which keeps finished animations apart.
   // GPU-only: an animation the GPU plays (gpuAnimation.js) draws the object at rest.
   animates(item){return hasRenderedAnimation(item)&&!(this.gpu&&hasSettledAnimation(item))&&!(this.only&&gpuAnimatable(item));}
   /** Whether the GPU cannot draw `item` at all, so its DOM is what shows. */
-  domOnly(item){
-    return this.animates(item)||(item.kind==='connector'&&Boolean(item.label))||!(isVectorItem(item)||isRasterImage(item)||isRasterText(item)||item.kind==='stroke'||canUseGpuObject(item));
+  domOnly(item,id){
+    return this.animates(item)||(item.kind==='connector'&&Boolean(item.label)&&(!this.only?.labels||this.only.labels.showsDom(id,item)))||!(isVectorItem(item)||isRasterImage(item)||isRasterText(item)||item.kind==='stroke'||canUseGpuObject(item));
   }
   gpuEntry(id,item,domIds,selected){
     if(!this.gpu||this.animates(item))return null;
@@ -152,7 +175,7 @@ export default class SceneViewModel {
   showsDom(id,item){
     if(!this.only)return null;
     const key=String(id);
-    if(this.only.paint.has(key)||this.domOnly(item))return true;
+    if(this.only.paint.has(key)||this.domOnly(item,key))return true;
     if(this.only.handover.has(key)){const entry=this.gpu?.get(id,item);return !entry||entry.phase!=='gpu';}
     return false;
   }
@@ -195,7 +218,7 @@ export default class SceneViewModel {
       return result;
     }
     const exactOnly=Boolean(this.only?.exact);
-    let vector=!item.runtimeRole && ['shape','connector'].includes(item.kind) || (!exactOnly && isRasterText(item) && !dom)?item:null;
+    let vector=!hasCustomShapeRole(item) && ['shape','connector'].includes(item.kind) || (!exactOnly && isRasterText(item) && !dom)?item:null;
     if(!dom && (isRasterImage(item) || (!exactOnly && proxyTier!=='full')))vector=overviewProxy(item,world,scale,this.theme);
     // GPU-only (non-exact): until its capture arrives an object shows a GPU stand-in, never its DOM.
     // Exact GPU-only mode never shows simplified preview cards; it waits for the 1:1 DOM snapshot.

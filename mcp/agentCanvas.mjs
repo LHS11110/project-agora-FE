@@ -1,3 +1,4 @@
+import { isFlow, jobs, work } from '../src/canvas/flow/model.js';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { initializeWasm } from '@automerge/automerge/slim';
@@ -9,7 +10,7 @@ import { assemblyProblem, claimOrder, isAssembler, openOrders, submitProduct } f
 import { createCanvasMcpEngine } from '../src/canvas/mcp/canvasMcpEngine.js';
 import { writeObjectVisibilityPatch } from '../src/canvas/styling/objectStyleModel.js';
 import { assertObjectOperations } from '../src/canvas/locks/objectLock.js';
-import { assertAccessOperations } from '../src/canvas/permissions/access.js';
+import { canUseItem, assertAccessOperations } from '../src/canvas/permissions/access.js';
 
 export const serviceToken = /^agora_(agent|bot)_([1-9]\d{0,9})\.[\w-]{43}$/;
 let wasm;
@@ -56,7 +57,7 @@ export function brokerCall(url, canvasId, userId, clientId, build, Socket = WebS
   });
 }
 
-export async function buildOperation(snapshot, name, args = {}, uri, passwordGrant) {
+export async function buildOperation(snapshot, name, args = {}, uri, passwordGrant, actor) {
   const canvas = name === 'canvas_context' || name === 'canvas_capture';
   if (canvas || name === 'canvas_ide_context' || name === 'canvas_ide_capture') {
     const image = name.endsWith('_capture');
@@ -111,6 +112,23 @@ export async function buildOperation(snapshot, name, args = {}, uri, passwordGra
       expected_revision: previous.__broker_revision ?? 0,
     });
   };
+  if (name === 'canvas_flow') {
+    if (!actor) throw Error('Agent identity required');
+    if (args.operation === 'list') {
+      const tasks = [], invalid = [];
+      for (const [id,item] of Object.entries(items)) {
+        if (!isFlow(item) || item.locked || !canUseItem(item, snapshot) || (args.id != null && args.id !== id)) continue;
+        try { tasks.push(...jobs(item,id,actor)); } catch { invalid.push(id); }
+      }
+      return { result: { actor, tasks, invalid } };
+    }
+    const flow = work(items[args.id], args, actor, randomUUID());
+    patch(args.id, { text: JSON.stringify(flow) });
+    assertAccessOperations(items, operations, snapshot);
+    assertObjectOperations(items, operations);
+    const { state, claim } = flow.nodes.find(n => n.id === args.node);
+    return { result: { state, claim }, message: { type: 'canvas_ops', request_count: snapshot.accepted_count + 1, operations } };
+  }
   if (name === 'canvas_assembly') {
     if (args.operation === 'list') {
       const ids = args.id != null ? [String(args.id)] : Object.keys(items);
@@ -202,7 +220,7 @@ export function createAgentApi({ apiBaseUrl = process.env.AGORA_API_BASE_URL, ca
     }
     wasm ??= readFile(new URL(import.meta.resolve('@automerge/automerge/automerge.wasm'))).then(bytes => initializeWasm(bytes));
     await wasm;
-    return brokerCall(url, canvasId, identity[2], clientId, snapshot => buildOperation(snapshot, name, args, uri, access.canvas_password_token));
+    return brokerCall(url, canvasId, identity[2], clientId, snapshot => buildOperation(snapshot, name, args, uri, access.canvas_password_token, identity[1] + '_' + identity[2]));
   }
   return { callTool: run, readResource: uri => run(null, {}, uri) };
 }

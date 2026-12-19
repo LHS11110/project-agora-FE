@@ -44,14 +44,18 @@ export function transitPoint(transit, now, world = CANVAS_SPACE) {
 /**
  * `groups`: MoveGroups; `gpu()`: whether the GPU draws objects now; `scene()`: the element
  * holding object DOM. `update(items)` after each change of the items. `riders(ids)` hears
- * which riding objects need DOM to be moved (a code raster has none while it rests), or null.
+ * which objects need DOM now, or null: riding ones moved by their DOM (a code raster has
+ * none while it rests), and the belts under a ride, whose surface runs (the GPU draws a
+ * belt at rest).
  */
 export function createTransitPlayer({ groups, gpu = () => false, scene = () => null, riders = () => {}, now = () => Date.now(), request = fn => requestAnimationFrame(fn), cancel = id => cancelAnimationFrame(id), world = CANVAS_SPACE }) {
   const subset = new ItemSubset(activeTransit);
   const playing = new Map();
   let frame = 0, items = {}, told = '';
   const tell = () => {
-    const ids = [...playing].filter(([, entry]) => !entry.grouped).map(([id]) => id).sort(), key = ids.join('|');
+    const needed = new Set([...playing].filter(([, entry]) => !entry.grouped).map(([id]) => id));
+    if (gpu()) for (const entry of playing.values()) for (const belt of entry.transit.via || []) if (items[belt]) needed.add(belt);
+    const ids = [...needed].sort(), key = ids.join('|');
     if (key === told) return;
     told = key;
     riders(ids.length ? new Set(ids) : null);

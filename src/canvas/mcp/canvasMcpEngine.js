@@ -1,3 +1,4 @@
+import { isFlow, newFlow } from '../flow/model.js';
 import { CANVAS_SPACE } from '../canvasSpace.js';
 import { MAX_WAYPOINTS, encodeWaypoints } from '../connectors/waypoints.js';
 import { isBlueprintCode } from '../runtime/blueprintGraph.js';
@@ -11,6 +12,7 @@ import {
 } from '../agentRules/agentRulesFormats.js';
 import {
   DEFAULT_AGENT_RULES_ROOT,
+  buildAgentRulesPatch,
   createRuleFolder,
   deleteRuleEntry,
   describeRuleEntry,
@@ -18,13 +20,13 @@ import {
   isAgentRulesObject,
   joinRulePath,
   newAgentRulesObject,
-  normalizeAgentRulesFiles,
   normalizeRulePath,
+  readAgentRulesData,
   renameRuleEntry,
   searchRuleFiles,
   upsertRuleFile,
 } from '../agentRules/agentRulesModel.js';
-import { newCodeVizObject } from '../codeViz/codeVizModel.js';
+import { buildCodeVizPatch, isCodeVizObject, newCodeVizObject, readCodeVizData } from '../codeViz/codeVizModel.js';
 import {
   CANVAS_MCP_RESOURCES,
   CANVAS_MCP_TOOLS,
@@ -42,22 +44,34 @@ const DEFAULT_CREATE_FIELDS = Object.freeze({
   chart: { chartType: 'bar', title: 'Chart', columns: ['Label', 'Value'], rows: [['A', '10'], ['B', '20']], x: 240, y: 180, width: 420, height: 280 },
   value: { valueType: 'real', valueNumber: 0, valueMin: 0, valueMax: 100, valueStep: 1, x: 240, y: 180, width: 240, height: 120 },
   terminal: { kind: 'shape', shapeType: 'rectangle', runtimeRole: 'terminal', x: 240, y: 180, width: 672, height: 400 },
-  'agent-rules': { kind: 'shape', shapeType: 'rectangle', runtimeRole: 'agent-rules', ...newAgentRulesObject(), x: 220, y: 160, width: 928, height: 440 },
-  'code-viz': { kind: 'shape', shapeType: 'rectangle', runtimeRole: 'code-viz', ...newCodeVizObject(), x: 200, y: 150, width: 992, height: 480 },
+  'agent-flow': { ...newFlow(), x: 220, y: 160, width: 896, height: 540 },
+  'agent-rules': { kind: 'shape', shapeType: 'rectangle', ...newAgentRulesObject(), x: 220, y: 160, width: 928, height: 440 },
+  'code-viz': { kind: 'shape', shapeType: 'rectangle', ...newCodeVizObject(), x: 200, y: 150, width: 992, height: 480 },
 });
+
+function effectiveRoleOf(item) {
+  if (item?.runtimeRole) return item.runtimeRole;
+  if (isFlow(item)) return 'agent-flow';
+  if (isAgentRulesObject(item)) return 'agent-rules';
+  if (isCodeVizObject(item)) return 'code-viz';
+  return '';
+}
 
 function summarizeObject(id, item, exported) {
   const source = exported || item || {};
+  const role = effectiveRoleOf(item);
+  const rulesMeta = isAgentRulesObject(item) ? readAgentRulesData(item) : null;
+  const vizMeta = isCodeVizObject(item) ? readCodeVizData(item) : null;
   return {
     id,
     kind: item?.kind || source.kind,
-    ...(item?.runtimeRole ? { runtimeRole: item.runtimeRole } : {}),
+    ...(role ? { runtimeRole: role } : {}),
     ...(item?.shapeType ? { shapeType: item.shapeType } : {}),
     ...(item?.title ? { title: item.title } : {}),
-    ...(item?.agentRulesTitle ? { title: item.agentRulesTitle, agentRulesRoot: item.agentRulesRoot || DEFAULT_AGENT_RULES_ROOT, ruleFileCount: Array.isArray(item.agentRulesFiles) ? item.agentRulesFiles.filter(e => e.kind === 'file').length : 0 } : {}),
-    ...(item?.vizLanguage ? { title: item.vizTitle || 'Code & Proof Visualizer', vizLanguage: item.vizLanguage, vizPreset: item.vizPreset || '' } : {}),
+    ...(rulesMeta ? { title: rulesMeta.title, agentRulesRoot: rulesMeta.root || DEFAULT_AGENT_RULES_ROOT, ruleFileCount: rulesMeta.files.filter(e => e.kind === 'file').length } : {}),
+    ...(vizMeta ? { title: vizMeta.title || 'Code & Proof Visualizer', vizLanguage: vizMeta.language, vizPreset: vizMeta.preset || '' } : {}),
     ...(item?.label ? { label: item.label } : {}),
-    ...(item?.text ? { textPreview: String(item.text).slice(0, 120) } : {}),
+    ...(item?.text && !rulesMeta && !vizMeta ? { textPreview: String(item.text).slice(0, 120) } : {}),
     ...(item?.code ? { codePreview: String(item.code).slice(0, 120) } : {}),
     ...(item?.filename ? { filename: item.filename } : {}),
     ...(item?.language ? { language: item.language } : {}),
@@ -71,10 +85,12 @@ function summarizeObject(id, item, exported) {
 }
 
 function readableTextOf(id, item) {
+  const rulesMeta = isAgentRulesObject(item) ? readAgentRulesData(item) : null;
+  const vizMeta = isCodeVizObject(item) ? readCodeVizData(item) : null;
   return [
     id,
     item?.kind,
-    item?.runtimeRole,
+    effectiveRoleOf(item),
     item?.title,
     item?.label,
     item?.text,
@@ -84,12 +100,12 @@ function readableTextOf(id, item) {
     item?.url,
     item?.groupTitle,
     item?.questionPrompt,
-    item?.agentRulesTitle,
-    item?.agentRulesRoot,
-    ...(Array.isArray(item?.agentRulesFiles) ? item.agentRulesFiles.flatMap(e => [e.path, e.content]) : []),
-    item?.vizTitle,
-    item?.vizLanguage,
-    item?.vizCode,
+    rulesMeta?.title,
+    rulesMeta?.root,
+    ...(rulesMeta ? rulesMeta.files.flatMap(e => [e.path, e.content]) : []),
+    vizMeta?.title,
+    vizMeta?.language,
+    vizMeta?.code,
   ]
     .filter(value => value != null && value !== '')
     .join(' ')
@@ -165,7 +181,8 @@ export function createCanvasMcpEngine(contextProvider) {
       const entries = readableEntries(ctx);
       const countsByKind = {};
       for (const [, item] of entries) {
-        const key = item.runtimeRole ? `${item.kind}:${item.runtimeRole}` : item.kind;
+        const role = effectiveRoleOf(item);
+        const key = role ? `${item.kind}:${role}` : item.kind;
         countsByKind[key] = (countsByKind[key] || 0) + 1;
       }
       return {
@@ -192,7 +209,7 @@ export function createCanvasMcpEngine(contextProvider) {
       const filtered = [];
       for (const [id, item] of readableEntries(ctx)) {
         if (kind && item.kind !== kind) continue;
-        if (runtimeRole && item.runtimeRole !== runtimeRole) continue;
+        if (runtimeRole && effectiveRoleOf(item) !== runtimeRole) continue;
         if (query && !readableTextOf(id, item).includes(query)) continue;
         filtered.push(summarizeObject(id, item, manifest.items?.[id]));
         if (filtered.length >= limit) break;
@@ -254,13 +271,43 @@ export function createCanvasMcpEngine(contextProvider) {
       const fields = args.fields && typeof args.fields === 'object' ? args.fields : {};
       const defaults = DEFAULT_CREATE_FIELDS[kind] || { x: 240, y: 180, width: 240, height: 140 };
       const id = args.id ? String(args.id) : makeObjectId(ctx);
-      const base = kind === 'terminal'
-        ? { ...defaults, ...fields, kind: 'shape', runtimeRole: 'terminal' }
-        : kind === 'agent-rules'
-          ? { ...defaults, ...fields, kind: 'shape', runtimeRole: 'agent-rules' }
-          : kind === 'code-viz'
-            ? { ...defaults, ...fields, kind: 'shape', runtimeRole: 'code-viz' }
-            : { kind, ...defaults, ...fields };
+      let base;
+      if (kind === 'terminal') {
+        base = { ...defaults, ...fields, kind: 'shape', runtimeRole: 'terminal' };
+      } else if (kind === 'agent-rules') {
+        const { agentRulesTitle, agentRulesRoot, agentRulesDefaultMode, agentRulesActivePath, agentRulesFiles, runtimeRole: _rr, ...restFields } = fields;
+        base = {
+          ...defaults,
+          ...restFields,
+          kind: 'shape',
+          shapeType: 'rectangle',
+          ...newAgentRulesObject({
+            title: agentRulesTitle ?? fields.title,
+            root: agentRulesRoot,
+            defaultMode: agentRulesDefaultMode,
+            activePath: agentRulesActivePath,
+            files: agentRulesFiles,
+          }),
+        };
+      } else if (kind === 'code-viz') {
+        const { vizTitle, vizLanguage, vizPreset, vizCode, vizTab, vizStep, runtimeRole: _rr, ...restFields } = fields;
+        base = {
+          ...defaults,
+          ...restFields,
+          kind: 'shape',
+          shapeType: 'rectangle',
+          ...newCodeVizObject({
+            title: vizTitle ?? fields.title,
+            language: vizLanguage ?? fields.language,
+            preset: vizPreset,
+            code: vizCode ?? fields.code,
+            tab: vizTab,
+            step: vizStep,
+          }),
+        };
+      } else {
+        base = { kind, ...defaults, ...fields };
+      }
       const preview = ctx.canvasCodeApi.plan({ version: 1, mode: 'merge', items: { [id]: base }, remove: [] });
       const applied = ctx.canvasCodeApi.apply(preview);
       return { id, ...applied };
@@ -274,10 +321,60 @@ export function createCanvasMcpEngine(contextProvider) {
       }
       const existing = manifest.items?.[key];
       if (!existing) throw new Error(`manifest에서 객체를 찾을 수 없습니다: ${key}`);
+      let nextItem;
+      if (isAgentRulesObject(existing)) {
+        const {
+          agentRulesTitle, agentRulesRoot, agentRulesDefaultMode, agentRulesActivePath, agentRulesFiles,
+          runtimeRole: _rr, ...restFields
+        } = fields;
+        const hasRulesField = agentRulesTitle !== undefined || agentRulesRoot !== undefined
+          || agentRulesDefaultMode !== undefined || agentRulesActivePath !== undefined
+          || agentRulesFiles !== undefined || restFields.title !== undefined;
+        const encoded = hasRulesField ? buildAgentRulesPatch(existing, {
+          ...(agentRulesTitle !== undefined ? { agentRulesTitle } : restFields.title !== undefined ? { title: restFields.title } : {}),
+          ...(agentRulesRoot !== undefined ? { agentRulesRoot } : {}),
+          ...(agentRulesDefaultMode !== undefined ? { agentRulesDefaultMode } : {}),
+          ...(agentRulesActivePath !== undefined ? { agentRulesActivePath } : {}),
+          ...(agentRulesFiles !== undefined ? { agentRulesFiles } : {}),
+        }) : {};
+        nextItem = { ...existing, ...restFields, ...encoded };
+        delete nextItem.runtimeRole;
+        delete nextItem.agentRulesTitle;
+        delete nextItem.agentRulesRoot;
+        delete nextItem.agentRulesDefaultMode;
+        delete nextItem.agentRulesActivePath;
+        delete nextItem.agentRulesFiles;
+      } else if (isCodeVizObject(existing)) {
+        const {
+          vizTitle, vizLanguage, vizPreset, vizCode, vizTab, vizStep,
+          runtimeRole: _rr, ...restFields
+        } = fields;
+        const hasVizField = vizTitle !== undefined || vizLanguage !== undefined || vizPreset !== undefined
+          || vizCode !== undefined || vizTab !== undefined || vizStep !== undefined
+          || restFields.title !== undefined || restFields.language !== undefined || restFields.code !== undefined;
+        const encoded = hasVizField ? buildCodeVizPatch(existing, {
+          ...(vizTitle !== undefined ? { vizTitle } : restFields.title !== undefined ? { title: restFields.title } : {}),
+          ...(vizLanguage !== undefined ? { vizLanguage } : restFields.language !== undefined ? { language: restFields.language } : {}),
+          ...(vizPreset !== undefined ? { vizPreset } : {}),
+          ...(vizCode !== undefined ? { vizCode } : restFields.code !== undefined ? { code: restFields.code } : {}),
+          ...(vizTab !== undefined ? { vizTab } : {}),
+          ...(vizStep !== undefined ? { vizStep } : {}),
+        }) : {};
+        nextItem = { ...existing, ...restFields, ...encoded };
+        delete nextItem.runtimeRole;
+        delete nextItem.vizTitle;
+        delete nextItem.vizLanguage;
+        delete nextItem.vizPreset;
+        delete nextItem.vizCode;
+        delete nextItem.vizTab;
+        delete nextItem.vizStep;
+      } else {
+        nextItem = { ...existing, ...fields };
+      }
       const preview = ctx.canvasCodeApi.plan({
         version: 1,
         mode: 'merge',
-        items: { [key]: { ...existing, ...fields } },
+        items: { [key]: nextItem },
         remove: [],
       });
       const applied = ctx.canvasCodeApi.apply(preview);
@@ -451,16 +548,16 @@ export function createCanvasMcpEngine(contextProvider) {
 
       if (op === 'list_sets') {
         const sets = readableRuleSets().map(([id, item]) => {
-          const files = normalizeAgentRulesFiles(item.agentRulesFiles);
+          const data = readAgentRulesData(item);
           return {
             id,
-            title: item.agentRulesTitle || 'Agent Rules',
-            root: item.agentRulesRoot || DEFAULT_AGENT_RULES_ROOT,
-            defaultMode: item.agentRulesDefaultMode || 'matrix',
-            activePath: item.agentRulesActivePath || '',
-            folderCount: files.filter(e => e.kind === 'folder').length,
-            fileCount: files.filter(e => e.kind === 'file').length,
-            paths: files.map(e => e.path),
+            title: data.title || 'Agent Rules',
+            root: data.root || DEFAULT_AGENT_RULES_ROOT,
+            defaultMode: data.defaultMode || 'matrix',
+            activePath: data.activePath || '',
+            folderCount: data.files.filter(e => e.kind === 'folder').length,
+            fileCount: data.files.filter(e => e.kind === 'file').length,
+            paths: data.files.map(e => e.path),
           };
         });
         return { count: sets.length, ruleSets: sets };
@@ -471,7 +568,8 @@ export function createCanvasMcpEngine(contextProvider) {
         const prefix = args.prefix ? normalizeRulePath(args.prefix) : '';
         const fmt = args.format ? String(args.format) : '';
         const ruleSets = targets.map(({ key, item }) => {
-          const entries = normalizeAgentRulesFiles(item.agentRulesFiles)
+          const data = readAgentRulesData(item);
+          const entries = data.files
             .filter(entry => {
               if (prefix && prefix !== '/' && entry.path !== prefix && !entry.path.startsWith(`${prefix}/`)) return false;
               if (fmt && (entry.kind !== 'file' || ruleFileFormat(entry.path) !== fmt)) return false;
@@ -480,8 +578,8 @@ export function createCanvasMcpEngine(contextProvider) {
             .map(entry => describeRuleEntry(entry, { includeContent: false, includeParsed: false }));
           return {
             id: key,
-            title: item.agentRulesTitle || 'Agent Rules',
-            root: item.agentRulesRoot || DEFAULT_AGENT_RULES_ROOT,
+            title: data.title || 'Agent Rules',
+            root: data.root || DEFAULT_AGENT_RULES_ROOT,
             entries,
           };
         });
@@ -493,13 +591,14 @@ export function createCanvasMcpEngine(contextProvider) {
         const cleanPath = normalizeRulePath(args.path);
         const candidates = args.id ? [resolveRuleSet(args.id)] : readableRuleSets().map(([key, item]) => ({ key, item }));
         for (const { key, item } of candidates) {
-          const entry = findRuleEntry(normalizeAgentRulesFiles(item.agentRulesFiles), cleanPath);
+          const data = readAgentRulesData(item);
+          const entry = findRuleEntry(data.files, cleanPath);
           if (entry && entry.kind === 'file') {
             return {
               id: key,
-              title: item.agentRulesTitle || 'Agent Rules',
-              root: item.agentRulesRoot || DEFAULT_AGENT_RULES_ROOT,
-              workspacePath: joinRulePath(item.agentRulesRoot || DEFAULT_AGENT_RULES_ROOT, entry.path),
+              title: data.title || 'Agent Rules',
+              root: data.root || DEFAULT_AGENT_RULES_ROOT,
+              workspacePath: joinRulePath(data.root || DEFAULT_AGENT_RULES_ROOT, entry.path),
               file: describeRuleEntry(entry, { includeContent: true, includeParsed: true }),
             };
           }
@@ -510,14 +609,15 @@ export function createCanvasMcpEngine(contextProvider) {
       if (op === 'search') {
         const query = String(args.query || '');
         const targets = args.id ? [resolveRuleSet(args.id)] : readableRuleSets().map(([key, item]) => ({ key, item }));
-        const matches = targets.flatMap(({ key, item }) =>
-          searchRuleFiles(item.agentRulesFiles, query).map(file => ({
+        const matches = targets.flatMap(({ key, item }) => {
+          const data = readAgentRulesData(item);
+          return searchRuleFiles(data.files, query).map(file => ({
             id: key,
-            title: item.agentRulesTitle || 'Agent Rules',
-            root: item.agentRulesRoot || DEFAULT_AGENT_RULES_ROOT,
+            title: data.title || 'Agent Rules',
+            root: data.root || DEFAULT_AGENT_RULES_ROOT,
             ...file,
-          })),
-        );
+          }));
+        });
         return { query, count: matches.length, matches };
       }
 
@@ -526,8 +626,9 @@ export function createCanvasMcpEngine(contextProvider) {
         const filesMap = {};
         const summaryBlocks = [];
         const ruleSets = targets.map(({ key, item }) => {
-          const root = item.agentRulesRoot || DEFAULT_AGENT_RULES_ROOT;
-          const entries = normalizeAgentRulesFiles(item.agentRulesFiles);
+          const data = readAgentRulesData(item);
+          const root = data.root || DEFAULT_AGENT_RULES_ROOT;
+          const entries = data.files;
           const files = entries
             .filter(e => e.kind === 'file')
             .map(entry => {
@@ -541,10 +642,10 @@ export function createCanvasMcpEngine(contextProvider) {
             });
           return {
             id: key,
-            title: item.agentRulesTitle || 'Agent Rules',
+            title: data.title || 'Agent Rules',
             root,
-            defaultMode: item.agentRulesDefaultMode || 'matrix',
-            activePath: item.agentRulesActivePath || '',
+            defaultMode: data.defaultMode || 'matrix',
+            activePath: data.activePath || '',
             folders: entries.filter(e => e.kind === 'folder').map(e => e.path),
             files,
           };
@@ -564,7 +665,6 @@ export function createCanvasMcpEngine(contextProvider) {
         const definition = {
           kind: 'shape',
           shapeType: 'rectangle',
-          runtimeRole: 'agent-rules',
           ...newAgentRulesObject({
             title: args.title,
             root: args.root,
@@ -584,6 +684,7 @@ export function createCanvasMcpEngine(contextProvider) {
         if (!args.path) throw new Error('path 문자열이 필요합니다.');
         if (!ctx.canvasCodeApi?.plan || !ctx.canvasCodeApi?.apply) throw new Error('매니페스트 적용 기능이 연결되지 않았습니다.');
         const { key, item } = resolveRuleSet(args.id, { writable: true });
+        const data = readAgentRulesData(item);
         const cleanPath = normalizeRulePath(args.path);
         const fmt = ruleFileFormat(cleanPath);
         let content;
@@ -598,11 +699,12 @@ export function createCanvasMcpEngine(contextProvider) {
         } else {
           throw new Error('content, matrix 또는 data 중 하나가 필요합니다.');
         }
-        const nextFiles = upsertRuleFile(item.agentRulesFiles, cleanPath, content, mode);
+        const nextFiles = upsertRuleFile(data.files, cleanPath, content, mode);
+        const encoded = buildAgentRulesPatch(item, { agentRulesFiles: nextFiles, agentRulesActivePath: cleanPath });
         const preview = ctx.canvasCodeApi.plan({
           version: 1,
           mode: 'merge',
-          items: { [key]: { agentRulesFiles: nextFiles, agentRulesActivePath: cleanPath } },
+          items: { [key]: encoded },
           remove: [],
         });
         const applied = ctx.canvasCodeApi.apply(preview);
@@ -614,9 +716,11 @@ export function createCanvasMcpEngine(contextProvider) {
         if (!args.path) throw new Error('path 문자열이 필요합니다.');
         if (!ctx.canvasCodeApi?.plan || !ctx.canvasCodeApi?.apply) throw new Error('매니페스트 적용 기능이 연결되지 않았습니다.');
         const { key, item } = resolveRuleSet(args.id, { writable: true });
+        const data = readAgentRulesData(item);
         const cleanPath = normalizeRulePath(args.path);
-        const nextFiles = createRuleFolder(item.agentRulesFiles, cleanPath);
-        const preview = ctx.canvasCodeApi.plan({ version: 1, mode: 'merge', items: { [key]: { agentRulesFiles: nextFiles } }, remove: [] });
+        const nextFiles = createRuleFolder(data.files, cleanPath);
+        const encoded = buildAgentRulesPatch(item, { agentRulesFiles: nextFiles });
+        const preview = ctx.canvasCodeApi.plan({ version: 1, mode: 'merge', items: { [key]: encoded }, remove: [] });
         return { id: key, path: cleanPath, ...ctx.canvasCodeApi.apply(preview) };
       }
 
@@ -624,14 +728,16 @@ export function createCanvasMcpEngine(contextProvider) {
         if (!args.path || !args.newPath) throw new Error('path와 newPath가 필요합니다.');
         if (!ctx.canvasCodeApi?.plan || !ctx.canvasCodeApi?.apply) throw new Error('매니페스트 적용 기능이 연결되지 않았습니다.');
         const { key, item } = resolveRuleSet(args.id, { writable: true });
+        const data = readAgentRulesData(item);
         const from = normalizeRulePath(args.path);
         const to = normalizeRulePath(args.newPath);
-        const nextFiles = renameRuleEntry(item.agentRulesFiles, from, to);
-        const nextActive = item.agentRulesActivePath === from ? to : (item.agentRulesActivePath || '');
+        const nextFiles = renameRuleEntry(data.files, from, to);
+        const nextActive = data.activePath === from ? to : (data.activePath || '');
+        const encoded = buildAgentRulesPatch(item, { agentRulesFiles: nextFiles, ...(nextActive ? { agentRulesActivePath: nextActive } : {}) });
         const preview = ctx.canvasCodeApi.plan({
           version: 1,
           mode: 'merge',
-          items: { [key]: { agentRulesFiles: nextFiles, ...(nextActive ? { agentRulesActivePath: nextActive } : {}) } },
+          items: { [key]: encoded },
           remove: [],
         });
         return { id: key, from, to, ...ctx.canvasCodeApi.apply(preview) };
@@ -641,15 +747,17 @@ export function createCanvasMcpEngine(contextProvider) {
         if (!args.path) throw new Error('path 문자열이 필요합니다.');
         if (!ctx.canvasCodeApi?.plan || !ctx.canvasCodeApi?.apply) throw new Error('매니페스트 적용 기능이 연결되지 않았습니다.');
         const { key, item } = resolveRuleSet(args.id, { writable: true });
+        const data = readAgentRulesData(item);
         const cleanPath = normalizeRulePath(args.path);
-        const nextFiles = deleteRuleEntry(item.agentRulesFiles, cleanPath);
-        const nextActive = nextFiles.some(e => e.kind === 'file' && e.path === item.agentRulesActivePath)
-          ? item.agentRulesActivePath
+        const nextFiles = deleteRuleEntry(data.files, cleanPath);
+        const nextActive = nextFiles.some(e => e.kind === 'file' && e.path === data.activePath)
+          ? data.activePath
           : (nextFiles.find(e => e.kind === 'file')?.path || '');
+        const encoded = buildAgentRulesPatch(item, { agentRulesFiles: nextFiles, agentRulesActivePath: nextActive });
         const preview = ctx.canvasCodeApi.plan({
           version: 1,
           mode: 'merge',
-          items: { [key]: { agentRulesFiles: nextFiles, agentRulesActivePath: nextActive } },
+          items: { [key]: encoded },
           remove: [],
         });
         return { id: key, deletedPath: cleanPath, ...ctx.canvasCodeApi.apply(preview) };

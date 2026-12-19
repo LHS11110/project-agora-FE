@@ -297,7 +297,7 @@ export default function ChannelServiceView({
             <span className="channel-server-badge">{(canvasName || 'A').slice(0, 1).toUpperCase()}</span>
             <div className="channel-server-meta">
               <strong>{canvasName || ui('공유 캔버스')}</strong>
-              <small>{roster.online.length} {ui('온라인')} · {roster.online.length + roster.offline.length} {ui('멤버')}</small>
+              <small>{ui('온라인 {online} · 멤버 {total}', { online: roster.online.length, total: roster.online.length + roster.offline.length })}</small>
             </div>
           </div>
           <div className="channel-sidebar-search">

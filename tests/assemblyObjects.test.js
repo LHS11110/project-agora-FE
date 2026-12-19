@@ -25,8 +25,8 @@ const order = (items, task = 'sum a list', id = 'o1') => ({ ...items, asm: addOr
 
 test('the automation tools create assembly objects the manifest accepts', () => {
   const automation = canvasToolCategories.find(category => category.id === 'automation');
-  assert.deepEqual(automation.tools.map(tool => tool.id), ['assembler', 'conveyor', 'placer']);
-  for (const tool of ['assembler', 'conveyor', 'placer']) {
+  assert.deepEqual(automation.tools.map(tool => tool.id), ['assembler', 'agent-flow', 'storage-bin', 'conveyor', 'placer']);
+  for (const tool of ['assembler', 'storage-bin', 'conveyor', 'placer']) {
     const { item } = buildCreatedObject(tool, { x: 0.5, y: 0.5 }, { permission: 'default' });
     assert.equal(item.runtimeRole, tool);
     assert.doesNotThrow(() => planManifest({ version: 1, mode: 'merge', items: { [tool]: { ...item, x: 100, y: 100, width: item.width * 1600, height: item.height * 1000 } } }, {}, ['default']));
@@ -38,10 +38,10 @@ test('the automation tools create assembly objects the manifest accepts', () => 
   bad({ ...shape('assembler'), conveyorSpeed: 100 }, /40~1200/);
   bad({ ...shape('factory') }, /runtimeRole/);
   bad({ kind: 'text', text: 'x', assemblyProduct: { assembler: 'asm', order: 'o1', stage: 'shipped' } }, /조립 결과/);
-  // The GPU draws assemblers and placers from pictures; a belt runs, so it stays DOM.
+  // The GPU draws idle automation objects from pictures.
   assert.equal(canUseGpuObject(shape('assembler')), true);
   assert.equal(canUseGpuObject(shape('placer')), true);
-  assert.equal(canUseGpuObject(shape('conveyor')), false);
+  assert.equal(canUseGpuObject(shape('conveyor')), true);
   assert.equal(showsConnectedImages(shape('placer')), true);
 });
 
@@ -256,4 +256,54 @@ test('agents list, claim and submit orders over MCP', async () => {
   assert.equal(submitted.message.request_count, 5);
   await assert.rejects(buildOperation(snapshot, 'canvas_assembly', { operation: 'submit', id: 'belt', order: 'o1', code: 'x' }), /Assembler/);
   await assert.rejects(buildOperation({ ...snapshot, write_groups: [] }, 'canvas_assembly', { operation: 'claim', id: 'asm', order: 'o1' }));
+});
+
+function manualLine() {
+  const items = {
+    bin: shape('storage-bin', { x: 0, y: 0, width: 0.25, height: 0.3 }),
+    a: line().belt, b: { ...line().belt, x: 0.65 },
+    cargo: { kind: 'text', x: 0.1, y: 0.1, width: 0.1, height: 0.06, text: 'cargo' },
+  };
+  const controller = createAssemblyController({
+    getItems: () => items, patchItems: patch => Object.assign(items, patch),
+    now: () => 1000, notify: message => assert.fail(message),
+  });
+  return { items, controller };
+}
+
+test('a stored object leaves when wired and continues when the second belt is added', () => {
+  const { items, controller } = manualLine();
+  controller.drop('cargo', { x: 0.15, y: 0.14 });
+  assert.deepEqual(controller.members('bin'), ['cargo']);
+  assert.equal(items.cargo.x, 16 / 1600);
+  items.feed = edge('bin', 'a');
+  controller.connected('bin', 'a');
+  assert.deepEqual(items.cargo.assemblyProduct.transit.via, ['a']);
+  assert.deepEqual(controller.members('bin'), []);
+  items.next = edge('a', 'b');
+  controller.connected('a', 'b');
+  assert.deepEqual(items.cargo.assemblyProduct.transit.via, ['b']);
+  assert.ok(items.cargo.x > items.b.x);
+});
+
+test('direct belt drops respect direction and stop at cycles', () => {
+  const { items, controller } = manualLine();
+  items.next = edge('a', 'b');
+  controller.drop('cargo', { x: 0.7, y: 0.52 });
+  assert.deepEqual(items.cargo.assemblyProduct.transit.via, ['b']);
+  items.loop = edge('b', 'a');
+  controller.drop('cargo', { x: 0.31, y: 0.52 });
+  assert.deepEqual(items.cargo.assemblyProduct.transit.via, ['a', 'b']);
+});
+
+test('a delivery to a container follows its drag until removed', () => {
+  const { items, controller } = manualLine();
+  items.docker = shape('container', { x: 0.6, y: 0.1, width: 0.2, height: 0.3 });
+  items.feed = edge('bin', 'docker');
+  controller.drop('cargo', { x: 0.1, y: 0.1 });
+  assert.deepEqual(controller.members('docker'), ['cargo']);
+  assert.ok(items.cargo.y > 0.4);
+  assert.equal(items.cargo.text, 'cargo');
+  controller.drop('cargo', { x: 0.9, y: 0.9 });
+  assert.deepEqual(controller.members('docker'), []);
 });

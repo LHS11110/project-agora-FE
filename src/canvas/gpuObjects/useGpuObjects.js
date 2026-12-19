@@ -17,6 +17,12 @@ const LOADS_LATER = new Set(['pdf', 'link']);
 /** DOM whose contents are still to come. */
 export const BUSY = '[aria-busy="true"],[role="progressbar"],.mathjax-output:empty,.canvas-code-editor[data-status="loading"]';
 
+/** Follows what `id` shows besides its item: its runs, and what is connected to its page. */
+function watchOutside(runtimeStore, id, changed) {
+  const stops = [runtimeStore?.subscribe?.(id, changed), runtimeStore?.webAssets?.subscribe(id, changed)].filter(Boolean);
+  return stops.length ? () => { for (const stop of stops) stop(); } : undefined;
+}
+
 /** Markup as seen by the viewer, without ids that differ on every mount. */
 const visibleHtml = element => element.innerHTML.replace(/\s(?:id|for|name|aria-controls|aria-labelledby|aria-describedby)="[^"]*"/g, '');
 
@@ -156,7 +162,7 @@ export function useGpuObjects({ store, sceneRef, boardRef, active, items, domIds
           return;
         }
         const still = latest.current.active && latest.current.items[id] === item && element.isConnected && touched.get(element) <= startedAt && visibleHtml(element) === html && !blocked(id, element);
-        if (still) { store.set(id, { item, snapshot, html, offscreen: Boolean(element.closest('.canvas-capture-host')) && !sceneRef.current?.querySelector(`.canvas-depth-layer .canvas-object[data-item-id="${CSS.escape(id)}"]:not(.gpu-shell)`), unsubscribe: latest.current.runtimeStore?.subscribe?.(id, () => store.invalidate(id)) }); kept.push({ id, item, snapshot, html }); }
+        if (still) { store.set(id, { item, snapshot, html, offscreen: Boolean(element.closest('.canvas-capture-host')) && !sceneRef.current?.querySelector(`.canvas-depth-layer .canvas-object[data-item-id="${CSS.escape(id)}"]:not(.gpu-shell)`), unsubscribe: watchOutside(latest.current.runtimeStore, id, () => store.invalidate(id)) }); kept.push({ id, item, snapshot, html }); }
       });
       if (kept.length) keepCaptures(scope, kept);
       // The markup is kept (or not wanted): only the decoded image is needed from here.

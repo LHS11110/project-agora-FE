@@ -14,7 +14,115 @@ export const MAX_AGENT_RULES_PATH = 256;
 export const MAX_AGENT_RULES_TITLE = 120;
 export const MAX_AGENT_RULES_TOTAL_BYTES = 262_144;
 
-export const isAgentRulesObject = item => item?.kind === 'shape' && item.runtimeRole === AGENT_RULES_ROLE;
+export const isAgentRulesObject = item => item?.kind === 'shape'
+  && (item.format === AGENT_RULES_ROLE || item.runtimeRole === AGENT_RULES_ROLE);
+
+const PARSED_RULES_CACHE = new WeakMap();
+
+function parseRulesEnvelope(rawText) {
+  if (typeof rawText !== 'string' || !rawText.trim()) return null;
+  try {
+    const parsed = JSON.parse(rawText);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reads normalized Agent Rules metadata + directory files from either the
+ * BE-whitelisted (`format: 'agent-rules'`, `title`, `text` JSON envelope) or
+ * legacy (`runtimeRole: 'agent-rules'`, `agentRules*`) representation.
+ */
+export function readAgentRulesData(item) {
+  if (!item || typeof item !== 'object') {
+    const files = defaultAgentRulesFiles('matrix');
+    return {
+      title: 'Agent Rules',
+      root: DEFAULT_AGENT_RULES_ROOT,
+      defaultMode: 'matrix',
+      activePath: '/rules/requirements.md',
+      files,
+    };
+  }
+  const cached = PARSED_RULES_CACHE.get(item);
+  if (cached) return cached;
+
+  const env = parseRulesEnvelope(item.text);
+  const defaultMode = (env?.defaultMode ?? item.agentRulesDefaultMode) === 'prose' ? 'prose' : 'matrix';
+  const rawTitle = typeof item.title === 'string' && item.title.length > 0
+    ? item.title
+    : (typeof item.agentRulesTitle === 'string' ? item.agentRulesTitle : (typeof env?.title === 'string' ? env.title : 'Agent Rules'));
+  const rawRoot = env?.root ?? item.agentRulesRoot ?? DEFAULT_AGENT_RULES_ROOT;
+  const root = isValidRuleRoot(rawRoot) ? normalizeRulePath(rawRoot) : DEFAULT_AGENT_RULES_ROOT;
+  const rawFiles = Array.isArray(env?.files)
+    ? env.files
+    : (Array.isArray(item.agentRulesFiles) ? item.agentRulesFiles : []);
+  const files = normalizeAgentRulesFiles(rawFiles);
+  const rawActive = env?.activePath ?? item.agentRulesActivePath ?? '';
+  const activePath = rawActive && findRuleEntry(files, rawActive)?.kind === 'file'
+    ? normalizeRulePath(rawActive)
+    : (files.find(entry => entry.kind === 'file')?.path || '');
+
+  const data = {
+    title: String(rawTitle || '').slice(0, MAX_AGENT_RULES_TITLE),
+    root,
+    defaultMode,
+    activePath,
+    files,
+  };
+  PARSED_RULES_CACHE.set(item, data);
+  return data;
+}
+
+/**
+ * Encodes an Agent Rules state update using ONLY BE-whitelisted shape fields
+ * (`format`, `title`, `text`) so live broker validation accepts create & patch.
+ */
+export function buildAgentRulesPatch(item, patch = {}) {
+  const current = readAgentRulesData(item);
+  const nextTitle = patch.agentRulesTitle !== undefined
+    ? String(patch.agentRulesTitle || '').slice(0, MAX_AGENT_RULES_TITLE)
+    : patch.title !== undefined
+      ? String(patch.title || '').slice(0, MAX_AGENT_RULES_TITLE)
+      : current.title;
+  const rawRoot = patch.agentRulesRoot !== undefined
+    ? patch.agentRulesRoot
+    : patch.root !== undefined
+      ? patch.root
+      : current.root;
+  const nextRoot = isValidRuleRoot(rawRoot || '') ? normalizeRulePath(rawRoot) : current.root;
+  const rawMode = patch.agentRulesDefaultMode !== undefined
+    ? patch.agentRulesDefaultMode
+    : patch.defaultMode !== undefined
+      ? patch.defaultMode
+      : current.defaultMode;
+  const nextDefaultMode = rawMode === 'prose' ? 'prose' : 'matrix';
+  const nextFiles = patch.agentRulesFiles !== undefined
+    ? normalizeAgentRulesFiles(patch.agentRulesFiles)
+    : patch.files !== undefined
+      ? normalizeAgentRulesFiles(patch.files)
+      : current.files;
+  const rawActive = patch.agentRulesActivePath !== undefined
+    ? patch.agentRulesActivePath
+    : patch.activePath !== undefined
+      ? patch.activePath
+      : current.activePath;
+  const nextActive = rawActive && isValidRulePath(normalizeRulePath(rawActive))
+    ? normalizeRulePath(rawActive)
+    : '';
+  return {
+    format: AGENT_RULES_ROLE,
+    title: nextTitle,
+    text: JSON.stringify({
+      v: 1,
+      root: nextRoot,
+      defaultMode: nextDefaultMode,
+      activePath: nextActive,
+      files: nextFiles,
+    }),
+  };
+}
 
 export function normalizeRulePath(raw) {
   if (typeof raw !== 'string') return '/';
@@ -151,14 +259,21 @@ export function newAgentRulesObject(options = {}) {
   const firstFile = files.find(entry => entry.kind === 'file' && entry.path === preferredDefault)?.path
     || files.find(entry => entry.kind === 'file')?.path
     || '';
+  const title = String(options.title || 'Agent Rules').slice(0, MAX_AGENT_RULES_TITLE);
+  const root = isValidRuleRoot(options.root || '') ? normalizeRulePath(options.root) : DEFAULT_AGENT_RULES_ROOT;
+  const activePath = options.activePath && isValidRulePath(normalizeRulePath(options.activePath))
+    ? normalizeRulePath(options.activePath)
+    : firstFile;
   return {
-    agentRulesTitle: String(options.title || 'Agent Rules').slice(0, MAX_AGENT_RULES_TITLE),
-    agentRulesRoot: isValidRuleRoot(options.root || '') ? normalizeRulePath(options.root) : DEFAULT_AGENT_RULES_ROOT,
-    agentRulesDefaultMode: defaultMode,
-    agentRulesActivePath: options.activePath && isValidRulePath(normalizeRulePath(options.activePath))
-      ? normalizeRulePath(options.activePath)
-      : firstFile,
-    agentRulesFiles: files,
+    format: AGENT_RULES_ROLE,
+    title,
+    text: JSON.stringify({
+      v: 1,
+      root,
+      defaultMode,
+      activePath,
+      files,
+    }),
   };
 }
 
@@ -298,8 +413,31 @@ export function searchRuleFiles(files, query = '') {
   return matches;
 }
 
+function validRuleEntries(entries) {
+  if (!Array.isArray(entries) || entries.length > MAX_AGENT_RULES_ENTRIES) return false;
+  const seen = new Set();
+  let totalBytes = 0;
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+    if (!isValidRulePath(entry.path) || seen.has(entry.path)) return false;
+    seen.add(entry.path);
+    if (entry.kind !== 'folder' && entry.kind !== 'file') return false;
+    if (entry.kind === 'folder') {
+      if (entry.content !== undefined) return false;
+    } else {
+      if (typeof entry.content !== 'string') return false;
+      totalBytes += entry.content.length;
+      if (entry.mode !== undefined && !['prose', 'matrix', 'code'].includes(entry.mode)) return false;
+    }
+  }
+  return totalBytes <= MAX_AGENT_RULES_TOTAL_BYTES;
+}
+
 export function validAgentRulesItem(item) {
   if (!item || typeof item !== 'object') return false;
+  if (item.title !== undefined && (typeof item.title !== 'string' || item.title.length > MAX_AGENT_RULES_TITLE)) {
+    return false;
+  }
   if (item.agentRulesTitle !== undefined && (typeof item.agentRulesTitle !== 'string' || item.agentRulesTitle.length > MAX_AGENT_RULES_TITLE)) {
     return false;
   }
@@ -312,24 +450,16 @@ export function validAgentRulesItem(item) {
   if (item.agentRulesActivePath !== undefined && item.agentRulesActivePath !== '' && !isValidRulePath(item.agentRulesActivePath)) {
     return false;
   }
-  if (item.agentRulesFiles !== undefined) {
-    if (!Array.isArray(item.agentRulesFiles) || item.agentRulesFiles.length > MAX_AGENT_RULES_ENTRIES) return false;
-    const seen = new Set();
-    let totalBytes = 0;
-    for (const entry of item.agentRulesFiles) {
-      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
-      if (!isValidRulePath(entry.path) || seen.has(entry.path)) return false;
-      seen.add(entry.path);
-      if (entry.kind !== 'folder' && entry.kind !== 'file') return false;
-      if (entry.kind === 'folder') {
-        if (entry.content !== undefined) return false;
-      } else {
-        if (typeof entry.content !== 'string') return false;
-        totalBytes += entry.content.length;
-        if (entry.mode !== undefined && !['prose', 'matrix', 'code'].includes(entry.mode)) return false;
-      }
-    }
-    if (totalBytes > MAX_AGENT_RULES_TOTAL_BYTES) return false;
+  if (item.agentRulesFiles !== undefined && !validRuleEntries(item.agentRulesFiles)) {
+    return false;
+  }
+  if (item.text !== undefined && item.text !== '') {
+    const env = parseRulesEnvelope(item.text);
+    if (!env) return false;
+    if (env.root !== undefined && !isValidRuleRoot(env.root)) return false;
+    if (env.defaultMode !== undefined && !['prose', 'matrix'].includes(env.defaultMode)) return false;
+    if (env.activePath !== undefined && env.activePath !== '' && !isValidRulePath(env.activePath)) return false;
+    if (env.files !== undefined && !validRuleEntries(env.files)) return false;
   }
   return true;
 }

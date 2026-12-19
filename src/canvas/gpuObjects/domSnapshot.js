@@ -1,4 +1,5 @@
 import { embeddedFonts } from './fontEmbed.js';
+import { STATIC_FRAME, pageBackground, staticFrameObstacle } from '../content/staticHtml.js';
 
 // Turns a rendered canvas object into a self-contained SVG image. The GPU layer
 // rasterizes that image at whatever resolution the zoom needs, so text and lines
@@ -10,9 +11,9 @@ const MAX_ELEMENTS = 1500;
 const MAX_SOURCE = 6_000_000;
 
 // Content that plays, runs or accepts input on its own cannot be a still image.
-const LIVE_CONTENT = 'video,audio,iframe,object,embed,.xterm,.monaco-editor,[contenteditable="true"],:focus';
+const LIVE_CONTENT = 'video,audio,iframe:not([data-static-html]),object,embed,.xterm,.monaco-editor,[contenteditable="true"],:focus';
 
-const INHERITED = ['color', 'font-family', 'font-size', 'font-style', 'font-weight', 'font-stretch', 'font-variant-numeric', 'font-variant-caps', 'font-feature-settings', 'font-variation-settings', 'font-optical-sizing', 'font-kerning', 'letter-spacing', 'line-height', 'text-align', 'text-indent', 'text-transform', 'text-shadow', 'text-rendering', 'text-wrap', 'white-space', 'word-break', 'overflow-wrap', 'word-spacing', 'tab-size', 'visibility', 'list-style-type', 'list-style-position', 'border-collapse', 'border-spacing', 'caption-side', 'direction', 'writing-mode', 'quotes', 'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'text-anchor', 'dominant-baseline', 'color-scheme', '-webkit-text-stroke-width', '-webkit-text-stroke-color', '-webkit-text-fill-color', '-webkit-font-smoothing', 'marker-start', 'marker-end', 'accent-color'];
+const INHERITED = ['color', 'font-family', 'font-size', 'font-style', 'font-weight', 'font-stretch', 'font-variant-numeric', 'font-variant-caps', 'font-feature-settings', 'font-variation-settings', 'font-optical-sizing', 'font-kerning', 'letter-spacing', 'line-height', 'text-align', 'text-indent', 'text-transform', 'text-shadow', 'text-rendering', 'text-wrap', 'white-space', 'word-break', 'overflow-wrap', 'word-spacing', 'tab-size', 'visibility', 'list-style-type', 'list-style-position', 'border-collapse', 'border-spacing', 'caption-side', 'direction', 'writing-mode', 'quotes', 'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'text-anchor', 'dominant-baseline', 'color-scheme', '-webkit-text-stroke-width', '-webkit-text-stroke-color', '-webkit-text-fill-color', '-webkit-font-smoothing', 'font-synthesis-weight', 'font-synthesis-style', 'font-synthesis-small-caps', 'marker-start', 'marker-end', 'accent-color'];
 // Values every element starts with; only differences are written out.
 const INITIAL = {
   display: 'inline', position: 'static', float: 'none', clear: 'none', 'z-index': 'auto', top: 'auto', right: 'auto', bottom: 'auto', left: 'auto',
@@ -127,11 +128,34 @@ async function settled(image, pause) {
   return false;
 }
 
+const scrollsOrClips = computed => /auto|scroll|hidden|clip/.test(`${computed.overflowX} ${computed.overflowY}`);
+const overlap = (clip, box) => (clip ? { left: Math.max(clip.left, box.left), top: Math.max(clip.top, box.top), right: Math.min(clip.right, box.right), bottom: Math.min(clip.bottom, box.bottom) } : box);
+// Screen pixels around a clipped area still copied (borders, rounding).
+const CLIP_SLACK = 8;
+const outside = (clip, box) => box.bottom < clip.top - CLIP_SLACK || box.top > clip.bottom + CLIP_SLACK || box.right < clip.left - CLIP_SLACK || box.left > clip.right + CLIP_SLACK;
+const isLarge = element => element.getElementsByTagName('*').length > MAX_ELEMENTS;
+/**
+ * Whether what a large element shows fits in a capture. A long table in a scroll area has
+ * thousands of cells of which a few dozen are in sight; the rest are not copied (see `clone`).
+ */
+function fitsClipped(element) {
+  let count = 0;
+  const visit = (node, clip) => {
+    if (++count > MAX_ELEMENTS) return false;
+    if (clip && outside(clip, node.getBoundingClientRect())) return true;
+    const inner = node.firstElementChild && scrollsOrClips(getComputedStyle(node)) ? overlap(clip, node.getBoundingClientRect()) : clip;
+    for (let child = node.firstElementChild; child; child = child.nextElementSibling) if (!visit(child, inner)) return false;
+    return true;
+  };
+  return visit(element, null);
+}
+
 /** Why an element cannot be captured now, or null. */
 export function snapshotObstacle(element) {
   if (!element?.isConnected || !(element.offsetWidth > 0 && element.offsetHeight > 0)) return 'unmeasured';
   if (element.matches(LIVE_CONTENT) || element.querySelector(LIVE_CONTENT)) return 'live';
-  if (element.getElementsByTagName('*').length > MAX_ELEMENTS) return 'large';
+  for (const frame of element.querySelectorAll(STATIC_FRAME)) { const obstacle = staticFrameObstacle(frame, MAX_ELEMENTS); if (obstacle) return obstacle; }
+  if (isLarge(element) && !fitsClipped(element)) return 'large';
   for (const image of element.querySelectorAll('img')) if (!image.complete) return 'loading';
   for (const animation of element.getAnimations?.({ subtree: true }) || []) if (animation.playState === 'running') return 'animated';
   return null;
@@ -174,8 +198,10 @@ async function copyElement(element, pad, fonts, prefix, slice, prechecked = fals
     for (const character of text) points.add(character.codePointAt(0));
   };
   let blurred = false, count = 0, detached = false;
+  // Only what is in sight of a large element is copied (fitsClipped).
+  const clipping = isLarge(element);
 
-  const clone = async (node, parentStyle, parentInherited, isRoot) => {
+  const clone = async (node, parentStyle, parentInherited, isRoot, clip = null) => {
     if (blurred || detached) return null;
     if (node.nodeType === Node.TEXT_NODE) { if (parentStyle) useFont(parentStyle, node.nodeValue); return document.createTextNode(node.nodeValue); }
     if (node.nodeType !== Node.ELEMENT_NODE) return null;
@@ -187,7 +213,13 @@ async function copyElement(element, pad, fonts, prefix, slice, prechecked = fals
     const computed = getComputedStyle(node);
     if (!isRoot && computed.display === 'none' && node.namespaceURI !== SVG) return null;
     if (computed.backdropFilter && computed.backdropFilter !== 'none') { blurred = true; return null; }
-    const isSvg = node.namespaceURI === SVG, tag = node.localName;
+    const isSvg = node.namespaceURI === SVG;
+    // The page of a static frame (staticHtml.js) becomes plain boxes in its place.
+    const page = node.localName === 'iframe' ? node.contentDocument : null;
+    const tag = !isSvg && ['iframe', 'html', 'body'].includes(node.localName) ? 'div' : node.localName;
+    // Out of sight in a scroll area: its box stays (the layout depends on it), its content goes.
+    const unseen = clip && !isRoot && outside(clip, node.getBoundingClientRect());
+    const inner = clipping && !unseen && scrollsOrClips(computed) ? overlap(clip, node.getBoundingClientRect()) : clip;
     const swatch = tag === 'input' && node.type === 'color';
     let copy;
     if (swatch) copy = document.createElementNS(XHTML, 'span');
@@ -198,7 +230,7 @@ async function copyElement(element, pad, fonts, prefix, slice, prechecked = fals
       copy = document.createElementNS(isSvg ? SVG : XHTML, tag);
       for (const { name, value } of node.attributes) {
         // Styles are stated explicitly; handlers and identity mean nothing in an image.
-        if (/^(class|style|src|srcset|on.*|data-.*|aria-.*|tabindex|contenteditable|autofocus|loading|href)$/i.test(name) && !(isSvg && /href$/.test(name))) continue;
+        if (/^(class|style|src|srcset|on.*|data-.*|aria-.*|tabindex|contenteditable|autofocus|loading|href|srcdoc|sandbox|referrerpolicy)$/i.test(name) && !(isSvg && /href$/.test(name))) continue;
         try { copy.setAttribute(name, value); } catch { /* invalid XML name */ }
       }
       if (tag === 'img' && (node.currentSrc || node.src)) pending.push(dataUrl(node.currentSrc || node.src).then(url => { if (!url) return false; copy.setAttribute('src', url); return true; }));
@@ -239,6 +271,11 @@ async function copyElement(element, pad, fonts, prefix, slice, prechecked = fals
       const well = getComputedStyle(node, '::-webkit-color-swatch');
       css.push(`background-color:${node.value}`, 'background-clip:content-box', `border-radius:${well.borderRadius !== '0px' ? well.borderRadius : computed.borderRadius}`);
     }
+    if (page) {
+      const background = pageBackground(page);
+      if (!background) { blurred = true; return null; }
+      css.push('position:relative', 'overflow:hidden', 'contain:layout', ...background);
+    }
     if (tag === 'canvas') css.push(`width:${computed.width}`, `height:${computed.height}`);
     if (isRoot) css.push(`position:absolute`, `left:${pad}px`, `top:${pad}px`, 'right:auto', 'bottom:auto', `width:${computed.width}`, `height:${computed.height}`, 'min-width:0', 'min-height:0', 'max-width:none', 'max-height:none', 'margin:0', 'transform:none', 'rotate:none', 'transition:none');
     const text = css.join(';');
@@ -256,12 +293,24 @@ async function copyElement(element, pad, fonts, prefix, slice, prechecked = fals
         pseudoRules.push(`.${name}${pseudo}{${rule}}`);
       }
     }
+    if ((tag === 'input' || tag === 'textarea') && !node.value && node.placeholder) {
+      const hint = getComputedStyle(node, '::placeholder'), name = `${prefix}h${count}`;
+      copy.classList.add(name);
+      pseudoRules.push(`.${name}::placeholder{color:${hint.color};-webkit-text-fill-color:${hint.webkitTextFillColor};opacity:${hint.opacity}}`);
+    }
     count++;
+    if (unseen) return copy;
+    if (page) {
+      const content = await clone(page.documentElement, null, null, false);
+      if (blurred || detached) return null;
+      if (content) copy.appendChild(content);
+      return copy;
+    }
     if (tag === 'textarea') copy.textContent = node.value;
     else if (tag !== 'canvas') {
       const children = Array.from(node.childNodes);
       for (let i = 0; i < children.length; i++) {
-        const next = await clone(children[i], computed, inherited, false);
+        const next = await clone(children[i], computed, inherited, false, inner);
         if (blurred || detached) return null;
         if (next) copy.appendChild(next);
       }

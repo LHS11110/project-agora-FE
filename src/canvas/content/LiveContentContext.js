@@ -2,6 +2,8 @@ import {createContext,useContext,useCallback,useState,useSyncExternalStore} from
 // Two or more playing YouTube players held the whole canvas at 30fps even while
 // idle (one player stays at 60fps), so starting a player closes the previous one.
 const KIND_LIMITS={youtube:1};
+// Closing a terminal to make room would end what runs in it: these are never dropped.
+const KEPT_KINDS=new Set(['terminal']);
 const kindOf=identity=>{const at=typeof identity==='string'?identity.indexOf(':'):-1;return at>0?identity.slice(0,at):'';};
 export function createLiveContentRegistry(limit=6,kindLimits=KIND_LIMITS){
  let ids=[],nextGeneration=0;
@@ -17,7 +19,8 @@ export function createLiveContentRegistry(limit=6,kindLimits=KIND_LIMITS){
    ids=[...ids.filter(value=>value!==id),id];
    const kind=kindOf(identity),kindLimit=kindLimits?.[kind];
    if(kindLimit){const same=ids.filter(value=>kindOf(identities.get(value))===kind);if(same.length>kindLimit){const drop=new Set(same.slice(0,same.length-kindLimit));ids=ids.filter(value=>!drop.has(value));}}
-   ids=ids.slice(-limit);
+   const counted=ids.filter(value=>!KEPT_KINDS.has(kindOf(identities.get(value)))),drop=new Set(counted.slice(0,Math.max(0,counted.length-limit)));
+   if(drop.size)ids=ids.filter(value=>!drop.has(value));
    for(const key of identities.keys())if(!ids.includes(key))forget(key);
    emit();return generations.get(id);
   },

@@ -852,3 +852,12 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Temporary space for the alternate screen. Keep the user's saved dock size. */
+.canvas-mgmt-terminal[data-maximized='false']:has(.canvas-mgmt-vm-wrap[data-alternate='true']:not([hidden])) {
+  --alternate-height: min(490px, calc(100dvh - 124px));
+  min-height: var(--alternate-height);
+}
+.canvas-mgmt-terminal[data-dock='floating'][data-maximized='false']:has(.canvas-mgmt-vm-wrap[data-alternate='true']:not([hidden])) {
+  --dock-max-y: calc(100dvh - var(--alternate-height) - 14px);
+}

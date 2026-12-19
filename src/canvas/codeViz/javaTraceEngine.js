@@ -1,7 +1,7 @@
 // Pure-JS educational Java step-by-step trace engine with Java Collections Framework (JCF)
-// recognition and JVM Stack vs Heap reference visualization.
+// recognition, line-by-line loops/conditionals, and JVM Stack vs Heap reference visualization.
 
-const MAX_STEPS = 200;
+const MAX_STEPS = 220;
 
 function stripJavaComments(src) {
   return String(src || '')
@@ -86,11 +86,76 @@ function formatJavaObj(entry) {
   return String(entry.value ?? 'null');
 }
 
+function parseJavaStatements(rawLines) {
+  const entries = [];
+  for (let i = 0; i < rawLines.length; i++) {
+    const text = rawLines[i].trim();
+    if (!text || text.startsWith('import ') || text.startsWith('package ')) continue;
+    const closeElse = /^\}\s*(else\b.*)$/.exec(text);
+    if (closeElse) {
+      entries.push({ line: i + 1, text: '}' });
+      entries.push({ line: i + 1, text: closeElse[1].trim() });
+    } else {
+      entries.push({ line: i + 1, text });
+    }
+  }
+  const mainIdx = entries.findIndex(e => /public\s+static\s+void\s+main\s*\(/.test(e.text));
+  let start = 0;
+  let end = entries.length;
+  if (mainIdx >= 0) {
+    let depth = 0;
+    let opened = false;
+    start = mainIdx + 1;
+    for (let i = mainIdx; i < entries.length; i++) {
+      for (const ch of entries[i].text) {
+        if (ch === '{') { depth++; opened = true; }
+        else if (ch === '}') depth--;
+      }
+      if (opened && depth === 0) { end = i; break; }
+    }
+    if (entries[mainIdx].text.endsWith('{')) start = mainIdx + 1;
+    else if (entries[mainIdx + 1]?.text === '{') start = mainIdx + 2;
+  }
+
+  function parseBlock(from, to) {
+    const nodes = [];
+    let i = from;
+    while (i < to) {
+      const cur = entries[i];
+      if (cur.text === '{' || cur.text === '}' || /^(?:public\s+)?class\s+/.test(cur.text)) { i++; continue; }
+      const ctrlMatch = /^(for|while|if|else\s+if|else)\b/.exec(cur.text);
+      if (ctrlMatch && (cur.text.endsWith('{') || entries[i + 1]?.text === '{')) {
+        const bodyStart = cur.text.endsWith('{') ? i + 1 : i + 2;
+        let depth = 1;
+        let j = bodyStart;
+        while (j < to && depth > 0) {
+          for (const ch of entries[j].text) {
+            if (ch === '{') depth++;
+            else if (ch === '}') depth--;
+          }
+          if (depth === 0) break;
+          j++;
+        }
+        const header = cur.text.replace(/\{\s*$/, '').trim();
+        nodes.push({ kind: 'block', line: cur.line, header, body: parseBlock(bodyStart, j) });
+        i = j + 1;
+        continue;
+      }
+      nodes.push({ kind: 'stmt', line: cur.line, text: cur.text });
+      i++;
+    }
+    return nodes;
+  }
+
+  return parseBlock(start, end);
+}
+
 export function traceJavaCode(source = '') {
   const rawLines = stripJavaComments(source).split('\n');
+  const ast = parseJavaStatements(rawLines);
   let refCounter = 0x100;
   const heap = new Map();
-  const stackVars = new Map(); // name -> { name, type, value, ref, container }
+  const stackVars = new Map();
   const stdoutLines = [];
   const steps = [];
   let prevSummary = {};
@@ -110,8 +175,27 @@ export function traceJavaCode(source = '') {
     if (s === 'false') return false;
     if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?[lLfFdD]?$/.test(s)) return Number(s.replace(/[lLfFdD]$/, ''));
     if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) return s.slice(1, -1);
+    if (s.startsWith('(') && s.endsWith(')')) return evalExpr(s.slice(1, -1));
+    if (s.startsWith('!')) return !evalExpr(s.slice(1));
 
-    // String concatenation `a + b`
+    // Comparison & logical operators
+    for (const op of ['&&', '||', '==', '!=', '<=', '>=', '<', '>']) {
+      const idx = s.indexOf(op);
+      if (idx > 0 && !s.startsWith('"')) {
+        const l = evalExpr(s.slice(0, idx));
+        const r = evalExpr(s.slice(idx + op.length));
+        if (op === '&&') return Boolean(l) && Boolean(r);
+        if (op === '||') return Boolean(l) || Boolean(r);
+        if (op === '==') return l === r;
+        if (op === '!=') return l !== r;
+        if (op === '<=') return Number(l) <= Number(r);
+        if (op === '>=') return Number(l) >= Number(r);
+        if (op === '<') return Number(l) < Number(r);
+        if (op === '>') return Number(l) > Number(r);
+      }
+    }
+
+    // String concatenation / addition `a + b`
     if (s.includes('+')) {
       const parts = [];
       let cur = '';
@@ -139,7 +223,23 @@ export function traceJavaCode(source = '') {
       }
     }
 
-    // Mutating or query method call: `deque.poll()`, `callStack.pop()`, `list.get(0)`, `scores.get("Alice")`
+    // Basic arithmetic `a * b`, `a - b`, `a / b`, `a % b`
+    const arith = /^(.+?)\s*([\-*/%])\s*(.+)$/.exec(s);
+    if (arith && !s.startsWith('"') && !s.startsWith('-')) {
+      const a = Number(evalExpr(arith[1]));
+      const b = Number(evalExpr(arith[3]));
+      if (Number.isFinite(a) && Number.isFinite(b)) {
+        return arith[2] === '-' ? a - b : arith[2] === '*' ? a * b : arith[2] === '/' ? Math.trunc(a / b) : a % b;
+      }
+    }
+
+    // Array length `arr.length`
+    const lenMatch = /^([A-Za-z_]\w*)\.length$/.exec(s);
+    if (lenMatch) {
+      const v = stackVars.get(lenMatch[1]);
+      return v?.container?.items?.length ?? 0;
+    }
+
     const call = /^([A-Za-z_]\w*)\.(poll|pollFirst|pollLast|pop|peek|peekFirst|peekLast|removeFirst|removeLast|get|size|isEmpty)\(([^)]*)\)$/.exec(s);
     if (call) {
       const [, varName, method, argStr] = call;
@@ -173,7 +273,6 @@ export function traceJavaCode(source = '') {
       }
     }
 
-    // Array indexing `arr[i]`
     const idx = /^([A-Za-z_]\w*)\[(.+)\]$/.exec(s);
     if (idx) {
       const v = stackVars.get(idx[1]);
@@ -274,33 +373,39 @@ export function traceJavaCode(source = '') {
     });
   }
 
-  for (let i = 0; i < rawLines.length; i++) {
-    const lineNo = i + 1;
-    const line = rawLines[i].trim();
-    if (
-      !line ||
-      line.startsWith('import ') ||
-      line.startsWith('package ') ||
-      line.startsWith('public class ') ||
-      line.startsWith('class ') ||
-      line.startsWith('public static void main') ||
-      line === '{' ||
-      line === '}'
-    ) {
-      continue;
-    }
-    const stmt = line.replace(/;\s*$/, '').trim();
+  function execSimpleStmt(rawStmt, lineNo) {
+    const stmt = String(rawStmt || '').replace(/;\s*$/, '').trim();
+    if (!stmt || /^return\b/.test(stmt)) return;
 
-    // System.out.println(...) / print(...)
+    const incDec = /^(?:(\+\+|--)([A-Za-z_]\w*)|([A-Za-z_]\w*)(\+\+|--))$/.exec(stmt);
+    if (incDec) {
+      const op = incDec[1] || incDec[4];
+      const name = incDec[2] || incDec[3];
+      if (stackVars.has(name)) {
+        const entry = stackVars.get(name);
+        entry.value = Number(entry.value || 0) + (op === '++' ? 1 : -1);
+        snapshot(lineNo, `${name} = ${entry.value}`);
+      }
+      return;
+    }
+
+    const augAssign = /^([A-Za-z_]\w*)\s*(\+=|-=|\*=)\s*(.+)$/.exec(stmt);
+    if (augAssign && stackVars.has(augAssign[1])) {
+      const entry = stackVars.get(augAssign[1]);
+      const rhs = Number(evalExpr(augAssign[3]));
+      entry.value = augAssign[2] === '+=' ? Number(entry.value) + rhs : augAssign[2] === '-=' ? Number(entry.value) - rhs : Number(entry.value) * rhs;
+      snapshot(lineNo, `${entry.name} = ${entry.value}`);
+      return;
+    }
+
     const printMatch = /^System\.out\.print(?:ln)?\(([\s\S]*)\)$/.exec(stmt);
     if (printMatch) {
       const out = String(evalExpr(printMatch[1]) ?? '');
       stdoutLines.push(out);
       snapshot(lineNo, `stdout: ${out}`);
-      continue;
+      return;
     }
 
-    // JCF instantiation: `ArrayList<Integer> list = new ArrayList<>();`
     const jcfDecl = /^(?:List|Queue|Deque|Map|Set|ArrayList|LinkedList|Stack|ArrayDeque|PriorityQueue|HashMap|LinkedHashMap|TreeMap|HashSet|TreeSet)(?:<[^>]*>)?\s+([A-Za-z_]\w*)\s*=\s*new\s+(ArrayList|LinkedList|Stack|ArrayDeque|PriorityQueue|HashMap|LinkedHashMap|TreeMap|HashSet|TreeSet)(?:<[^>]*>)?\(([^)]*)\)$/.exec(stmt);
     if (jcfDecl) {
       const [, name, impl] = jcfDecl;
@@ -316,10 +421,9 @@ export function traceJavaCode(source = '') {
       const obj = allocHeap(`java.util.${impl}`, container.entries ? '{}' : '[]', 'jcf');
       stackVars.set(name, { name, type: impl, ref: obj.addr, container });
       snapshot(lineNo, `new ${impl}() -> ${obj.addr}`);
-      continue;
+      return;
     }
 
-    // Java array literal: `int[] arr = {1, 2, 3}` or `int[] arr = new int[]{1, 2, 3}`
     const arrDecl = /^([A-Za-z_]\w*)\[\]\s+([A-Za-z_]\w*)\s*=\s*(?:new\s+[A-Za-z_]\w*\[\]\s*)?\{([^}]*)\}$/.exec(stmt);
     if (arrDecl) {
       const [, elemType, name, rawItems] = arrDecl;
@@ -327,10 +431,9 @@ export function traceJavaCode(source = '') {
       const obj = allocHeap(`${elemType}[]`, `[${items.join(', ')}]`, 'array');
       stackVars.set(name, { name, type: `${elemType}[]`, ref: obj.addr, container: { kind: 'array', items } });
       snapshot(lineNo, `new ${elemType}[] -> ${obj.addr}`);
-      continue;
+      return;
     }
 
-    // JCF mutating method calls
     const mutCall = /^([A-Za-z_]\w*)\.(add|addFirst|addLast|offer|offerFirst|offerLast|push|pop|poll|pollFirst|pollLast|remove|removeFirst|removeLast|set|put|putIfAbsent|clear)\(([\s\S]*)\)$/.exec(stmt);
     if (mutCall) {
       const [, name, method, rawArgs] = mutCall;
@@ -370,10 +473,9 @@ export function traceJavaCode(source = '') {
         if (v.ref && heap.has(v.ref)) heap.get(v.ref).summary = formatJavaObj(v);
       }
       snapshot(lineNo, `${name}.${method}(${args.join(', ')})`);
-      continue;
+      return;
     }
 
-    // Array element assignment `arr[1] = 99`
     const arrAssign = /^([A-Za-z_]\w*)\[(.+?)\]\s*=\s*(.+)$/.exec(stmt);
     if (arrAssign) {
       const v = stackVars.get(arrAssign[1]);
@@ -384,10 +486,9 @@ export function traceJavaCode(source = '') {
         if (v.ref && heap.has(v.ref)) heap.get(v.ref).summary = formatJavaObj(v);
       }
       snapshot(lineNo, `${arrAssign[1]}[${idxVal}] = ${nextVal}`);
-      continue;
+      return;
     }
 
-    // Primitive or String variable declaration: `int popped = callStack.pop()`
     const primDecl = /^(?:final\s+)?(int|long|double|float|boolean|char|String|Integer|var)\s+([A-Za-z_]\w*)\s*=\s*(.+)$/.exec(stmt);
     if (primDecl) {
       const [, type, name, rhs] = primDecl;
@@ -398,10 +499,9 @@ export function traceJavaCode(source = '') {
       }
       stackVars.set(name, { name, type, value: val, ref });
       snapshot(lineNo, `${type} ${name} = ${val}`);
-      continue;
+      return;
     }
 
-    // Reassignment
     const assign = /^([A-Za-z_]\w*)\s*=\s*(.+)$/.exec(stmt);
     if (assign && stackVars.has(assign[1])) {
       const val = evalExpr(assign[2]);
@@ -410,6 +510,70 @@ export function traceJavaCode(source = '') {
     }
   }
 
+  function execNodes(nodes) {
+    for (let i = 0; i < nodes.length; i++) {
+      if (steps.length >= MAX_STEPS) return;
+      const node = nodes[i];
+      if (node.kind === 'stmt') {
+        execSimpleStmt(node.text, node.line);
+        continue;
+      }
+
+      const forClassic = /^for\s*\(([^;]*);([^;]*);([^)]*)\)$/.exec(node.header);
+      if (forClassic) {
+        const [, initPart, condPart, updatePart] = forClassic;
+        if (initPart.trim()) execSimpleStmt(initPart, node.line);
+        let guard = 0;
+        while ((!condPart.trim() || Boolean(evalExpr(condPart))) && guard++ < 60 && steps.length < MAX_STEPS) {
+          execNodes(node.body);
+          if (updatePart.trim()) execSimpleStmt(updatePart, node.line);
+        }
+        continue;
+      }
+
+      const forEach = /^for\s*\(([A-Za-z_]\w*)\s+([A-Za-z_]\w*)\s*:\s*([A-Za-z_]\w*)\)$/.exec(node.header);
+      if (forEach) {
+        const [, type, loopVar, colName] = forEach;
+        const col = stackVars.get(colName);
+        const list = col?.container?.items || [];
+        for (const item of list) {
+          if (steps.length >= MAX_STEPS) break;
+          stackVars.set(loopVar, { name: loopVar, type, value: item, ref: null });
+          snapshot(node.line, `${loopVar} = ${item}`);
+          execNodes(node.body);
+        }
+        continue;
+      }
+
+      const whileMatch = /^while\s*\((.+)\)$/.exec(node.header);
+      if (whileMatch) {
+        let guard = 0;
+        while (Boolean(evalExpr(whileMatch[1])) && guard++ < 60 && steps.length < MAX_STEPS) {
+          execNodes(node.body);
+        }
+        continue;
+      }
+
+      const ifMatch = /^if\s*\((.+)\)$/.exec(node.header);
+      if (ifMatch) {
+        const branches = [{ cond: ifMatch[1], body: node.body }];
+        while (i + 1 < nodes.length && nodes[i + 1].kind === 'block' && /^else\b/.test(nodes[i + 1].header)) {
+          i++;
+          const next = nodes[i];
+          const elif = /^else\s+if\s*\((.+)\)$/.exec(next.header);
+          branches.push({ cond: elif ? elif[1] : null, body: next.body });
+        }
+        for (const br of branches) {
+          if (br.cond === null || Boolean(evalExpr(br.cond))) {
+            execNodes(br.body);
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  execNodes(ast);
   if (!steps.length) snapshot(1, 'init');
   return { ok: true, language: 'java', sourceMode: 'builtin', steps, error: null };
 }

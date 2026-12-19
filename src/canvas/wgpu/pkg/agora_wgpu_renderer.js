@@ -190,8 +190,17 @@ export class WgpuCanvasRenderer {
         wasm.wgpucanvasrenderer_set_group_style(this.__wbg_ptr, group, scale, alpha);
     }
     /**
+     * Clockwise turn (radians) of a group's objects, each about its own centre; ink does not turn.
+     * @param {number} group
+     * @param {number} radians
+     */
+    set_group_turn(group, radians) {
+        wasm.wgpucanvasrenderer_set_group_turn(this.__wbg_ptr, group, radians);
+    }
+    /**
      * Every group at once, four values each (as set_group_offset, set_group_style):
-     * `values[4 * g..4 * g + 4]` for group g. Group 0 is left alone.
+     * `values[4 * g..4 * g + 4]` for group g, then one turn each (set_group_turn).
+     * Group 0 is left alone.
      * @param {Float32Array | number[]} values
      */
     set_groups(values) {
@@ -2435,17 +2444,17 @@ function __wbg_get_imports() {
         },
         __wbindgen_generic_0000000000000004: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUUncapturedErrorEvent")], shim_idx: 62, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__h2bb8a541ec1b0ebd_31);
+            const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__h2bb8a541ec1b0ebd_32);
             return ret;
         },
         __wbindgen_generic_0000000000000005: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("any")], shim_idx: 61, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_32);
+            const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_33);
             return ret;
         },
         __wbindgen_generic_0000000000000006: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("undefined")], shim_idx: 61, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_33);
+            const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_34);
             return ret;
         },
         __wbindgen_generic_0000000000000007: function(arg0) {
@@ -2512,8 +2521,8 @@ function wasm_bindgen__convert__closures_____invoke__h2bb8a541ec1b0ebd(arg0, arg
     wasm.wasm_bindgen__convert__closures_____invoke__h2bb8a541ec1b0ebd(arg0, arg1, arg2);
 }
 
-function wasm_bindgen__convert__closures_____invoke__h2bb8a541ec1b0ebd_31(arg0, arg1, arg2) {
-    wasm.wasm_bindgen__convert__closures_____invoke__h2bb8a541ec1b0ebd_31(arg0, arg1, arg2);
+function wasm_bindgen__convert__closures_____invoke__h2bb8a541ec1b0ebd_32(arg0, arg1, arg2) {
+    wasm.wasm_bindgen__convert__closures_____invoke__h2bb8a541ec1b0ebd_32(arg0, arg1, arg2);
 }
 
 function wasm_bindgen__convert__closures_____invoke__h20c71f1a90c3e0fb(arg0, arg1, arg2) {
@@ -2530,15 +2539,15 @@ function wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20(arg0, arg
     }
 }
 
-function wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_32(arg0, arg1, arg2) {
-    const ret = wasm.wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_32(arg0, arg1, arg2);
+function wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_33(arg0, arg1, arg2) {
+    const ret = wasm.wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_33(arg0, arg1, arg2);
     if (ret[1]) {
         throw takeFromExternrefTable0(ret[0]);
     }
 }
 
-function wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_33(arg0, arg1, arg2) {
-    const ret = wasm.wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_33(arg0, arg1, arg2);
+function wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_34(arg0, arg1, arg2) {
+    const ret = wasm.wasm_bindgen__convert__closures_____invoke__h9bd615ac88c14c20_34(arg0, arg1, arg2);
     if (ret[1]) {
         throw takeFromExternrefTable0(ret[0]);
     }

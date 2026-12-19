@@ -35,7 +35,7 @@ registerCodeTheme(monaco);
 monaco.languages.register({ id: 'lean4', aliases: ['Lean 4', 'lean'], extensions: ['.lean'] });
 monaco.languages.setMonarchTokensProvider('lean4', leanMonarch);
 monaco.languages.setLanguageConfiguration('lean4', leanConfiguration);
-const aliases = { lean: 'lean4', text: 'plaintext', bash: 'shell', sh: 'shell', js: 'javascript', ts: 'typescript', py: 'python', yml: 'yaml', 'c++': 'cpp', 'c#': 'csharp', cs: 'csharp', objectivec: 'objective-c', vue: 'html', svelte: 'html' };
+const aliases = { lean: 'lean4', rs: 'rust', text: 'plaintext', bash: 'shell', sh: 'shell', js: 'javascript', ts: 'typescript', py: 'python', yml: 'yaml', 'c++': 'cpp', 'c#': 'csharp', cs: 'csharp', objectivec: 'objective-c', vue: 'html', svelte: 'html' };
 const definitionFolders = { c: 'cpp' };
 const featureByLanguage = {
   javascript: 'typescript', typescript: 'typescript',

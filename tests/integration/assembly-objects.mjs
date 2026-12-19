@@ -153,6 +153,23 @@ try {
   await button(page.locator('.assembly-placer-tools'), '재정렬').click();
   await until('the first product is back in its slot', () => Math.abs(latest.product1.x - (latest.place.x + 16 / 1600)) < 1e-6);
   await page.screenshot({ path: `${shots}/assembly-arranged.png` });
+  Object.assign(latest, {
+    bin: shape('storage-bin', 0.06, 0.7, 0.18, 0.2),
+    cargo: { kind: 'shape', shapeType: 'rectangle', x: 0.32, y: 0.24, width: 0.09, height: 0.08, permission },
+    entry: shape('conveyor', 0.31, 0.59, 0.2, 0.05),
+    feed: { kind: 'connector', from: 'bin', to: 'entry', permission },
+    transfer: { kind: 'connector', from: 'entry', to: 'belt', permission },
+  });
+  broadcast('other-client');
+  await select('bin');
+  const cargo = at('cargo'), bin = at('bin');
+  await page.mouse.move(cargo.x + 20, cargo.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(bin.x + 70, bin.y + 65, { steps: 16 });
+  await page.mouse.up();
+  await until('manual delivery', () => latest.cargo.assemblyProduct?.transit);
+  assert.deepEqual(latest.cargo.assemblyProduct.transit.via, ['entry', 'belt']);
+  assert.ok(latest.cargo.x > latest.place.x);
   assert.deepEqual(errors, []);
   console.log('assembly objects: ok');
 } finally {

@@ -15,6 +15,12 @@ export default function IdeYjsMonacoEditor({
   theme = 'light',
   readOnly = false,
   awareness = {},
+  highlightedLine = null,
+  nextLine = null,
+  breakpoints = null,
+  onToggleBreakpoint = null,
+  onStepOver = null,
+  onStepBack = null,
   onSave,
   onRun,
   onCursorChange,
@@ -25,9 +31,34 @@ export default function IdeYjsMonacoEditor({
   const editorRef = useRef(null);
   const runtimeRef = useRef(null);
   const decorationsRef = useRef([]);
+  const debugDecorationsRef = useRef([]);
   const applyingRemoteRef = useRef(false);
-  const latestRef = useRef({ session, language, theme, readOnly, onSave, onRun, onCursorChange });
-  latestRef.current = { session, language, theme, readOnly, onSave, onRun, onCursorChange };
+  const latestRef = useRef({
+    session,
+    language,
+    theme,
+    readOnly,
+    highlightedLine,
+    onToggleBreakpoint,
+    onStepOver,
+    onStepBack,
+    onSave,
+    onRun,
+    onCursorChange,
+  });
+  latestRef.current = {
+    session,
+    language,
+    theme,
+    readOnly,
+    highlightedLine,
+    onToggleBreakpoint,
+    onStepOver,
+    onStepBack,
+    onSave,
+    onRun,
+    onCursorChange,
+  };
   const [status, setStatus] = useState('loading');
   const [fallbackValue, setFallbackValue] = useState(() => session?.getText() || '');
 
@@ -76,6 +107,7 @@ export default function IdeYjsMonacoEditor({
           smoothScrolling: true,
           cursorBlinking: 'smooth',
           lineNumbersMinChars: 4,
+          glyphMargin: Boolean(latestRef.current.highlightedLine || latestRef.current.onToggleBreakpoint),
           padding: { top: 12, bottom: 16 },
           bracketPairColorization: { enabled: true },
           autoClosingBrackets: 'always',
@@ -122,6 +154,23 @@ export default function IdeYjsMonacoEditor({
         editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.Enter, () => {
           latestRef.current.onRun?.();
         });
+        editor.addCommand(monaco.KeyCode.F10, () => {
+          latestRef.current.onStepOver?.();
+        });
+        editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.F10, () => {
+          latestRef.current.onStepBack?.();
+        });
+        disposables.push(editor.onMouseDown(event => {
+          if (!latestRef.current.onToggleBreakpoint) return;
+          const targetType = event?.target?.type;
+          const lineNumber = event?.target?.position?.lineNumber;
+          if (!lineNumber) return;
+          const glyphType = monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN;
+          const lnType = monaco.editor.MouseTargetType.GUTTER_LINE_NUMBERS;
+          if (targetType === glyphType || (targetType === lnType && latestRef.current.highlightedLine != null)) {
+            latestRef.current.onToggleBreakpoint(lineNumber);
+          }
+        }));
         disposables.push(editor.addAction({
           id: 'ide-yjs-undo',
           label: ui('실행 취소 (공동 편집)'),
@@ -179,6 +228,7 @@ export default function IdeYjsMonacoEditor({
       observer?.disconnect();
       disposables.forEach(d => d.dispose());
       decorationsRef.current = [];
+      debugDecorationsRef.current = [];
       editor?.setModel(null);
       editor?.dispose();
       model?.dispose();
@@ -239,6 +289,55 @@ export default function IdeYjsMonacoEditor({
     }
     decorationsRef.current = editor.deltaDecorations(decorationsRef.current, nextDecorations);
   }, [awareness, status]);
+
+  // Render live step-by-step execution line highlight & breakpoint dots in Monaco.
+  useEffect(() => {
+    const editor = editorRef.current;
+    const runtime = runtimeRef.current;
+    const model = editor?.getModel();
+    if (!editor || !runtime || !model || model.isDisposed?.()) return;
+    const showGutter = Boolean(highlightedLine || (breakpoints && breakpoints.size > 0) || onToggleBreakpoint);
+    editor.updateOptions({ glyphMargin: showGutter });
+    const maxLine = model.getLineCount();
+    const nextDebug = [];
+    if (breakpoints && typeof breakpoints[Symbol.iterator] === 'function') {
+      for (const rawLine of breakpoints) {
+        const ln = Number(rawLine);
+        if (!Number.isInteger(ln) || ln < 1 || ln > maxLine) continue;
+        nextDebug.push({
+          range: new runtime.monaco.Range(ln, 1, ln, 1),
+          options: {
+            glyphMarginClassName: 'ide-debug-breakpoint-glyph',
+            glyphMarginHoverMessage: { value: ui('{line}번 줄 중단점', { line: ln }) },
+          },
+        });
+      }
+    }
+    if (Number.isInteger(highlightedLine) && highlightedLine >= 1 && highlightedLine <= maxLine) {
+      nextDebug.push({
+        range: new runtime.monaco.Range(highlightedLine, 1, highlightedLine, 1),
+        options: {
+          isWholeLine: true,
+          className: 'ide-debug-active-line',
+          glyphMarginClassName: 'ide-debug-active-glyph',
+          overviewRuler: { color: '#7055d6', position: 4 },
+        },
+      });
+    }
+    if (Number.isInteger(nextLine) && nextLine >= 1 && nextLine <= maxLine && nextLine !== highlightedLine) {
+      nextDebug.push({
+        range: new runtime.monaco.Range(nextLine, 1, nextLine, 1),
+        options: {
+          isWholeLine: true,
+          className: 'ide-debug-next-line',
+        },
+      });
+    }
+    debugDecorationsRef.current = editor.deltaDecorations(debugDecorationsRef.current, nextDebug);
+    if (Number.isInteger(highlightedLine) && highlightedLine >= 1 && highlightedLine <= maxLine) {
+      editor.revealLineInCenterIfOutsideViewport(highlightedLine);
+    }
+  }, [highlightedLine, nextLine, breakpoints, onToggleBreakpoint, status]);
 
   return (
     <div

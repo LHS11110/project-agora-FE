@@ -57,14 +57,16 @@ export function pickWarmBatch(items, { isCaptured, isSkipped, inScene, center, l
  */
 export class WarmCandidates {
   constructor() { this.items = null; this.pending = new Map(); this.epoch = 0; }
-  /** `epoch`: the store's (it was cleared: every object is a candidate again). */
-  update(items, captured, epoch = 0) {
+  /** `epoch`: the store's (it was cleared: every object is a candidate again). `outdated`:
+   * ids to look at again though their items are the same; taken from the set. */
+  update(items, captured, epoch = 0, outdated = null) {
     if (epoch !== this.epoch) { this.epoch = epoch; this.items = null; }
     const changed = this.items ? changedItemIds(this.items, items) : null;
     const consider = (id, item) => { if (item && canUseGpuObject(item) && !captured(id, item)) this.pending.set(id, item); else this.pending.delete(id); };
     if (changed) for (const id of changed) consider(id, items[id]);
     else if (items !== this.items) { this.pending.clear(); for (const [id, item] of Object.entries(items || {})) consider(id, item); }
     this.items = items;
+    if (outdated?.size) { for (const id of outdated) consider(id, items?.[id]); outdated.clear(); }
     // Those captured since: a capture never changes the items.
     for (const [id, item] of this.pending) if (captured(id, item)) this.pending.delete(id);
     return this.pending;
@@ -125,7 +127,7 @@ export function useWarmCapture({ store, items, active, sceneIds, keepDom, omit, 
         waitingSince = waiting ? waitingSince ?? now : null;
         if (!waiting || now - waitingSince > VIEW_FIRST_MS) {
           const kept = new Set(keep);
-          const pendingMap = candidates.current.update(all, captured, gpu.epoch);
+          const pendingMap = candidates.current.update(all, captured, gpu.epoch, gpu.outdated);
           const priority = getPriority?.() || null;
           next = [...keep, ...pickWarmBatch(pendingMap, { isCaptured: captured, isSkipped: (id, item) => kept.has(id) || isSkipped(id, item),
             inScene: id => inView.has(id) || Boolean(dom?.has(id)) || Boolean(hidden?.(all[id])), center: middle(), limit: limit - keep.length, priorityIds: priority })];

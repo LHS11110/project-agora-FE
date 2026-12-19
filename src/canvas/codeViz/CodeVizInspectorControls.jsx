@@ -1,26 +1,34 @@
 import { useId } from 'react';
+import Icon from '../../components/Icon.jsx';
 import { ui } from '../../i18n/locale.js';
 import { useUiLocale } from '../../i18n/useUiLocale.js';
 import {
   CODE_VIZ_PRESETS,
   MAX_VIZ_TITLE,
   VIZ_LANGUAGES,
+  buildCodeVizPatch,
   defaultPresetForLanguage,
   normalizeVizLanguage,
+  readCodeVizData,
 } from './codeVizModel.js';
 
 const LANG_LABEL = {
   python: 'Python',
   cpp: 'C++',
+  rust: 'Rust',
   java: 'Java',
   lean4: 'Lean 4',
 };
 
-export default function CodeVizInspectorControls({ item, onChange }) {
+export default function CodeVizInspectorControls({ item, onChange, onOpenInIde }) {
   useUiLocale();
   const fieldId = useId();
-  const lang = normalizeVizLanguage(item?.vizLanguage || 'python');
+  const vizData = readCodeVizData(item);
+  const lang = vizData.language;
   const presets = CODE_VIZ_PRESETS[lang] || CODE_VIZ_PRESETS.python;
+  const code = vizData.code;
+  const step = vizData.step;
+  const emitPatch = patch => onChange?.(buildCodeVizPatch(item, patch));
 
   return (
     <section className="inspector-section">
@@ -32,10 +40,10 @@ export default function CodeVizInspectorControls({ item, onChange }) {
           name="viz-title"
           type="text"
           maxLength={MAX_VIZ_TITLE}
-          value={item?.vizTitle || ''}
+          value={vizData.title || ''}
           placeholder={ui('코드·메모리·증명 시각화')}
           aria-label={ui('시각화 제목')}
-          onChange={e => onChange?.({ vizTitle: e.target.value.slice(0, MAX_VIZ_TITLE) })}
+          onChange={e => emitPatch({ vizTitle: e.target.value.slice(0, MAX_VIZ_TITLE) })}
         />
       </label>
 
@@ -49,7 +57,7 @@ export default function CodeVizInspectorControls({ item, onChange }) {
           onChange={e => {
             const nextLang = normalizeVizLanguage(e.target.value);
             const preset = defaultPresetForLanguage(nextLang);
-            onChange?.({
+            emitPatch({
               vizLanguage: nextLang,
               vizPreset: preset.id,
               vizCode: preset.code,
@@ -68,19 +76,30 @@ export default function CodeVizInspectorControls({ item, onChange }) {
           id={`${fieldId}-viz-preset`}
           name="inspector-viz-preset"
           aria-label={ui('교육용 예제 불러오기')}
-          value={item?.vizPreset || presets[0]?.id || ''}
+          value={vizData.preset || presets[0]?.id || ''}
           onChange={e => {
             const preset = presets.find(p => p.id === e.target.value);
             if (!preset) return;
-            onChange?.({ vizPreset: preset.id, vizCode: preset.code, vizStep: 0 });
+            emitPatch({ vizPreset: preset.id, vizCode: preset.code, vizStep: 0 });
           }}
         >
           {presets.map(p => <option key={p.id} value={p.id}>{ui(p.label)}</option>)}
         </select>
       </label>
 
+      {onOpenInIde && (
+        <button
+          type="button"
+          className="inspector-secondary-action"
+          onClick={() => onOpenInIde({ language: lang, code, step })}
+        >
+          <Icon name="dockRight" size={14} />
+          <span>{ui('IDE 우측 시각화 패널에서 열기')}</span>
+        </button>
+      )}
+
       <small className="inspector-hint">
-        {ui('Python·C++·Java·Lean 4 코드 객체를 연결 도구로 이으면 해당 코드의 자료구조·변수·메모리·증명 상태를 실시간으로 시각화합니다.')}
+        {ui('Python·C++·Rust·Java·Lean 4 코드 객체를 연결 도구로 이으면 해당 코드의 자료구조·변수·메모리·증명 상태를 실시간으로 시각화합니다.')}
       </small>
     </section>
   );

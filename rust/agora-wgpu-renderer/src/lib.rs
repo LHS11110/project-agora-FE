@@ -19,6 +19,8 @@ struct CameraUniform {
     /// Per group: world-pixel offset x, y, scale about each object's centre, opacity.
     /// Group 0 never moves.
     groups: [[f32; 4]; MOVE_GROUPS],
+    /// Per group: clockwise turn about each object's centre, in radians.
+    turns: [f32; MOVE_GROUPS],
 }
 
 /// Objects moving together (one drag, someone else's drag, a commit easing in, one
@@ -148,6 +150,7 @@ pub struct WgpuCanvasRenderer {
     width: u32,
     height: u32,
     groups: [[f32; 4]; MOVE_GROUPS],
+    turns: [f32; MOVE_GROUPS],
     group_index: wgpu::Buffer,
     device_failed: Arc<AtomicBool>,
     error_message: Arc<Mutex<Option<String>>>,
@@ -529,6 +532,7 @@ impl WgpuCanvasRenderer {
             width: clamped_w,
             height: clamped_h,
             groups: [[0.0, 0.0, 1.0, 1.0]; MOVE_GROUPS],
+            turns: [0.0; MOVE_GROUPS],
             group_index,
             device_failed,
             error_message,
@@ -697,13 +701,22 @@ impl WgpuCanvasRenderer {
         self.groups[g][3] = if alpha.is_finite() { alpha.clamp(0.0, 1.0) } else { 1.0 };
     }
 
+    /// Clockwise turn (radians) of a group's objects, each about its own centre; ink does not turn.
+    pub fn set_group_turn(&mut self, group: u32, radians: f32) {
+        let g = group as usize;
+        if g == 0 || g >= MOVE_GROUPS { return; }
+        self.turns[g] = if radians.is_finite() { radians } else { 0.0 };
+    }
+
     /// Every group at once, four values each (as set_group_offset, set_group_style):
-    /// `values[4 * g..4 * g + 4]` for group g. Group 0 is left alone.
+    /// `values[4 * g..4 * g + 4]` for group g, then one turn each (set_group_turn).
+    /// Group 0 is left alone.
     pub fn set_groups(&mut self, values: &[f32]) {
         for g in 1..MOVE_GROUPS.min(values.len() / 4) {
             let at = g * 4;
             self.set_group_offset(g as u32, values[at], values[at + 1]);
             self.set_group_style(g as u32, values[at + 2], values[at + 3]);
+            if let Some(turn) = values.get(MOVE_GROUPS * 4 + g) { self.set_group_turn(g as u32, *turn); }
         }
     }
 
@@ -995,6 +1008,7 @@ impl WgpuCanvasRenderer {
             _pad1: 0.0,
             _pad2: 0.0,
             groups: self.groups,
+            turns: self.turns,
         };
         self.queue
             .write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&cam));

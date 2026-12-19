@@ -4,6 +4,7 @@ import { contentSource } from './content/contentPresentation.js';
 import { objectFontSize } from './objectSize.js';
 import { readObjectStyle } from './styling/objectStyleModel.js';
 import { richPreviewSignature } from './richPreviewRaster.js';
+import { hasCustomShapeRole, shapeCustomRole } from './shapeRole.js';
 const richKinds=new Set(['project','text','code','math','note','table','chart','value','question','image','link','pdf','user-group']);
 const colors={project:'#dfe8f3',value:'#e4def7',text:'#e1e9e2',code:'#dce9df',math:'#e7def2',note:'#f3ebce',table:'#dfe6ef',chart:'#e6e1f4',question:'#eae3f8',image:'#eaded4',link:'#eaded4',pdf:'#eeded7','user-group':'#e7def2'};
 function hasNotebookOutputs(item){
@@ -19,7 +20,7 @@ export const isRasterImage = item => item?.kind === 'image' && !item.runtimeRole
 export function isOverviewProxy(item,world,scale){
   if(isHtmlContent(item)||hasNotebookOutputs(item))return false;
   const heightValue=Number(item?.height)>0?item.height:isRasterCode(item)?codePreviewHeight(item,world.height)/world.height:0;
-  if(!(richKinds.has(item?.kind)||item?.runtimeRole) || !(Number(item.width)>0 && heightValue>0))return false;
+  if(!(richKinds.has(item?.kind)||hasCustomShapeRole(item)) || !(Number(item.width)>0 && heightValue>0))return false;
   const width=item.width*world.width*scale,height=heightValue*world.height*scale;
   const threshold=12;
   return Math.min(width,height)<threshold && width*height<threshold*threshold*2;
@@ -57,7 +58,8 @@ export function overviewProxy(item, world, scale, theme){
       ...shadowProps };
   }
 
-  const overviewKind = item.runtimeRole ? `runtime:${item.runtimeRole}` : item.kind;
+  const customRole = shapeCustomRole(item);
+  const overviewKind = customRole ? `runtime:${customRole}` : item.kind;
   const linkThumb = item.kind === 'link' ? (item.thumbnail || item.previewImage) : undefined;
   return {
     kind: 'shape',

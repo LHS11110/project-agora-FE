@@ -24,3 +24,16 @@ export async function createDirectWgpuRenderer(canvas, width, height, preferWebg
   }
   return WgpuCanvasRenderer.create(canvas, Math.max(1, Math.round(width)), Math.max(1, Math.round(height)), !webgpu);
 }
+
+/** Throws unless WebGPU takes an image. Some drivers render but refuse this, and Rust cannot
+ * recover from it mid-frame: it has to be known while WebGL can still be chosen. */
+export async function probeWebGpuUpload(renderer) {
+  if (renderer.backend_kind() !== 'webgpu') return;
+  const source = new OffscreenCanvas(4, 4);
+  source.getContext('2d').fillRect(0, 0, 4, 4);
+  const bitmap = await createImageBitmap(source, { premultiplyAlpha: 'premultiply' });
+  try {
+    if (!renderer.upload_canvas_texture(1, bitmap, 4, 4)) throw new Error('GPU_WEBGPU_UPLOAD_FAILED');
+    renderer.remove_texture(1);
+  } finally { bitmap.close(); }
+}

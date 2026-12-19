@@ -9,9 +9,9 @@ ZOOM_OUT_MARGIN=.35,
 // Whole textures (atlas pages, large rasters) are limited to 8 a frame; an atlas
 // slot is far smaller, so a burst of those may carry 64.
 MAX_UPLOAD_COST=64,TEXTURE_COST=8,MAX_UPLOAD_PIXELS_PER_FRAME=4_000_000,MAX_MESH_POINTS_PER_FRAME=6000,MESH_WASTE_LIMIT=.6;
-// Per move group: offset x, y, scale, opacity (lib.rs MOVE_GROUPS).
+// Per move group: offset x, y, scale, opacity, then one turn for each (lib.rs MOVE_GROUPS).
 const MOVE_GROUPS=64;
-const restingGroups=()=>{const groups=new Float32Array(MOVE_GROUPS*4);for(let i=0;i<MOVE_GROUPS;i++){groups[i*4+2]=1;groups[i*4+3]=1;}return groups;};
+const restingGroups=()=>{const groups=new Float32Array(MOVE_GROUPS*5);for(let i=0;i<MOVE_GROUPS;i++){groups[i*4+2]=1;groups[i*4+3]=1;}return groups;};
 const RESTING_GROUPS=restingGroups();
 /** Bounded GPU command worker. Main-thread presentation reprojects cached pixels
  * immediately, keeping editable DOM and the asynchronous GPU frame aligned. */
@@ -60,12 +60,17 @@ export default class WorkerGpuRenderer {
   /** Move group `group` (1..15) by (dx, dy) world px: see WgpuSceneBatcher. */
   set_group_offset(group,dx,dy){this.setGroup(group,0,Number.isFinite(dx)?dx:0,Number.isFinite(dy)?dy:0);}
   set_group_style(group,scale,alpha){this.setGroup(group,2,Number.isFinite(scale)?Math.max(0,scale):1,Number.isFinite(alpha)?Math.min(1,Math.max(0,alpha)):1);}
+  set_group_turn(group,radians){
+    if(!(group>0&&group<MOVE_GROUPS))return;
+    const i=MOVE_GROUPS*4+group,turn=Math.fround(Number.isFinite(radians)?radians:0);if(this.offsets[i]===turn)return;
+    this.ownOffsets();this.offsets[i]=turn;
+  }
+  // Frames in flight or on screen keep the values they were drawn with.
+  ownOffsets(){if(this.offsets===this.sentOffsets||this.offsets===this.presented?.offsets)this.offsets=this.offsets.slice();}
   setGroup(group,at,a,b){
     if(!(group>0&&group<MOVE_GROUPS))return;
     const i=group*4+at;if(this.offsets[i]===a&&this.offsets[i+1]===b)return;
-    // Frames in flight or on screen keep the values they were drawn with.
-    if(this.offsets===this.sentOffsets||this.offsets===this.presented?.offsets)this.offsets=this.offsets.slice();
-    this.offsets[i]=a;this.offsets[i+1]=b;
+    this.ownOffsets();this.offsets[i]=a;this.offsets[i+1]=b;
   }
   update_scene(words,ids,starts,counts){
     this.scene={words:words.slice(),ids:ids.slice(),starts:starts.slice(),counts:counts.slice()};this.version++;

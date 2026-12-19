@@ -13,6 +13,7 @@ import { arrowPathGeometry } from './arrowheadGeometry.js';
 import { objectCornerRadius, supportsObjectCorners } from '../canvas/objectCorners.js';
 import { shapeOutlinePaths } from '../canvas/shapeGeometry.js';
 import { parseRawStyleEnvelope, readObjectVisibility } from '../canvas/styling/objectStyleModel.js';
+import { hasCustomShapeRole } from '../canvas/shapeRole.js';
 import { lookupSpatialIndex, routeConnectorAStarSteps, runSteps, rectCoreBounds } from '../canvas/connectors/aStarRoute.js';
 import { decodeWaypoints, waypointPath } from '../canvas/connectors/waypoints.js';
 
@@ -56,7 +57,7 @@ function objectRect(item, width, height) {
     halfWidth: objectWidth / 2,
     halfHeight: objectHeight / 2,
     rotation: (Number(item?.rotation) || 0) * Math.PI / 180,
-    outlinePadding: item?.kind === 'shape' && !item.runtimeRole && item.strokeEnabled !== false ? Math.max(0, Number(item.strokeWidth) || 1.5) / 2 : 0,
+    outlinePadding: item?.kind === 'shape' && !hasCustomShapeRole(item) && item.strokeEnabled !== false ? Math.max(0, Number(item.strokeWidth) || 1.5) / 2 : 0,
     cornerRadius: supportsObjectCorners(item) ? objectCornerRadius(item, objectWidth, objectHeight) : 0,
     isEllipse: item?.kind === 'shape' && item.shapeType === 'ellipse',
     shapePaths: item?.kind === 'shape' && item.shapeType !== 'arrow' && !researchSymbolUsesFrameAnchors(item.shapeType)

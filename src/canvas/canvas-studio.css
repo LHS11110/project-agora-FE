@@ -178,8 +178,38 @@
 .canvas-app-page .canvas-topbar {height:50px;}
 .canvas-app-page .canvas-topbar>.canvas-chrome-toggle {top:9px;}
 .canvas-app-page .canvas-title-copy h1 {font-size:13px;}
-.canvas-app-page .canvas-topbar.is-collapsed {padding-left:80px;width:208px;}
-.canvas-app-page .canvas-folded-language {position:absolute;top:4px;left:calc(100% + 12px);pointer-events:auto;}
+/* Keep navigation, the info toggle and quick actions on one baseline. */
+.canvas-app-page header.canvas-topbar.is-collapsed {
+  box-sizing:border-box;
+  align-items:center;
+  justify-content:flex-start;
+  width:fit-content;
+  max-width:calc(100% - 24px);
+  padding:0 9px 0 84px;
+  gap:12px;
+  border-radius:16px;
+}
+.canvas-app-page .canvas-topbar.is-collapsed > .canvas-chrome-label {
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  font-weight:600;
+  color:var(--ink-strong);
+}
+.canvas-app-page .canvas-topbar.is-collapsed > .canvas-folded-language {
+  position:static;
+  flex:none;
+  padding-left:10px;
+  border-left:1px solid var(--line);
+  pointer-events:auto;
+}
+@media (max-width:480px) {
+  .canvas-app-page header.canvas-topbar.is-collapsed { gap:6px; padding-left:80px; }
+  .canvas-app-page .canvas-topbar.is-collapsed > .canvas-folded-language { padding-left:6px;gap:4px; }
+}
+@media (max-width:360px) {
+  .canvas-app-page .canvas-topbar.is-collapsed > .canvas-chrome-label { display:none; }
+}
 .canvas-app-page .canvas-panel-slot-tools,.canvas-app-page .canvas-panel-slot-inspector {top:var(--canvas-panel-top);bottom:var(--studio-panel-bottom);}
 .canvas-app-page .canvas-panel-slot-tools.is-collapsed,.canvas-app-page .canvas-panel-slot-inspector.is-collapsed {bottom:auto;}
 .canvas-app-page .canvas-panel-slot-chat:not(.is-collapsed) {bottom:var(--studio-panel-bottom);}
@@ -199,7 +229,6 @@
  .canvas-app-page .canvas-top-right>.language-switcher {display:none;}
  .canvas-app-page .canvas-header-right .canvas-settings-button {height:30px;}
  .canvas-app-page .canvas-top-right {gap:5px;}
- .canvas-app-page .canvas-topbar .canvas-folded-language {top:4px;left:calc(100% + 8px);}
  .canvas-app-page .canvas-panel-slot-tools:not(.is-collapsed) {top:var(--canvas-panel-top);left:12px;right:66px;width:auto;bottom:auto;height:var(--tools-height);}
  .canvas-app-page .canvas-panel-slot-inspector:not(.is-collapsed) {top:var(--canvas-panel-top);right:12px;bottom:var(--studio-panel-bottom);height:auto;max-height:var(--inspector-height);}
  .canvas-app-page .canvas-panel-slot-inspector .canvas-panel-content>.canvas-inspector {padding-bottom:18px;}
@@ -500,9 +529,9 @@ body .app-shell.is-canvas-shell .app-sidebar>.brand-lockup>.frelog-wordmark{disp
 }
 
 .canvas-timer-primary {
-  background: var(--studio-accent, #3b5946) !important;
-  border-color: var(--studio-accent, #3b5946) !important;
-  color: #fff !important;
+  background: var(--studio-accent-solid, #3b5946) !important;
+  border-color: var(--studio-accent-solid, #3b5946) !important;
+  color: var(--studio-on-accent, #fff) !important;
 }
 
 .canvas-timer-primary:hover {
@@ -659,6 +688,62 @@ body .app-shell.is-canvas-shell .app-sidebar>.brand-lockup>.frelog-wordmark{disp
   stroke: var(--studio-accent, #4d7058);
   stroke-width: 1.5;
   stroke-dasharray: 4 3;
+}
+
+.toast-message.canvas-toast {
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 10px 12px 10px 14px;
+  gap: 9px;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: normal;
+  pointer-events: auto;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.toast-message.canvas-toast.is-error {
+  background: #8f2424;
+  border-color: rgba(255, 255, 255, 0.2);
+  box-shadow: 0 12px 28px rgba(72, 16, 16, 0.36);
+}
+.toast-message.canvas-toast .toast-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.toast-message.canvas-toast .toast-error-badge {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+.toast-message.canvas-toast .toast-close {
+  width: 24px;
+  height: 24px;
+  margin-left: 4px;
+  margin-right: -2px;
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  padding: 0;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.toast-message.canvas-toast .toast-close:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+.toast-message.canvas-toast .toast-close:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.85);
+  outline-offset: 2px;
 }
 
 .toast-message.canvas-file-upload-status {

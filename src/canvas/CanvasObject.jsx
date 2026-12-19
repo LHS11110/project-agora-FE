@@ -1,3 +1,5 @@
+import FlowEditor from './flow/FlowEditor.jsx';
+import { isFlow } from './flow/model.js';
 import Timer from './CanvasTimer.jsx';
 import { FrameBar } from './portfolio/FrameControls.jsx';
 import { hasFrameControls } from './portfolio/frameModel.js';
@@ -45,11 +47,13 @@ import PaasObject from './containers/PaasObject.jsx';
 import RawKubeObject from './containers/KubeObject.jsx';
 import RawCanvasIdeObject from './ide/CanvasIdeObject.jsx';
 import RawCanvasAgentRulesObject from './agentRules/CanvasAgentRulesObject.jsx';
+import { isAgentRulesObject } from './agentRules/agentRulesModel.js';
 import RawCanvasCodeVizObject from './codeViz/CanvasCodeVizObject.jsx';
+import { isCodeVizObject } from './codeViz/codeVizModel.js';
 import RawGraphObject from './graph/GraphObject.jsx';
 import RawCadObject from './cad/CadObject.jsx';
 import RuntimeCodeFrame from './runtime/RuntimeCodeFrame.jsx';
-import { contentMode, isTextContent } from './content/contentPresentation.js';
+import { contentMode, isHtmlContent, isTextContent } from './content/contentPresentation.js';
 import RawConnectorLabel from '../components/canvas/ConnectorLabel.jsx';
 import ConnectorSelectionEffect from '../components/canvas/ConnectorSelectionEffect.jsx';
 import { observeConnectorObject, updateConnectorObjectObservation, unobserveConnectorObject } from './connectors/objectMetrics.js';
@@ -110,9 +114,10 @@ function CanvasObjectView({ presentationHidden=false, mediaWritable, readOnly=fa
   const idKey = String(id);
   const gpuShell = shellCtx?.ids ? shellCtx.ids.has(idKey) : shellCtx?.has?.(idKey) === true;
   const gpuPreparing = gpuShell && shellCtx?.preparingId === idKey;
+  const isCustomRoleShape = Boolean(item.runtimeRole) || isFlow(item) || isAgentRulesObject(item) || isCodeVizObject(item);
   const gpuLightShell = gpuShell && !gpuPreparing && !editing
     && !['stroke', 'connector', 'frame'].includes(item.kind)
-    && !(item.kind === 'shape' && !item.runtimeRole);
+    && !(item.kind === 'shape' && !isCustomRoleShape);
   const contentLatest=useRef(null);contentLatest.current={id,onTableChange,onQuestionChange,onStartEditing,onStopEditing};
   const contentActions=useMemo(()=>({
     change:patch=>{const c=contentLatest.current;return c.onQuestionChange(c.id,patch);},
@@ -206,7 +211,7 @@ function CanvasObjectView({ presentationHidden=false, mediaWritable, readOnly=fa
   const shadowStyle = (item?.kind === 'user-group' || item?.runtimeRole === 'graph' || item?.runtimeRole === 'cad-3d') && item.shadowEnabled !== true
     ? { '--object-shadow-box': 'none', '--object-shadow-filter': 'none' }
     : objectShadowStyle(item);
-  const isVectorShape = item.kind === 'shape' && !item.runtimeRole;
+  const isVectorShape = item.kind === 'shape' && !isCustomRoleShape;
   const isDomStylable = !['connector', 'stroke'].includes(item.kind) && !isVectorShape;
   const { parsed: parsedStyle, inline: domSurfaceStyle } = buildDomSurfaceStyle(item);
   const advancedStyled = hasAdvancedStyle(item);
@@ -370,10 +375,14 @@ function CanvasObjectView({ presentationHidden=false, mediaWritable, readOnly=fa
   if (item.kind === 'shape' && KUBE_ROLES.includes(item.runtimeRole)) return withResizeHandles(<div className={`${classes} container-object kube-object`} data-kube-role={item.runtimeRole} style={style} {...handlers}><KubeObject id={id} item={item} store={runtimeStore} links={containerImages} view={networkView} selected={selected && activeTool==='select'} readOnly={readOnly||item.locked} canExecute={canExecute} onChange={onQuestionChange}/></div>);
   if (item.kind === 'shape' && item.runtimeRole==='assembler') return withResizeHandles(<div className={`${classes} container-object assembly-object-frame`} style={style} {...handlers}><AssemblerObject id={id} item={item} store={runtimeStore} selected={selected && activeTool==='select'} readOnly={readOnly||item.locked} /></div>);
   if (item.kind === 'shape' && item.runtimeRole==='conveyor') return withResizeHandles(<div className={`${classes} conveyor-object`} style={style} {...handlers}><ConveyorObject id={id} item={item} store={runtimeStore} selected={selected && allowSingleSelectionControls && activeTool==='select'} readOnly={readOnly||item.locked} vertical={height * CANVAS_SPACE.height > width * CANVAS_SPACE.width} /></div>);
+  if (item.kind === 'shape' && item.runtimeRole==='storage-bin') return withResizeHandles(<div className={classes + ' placer-object'} style={style} {...handlers}><div className="assembly-placer storage-bin"><header><Icon name="archive" size={18}/><strong>{ui('보관함')}</strong><small>{ui('{count}개', { count: networkView?.count || 0 })} · {ui('객체를 끌어 넣으세요')}</small></header></div></div>);
   if (item.kind === 'shape' && item.runtimeRole==='placer') return withResizeHandles(<div className={`${classes} placer-object`} style={style} {...handlers}><PlacerObject id={id} item={item} store={runtimeStore} selected={selected && allowSingleSelectionControls && activeTool==='select'} readOnly={readOnly||item.locked} count={networkView?.count || 0} /></div>);
   if (item.kind === 'shape' && item.runtimeRole==='ide') return withResizeHandles(<div className={`${classes} ide-object`} style={style} {...handlers}><CanvasIdeObject id={id} item={item} store={runtimeStore} selected={selected && activeTool==='select'} readOnly={readOnly||item.locked} canExecute={canExecute} onChange={onQuestionChange}/></div>);
-  if (item.kind === 'shape' && item.runtimeRole==='agent-rules') return withResizeHandles(<div className={`${classes} agent-rules-object`} style={style} {...handlers}><CanvasAgentRulesObject id={id} item={item} store={runtimeStore} selected={selected && allowSingleSelectionControls && activeTool==='select'} readOnly={readOnly||item.locked} onChange={onQuestionChange}/></div>);
-  if (item.kind === 'shape' && item.runtimeRole==='code-viz') return withResizeHandles(<div className={`${classes} code-viz-object`} style={style} {...handlers}><CanvasCodeVizObject id={id} item={item} store={runtimeStore} connectedCode={connectedCode} selected={selected && allowSingleSelectionControls && activeTool==='select'} readOnly={readOnly||item.locked} canExecute={canExecute} onChange={onQuestionChange}/></div>);
+  if (isFlow(item)) return withResizeHandles(<div className={classes} style={style} {...handlers}>
+    <FlowEditor view={runtimeStore.flowView("canvas:"+id)} invalidate={runtimeStore.invalidateFlow} canRun={canExecute} openIde={() => runtimeStore.openIdeService('', { ideTab: 'flow', flowId: id })} id={id} item={item} onChange={onQuestionChange} readOnly={readOnly || item.locked} interactive={selected && allowSingleSelectionControls && activeTool === 'select'}/>
+  </div>);
+  if (isAgentRulesObject(item)) return withResizeHandles(<div className={`${classes} agent-rules-object`} style={style} {...handlers}><CanvasAgentRulesObject id={id} item={item} store={runtimeStore} selected={selected && allowSingleSelectionControls && activeTool==='select'} readOnly={readOnly||item.locked} onChange={onQuestionChange}/></div>);
+  if (isCodeVizObject(item)) return withResizeHandles(<div className={`${classes} code-viz-object`} style={style} {...handlers}><CanvasCodeVizObject id={id} item={item} store={runtimeStore} connectedCode={connectedCode} selected={selected && allowSingleSelectionControls && activeTool==='select'} readOnly={readOnly||item.locked} canExecute={canExecute} onChange={onQuestionChange}/></div>);
   if (item.kind === 'shape' && item.runtimeRole==='graph') return withResizeHandles(<div className={`${classes} graph-object frameless-graph-object`} style={style} {...handlers}><GraphObject id={id} item={item} selected={selected && allowSingleSelectionControls && activeTool==='select'} readOnly={readOnly||item.locked} onChange={onQuestionChange}/></div>);
   if (item.kind === 'shape' && item.runtimeRole==='cad-3d') return withResizeHandles(<div className={`${classes} cad-object frameless-cad-object`} style={style} {...handlers}><CadObject id={id} item={item} selected={selected && allowSingleSelectionControls && activeTool==='select'} readOnly={readOnly||item.locked} onChange={onQuestionChange}/></div>);
   if (item.kind === 'shape' && ['executor', 'output'].includes(item.runtimeRole)) return withResizeHandles(<div className={`${classes} blueprint-object${item.runtimeRole==='executor'?' blueprint-executor-object':''}`} style={style} {...handlers}><BlueprintNode id={id} item={item} store={runtimeStore} selected={selected} canExecute={canExecute} canReset={canExecute&&!readOnly} /></div>);
@@ -417,7 +426,7 @@ function CanvasObjectView({ presentationHidden=false, mediaWritable, readOnly=fa
     const hasExplicitTypoColor = Boolean(parsedStyle.typography?.explicit && parsedStyle.typography?.textColor);
     const textColor = !hasExplicitTypoColor && item.kind === 'text' && mode !== 'code' && /^#[0-9a-f]{6}$/i.test(item.color || '') ? item.color : undefined;
     return withResizeHandles(<div key={id} className={`${classes} unified-content-object ${mode === 'code' ? 'code-object' : 'text-object'}${mode === 'markdown' ? ' markdown-text-object' : ''}`} style={{ ...style, ...(textColor ? { color: textColor, '--text-color': textColor } : {}) }} {...handlers}>
-      <UnifiedTextContent onStartEditing={readOnly?undefined:contentActions.start} {...{ id, item, editing, dirty, remoteEditorLabel, onUndo, onTextChange, onTextColorChange, onFormulaChange, onMetadataChange, onSave, onStopEditing, runtimeStore, canExecute }} />
+      <UnifiedTextContent onStartEditing={readOnly?undefined:contentActions.start} selected={isHtmlContent(item)&&selected} {...{ id, item, editing, dirty, remoteEditorLabel, onUndo, onTextChange, onTextColorChange, onFormulaChange, onMetadataChange, onSave, onStopEditing, runtimeStore, canExecute }} />
     </div>);
   }
   if (item.kind === 'note') return withResizeHandles(<div key={id} className={`${classes} sticky-note-object`} style={{ ...style, '--sticky-note-color': item.color || stickyNoteColors[0], '--sticky-note-rotation': `${Number(item.rotation) || -1}deg` }} data-item-id={id} {...handlers} onBlur={editingBoundary.onBlur} onKeyDown={(event) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); event.stopPropagation(); onSave(id); } }}>

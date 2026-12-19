@@ -139,6 +139,19 @@ function scenes(t) {
     'kube-service': { items: { s: make('kube-service', [30, 80, 320, 340], { kubeName: 'web', kubePort: 80, kubeTargetPort: 8080 }), d: make('kube-deployment', [430, 70, 340, 360], { kubeName: 'web', kubePort: 8080, kubeReplicas: 2 }), l: link('s', 'd'), i: image([900, 130, 250, 240], 'nginxinc/nginx-unprivileged'), i1: hidden(link('i', 'd')) } },
     'kube-pod': { items: { i: image([40, 130, 270, 240], 'busybox:1.37'), p: make('kube-pod', [410, 90, 340, 320], { kubeName: 'job', kubeCommand: 'sleep 600' }), l: link('i', 'p') } },
     assembler: { items: { a: make('assembler', [30, 20, 350, 460], { assemblyOrders: [order('o1', 'review', t('점수 목록의 평균을 구하는 함수', 'A function that averages a list of scores'), { productId: 'p', agent: 'Codex' }), order('o2', 'coding', t('CSV에서 빈 줄을 지우는 코드', 'Remove empty lines from a CSV'), { agent: 'Codex' })] }), p: product([440, 140, 320, 220], average) } },
+    'agent-flow': { wide: 1000, items: { f: make('agent-flow', [-30, -10, 860, 520], {
+      title: t('에이전트 워크플로', 'Agent workflow'),
+      text: JSON.stringify({
+        goal: '',
+        run: '',
+        nodes: [
+          { id: 'plan', name: t('계획', 'Plan'), x: 24, y: 54, type: 'agent', task: t('목표를 분석하고 작업 계획을 작성하세요.', 'Analyze the goal and write a task plan.'), agent: '', after: [], state: 'waiting' },
+          { id: 'review', name: t('검토', 'Review'), x: 230, y: 54, type: 'agent', task: t('계획에서 누락된 조건과 개선점을 정리하세요.', 'List missing requirements and improvements.'), agent: '', after: ['plan'], state: 'waiting' },
+          { id: 'approve', name: t('최종 승인', 'Final approval'), x: 436, y: 54, type: 'approval', task: t('검토 결과를 확인하세요.', 'Verify the review result.'), agent: '', after: ['review'], state: 'waiting' },
+        ],
+      }),
+    }) } },
+    'storage-bin': { wide: 960, items: { s: make('storage-bin', [-20, 80, 320, 320]), v: make('conveyor', [360, 210, 220, 60]), b: make('placer', [640, 90, 220, 300], { layoutColumns: 1 }), p: product([30, 175, 220, 130], 'print("ready")'), l1: link('s', 'v'), l2: link('v', 'b') } },
     conveyor: { wide: 1000, items: { a: make('assembler', [-85, 30, 280, 440], { assemblyOrders: [order('o1', 'placed', t('평균을 구하는 함수', 'A function for the average'), { productId: 'p' })] }), v: make('conveyor', [270, 220, 280, 60]), b: make('placer', [625, 60, 260, 380], { layoutColumns: 1 }), p: product([645, 130, 220, 150], 'print(sum([1, 2, 3]))'), l1: link('a', 'v'), l2: link('v', 'b') } },
     placer: { items: { b: make('placer', [40, 30, 720, 440], { layoutColumns: 2 }), p1: product([64, 94, 324, 160], average), p2: product([412, 94, 324, 160], 'words = text.split()\nprint(len(words))'), p3: product([64, 278, 324, 160], 'for row in rows:\n    print(", ".join(row))') } },
     sheet: { items: { a: make('table', [80, 80, 640, 340], { columns: t(['날짜', '지점', '판매량', '매출'], ['Date', 'Branch', 'Units', 'Revenue']), rows: [['2026-05-01', t('강남', 'North'), '128', '1,920,000'], ['2026-05-01', t('홍대', 'West'), '96', '1,440,000'], ['2026-05-02', t('강남', 'North'), '141', '2,115,000'], ['2026-05-02', t('홍대', 'West'), '103', '1,545,000'], ['2026-05-03', t('강남', 'North'), '156', '2,340,000']] }) } },

@@ -65,8 +65,7 @@ await context.route('https://api.github.com/**',async route=>{
  }
  await route.fulfill({status,headers,json:data});
 });
-await context.route('https://www.youtube.com/embed/**',r=>r.fulfill({contentType:'text/html',body:'<script>setInterval(()=>parent.postMessage(JSON.stringify({event:"onStateChange",info:1}),"*"),200)</script>'}));
-await page.getByRole('button',{name:'유튜브 플레이어 열기',exact:true}).click();await page.getByLabel('유튜브 링크',{exact:true}).fill('https://www.youtube.com/watch?v=dQw4w9WgXcQ');await page.locator('.youtube-panel').getByRole('button',{name:'열기',exact:true}).click();await page.locator('.youtube-panel iframe').waitFor({state:'attached'});await page.evaluate(()=>window.versionMusicFrame=document.querySelector('.youtube-panel iframe'));await page.getByRole('button',{name:'플레이어 접기',exact:true}).click();
+assert.equal(await page.locator('.youtube-launcher, .youtube-panel').count(), 0);
 await page.getByRole('button',{name:'변경 이력',exact:true}).click();
 await page.getByRole('tab',{name:'저장소 연결',exact:true}).click();
 const panel=page.getByRole('region',{name:'GitHub 버전 관리'});assert.equal(await page.locator('.canvas-as-code-editor').count(),0,'version management has no code editor');
@@ -86,16 +85,14 @@ await panel.getByLabel('변경 이력 범위',{exact:true}).selectOption('canvas
 const positions=await panel.locator('.canvas-git-row').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top));assert.ok(positions.every((top,index)=>index===0||top>positions[index-1]),'one commit per row, newest first');
 const sizes=await panel.locator('.canvas-git-row').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().height));assert.ok(Math.max(...sizes)<210,'compact commit rows remain smaller than the previous 260px layout');
 const target=panel.getByRole('button',{name:'이 커밋으로 캔버스 복구',exact:true}).first();await target.scrollIntoViewIfNeeded();
-assert.equal(await target.evaluate(node=>{const r=node.getBoundingClientRect(),music=document.querySelector('.youtube-launcher');Object.assign(music.style,{left:r.left+'px',top:r.top+'px',right:'auto',bottom:'auto'});return node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));}),true,'music must not cover restore controls');
-assert.equal(await page.evaluate(()=>window.versionMusicFrame===document.querySelector('.youtube-panel iframe')&&window.versionMusicFrame.isConnected),true,'music iframe remains mounted');
-assert.equal(await page.locator('.youtube-launcher').evaluate(node=>getComputedStyle(node).visibility),'hidden','music chrome cannot obscure modal content');
+assert.equal(await target.evaluate(node=>{const r=node.getBoundingClientRect();return node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));}),true,'restore control is reachable');
 await page.setViewportSize({width:1440,height:900});await page.screenshot({path:'/tmp/version-history-desktop.png'});await page.setViewportSize({width:390,height:844});assert.ok(await page.locator('.canvas-version-dialog').evaluate(node=>node.scrollWidth<=node.clientWidth+1),'mobile dialog must not overflow horizontally');await page.screenshot({path:'/tmp/version-history-mobile.png'});await page.setViewportSize({width:2100,height:1450});
 
 console.log('PASS compact graph and mobile layout');await panel.getByRole('button',{name:'현재 캔버스 검토',exact:true}).click();await panel.getByRole('button',{name:'검토한 캔버스를 GitHub에 커밋'}).click();await panel.getByText('저장소와 같은 내용입니다. 새 커밋을 만들지 않았습니다.',{exact:true}).waitFor({timeout:10000}).catch(async error=>{console.error('NOOP FEEDBACK',await panel.locator('.canvas-github-feedback').innerText());throw error;});assert.equal(puts.length,1);console.log('PASS noop');
 await panel.getByRole('button',{name:'코드로 검토',exact:true}).nth(1).click();
 const codeDialog=page.getByRole('dialog',{name:'캔버스를 코드로 관리',exact:true});await codeDialog.waitFor();console.log('PASS inspect');assert.equal(await page.locator('.canvas-version-dialog').isVisible(),false);assert.equal(await codeDialog.getByRole('button',{name:'GitHub 버전 관리',exact:true}).count(),0);
 await codeDialog.getByRole('button',{name:'변경 검토 · Ctrl/⌘+S',exact:true}).click();const apply=codeDialog.getByRole('button',{name:'검토한 변경 적용',exact:true});assert.equal(await apply.isEnabled(),true);
-assert.equal(await apply.evaluate(node=>{const r=node.getBoundingClientRect(),music=document.querySelector('.youtube-launcher');Object.assign(music.style,{left:r.left+'px',top:r.top+'px'});return node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));}),true,'music cannot cover the code apply button');
+assert.equal(await apply.evaluate(node=>{const r=node.getBoundingClientRect();return node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));}),true,'code apply button is reachable');
 await codeDialog.getByRole('button',{name:'캔버스 코드 닫기'}).click();await page.getByRole('button',{name:'변경 이력',exact:true}).click();await page.getByRole('tab',{name:'저장소 연결',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.canvas-github-token input')?.value==='browser-test-token');await panel.getByLabel('GitHub 토큰',{exact:true}).fill('browser-test-token');await panel.getByRole('button',{name:'저장소 연결 · 새로고침'}).click();await panel.getByText('저장소를 연결했습니다. 현재 캔버스를 검토한 뒤 커밋하세요.',{exact:true}).waitFor();
 await panel.getByRole('button',{name:'이 커밋으로 캔버스 복구',exact:true}).nth(1).click();
 await panel.getByText('커밋 내용으로 캔버스를 복구하고 서버 저장을 확인했습니다.',{exact:true}).waitFor().catch(async error=>{console.error('RESTORE FEEDBACK',await panel.locator('.canvas-github-feedback').innerText());throw error;});

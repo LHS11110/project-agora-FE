@@ -60,6 +60,7 @@ export const READ_VARIABLE = {
   bash: name => `"$${name}"`,
   java: name => `System.getenv("${name}")`,
   c: name => `#include <stdlib.h>\ngetenv("${name}")`,
+  rust: name => `std::env::var("${name}")`,
   cpp: name => `#include <cstdlib>\nstd::getenv("${name}")`,
   lean4: name => `← IO.getEnv "${name}"`,
 };

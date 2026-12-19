@@ -284,7 +284,7 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         if (!app.threaded || !app.hasFrame || hasPendingGpuSync || gpuSceneDirty || app.scene || app.uploads?.size || app.removed?.size || app.inFlight || app.preparing || app.needsFrame) return false;
         const prev = app.presented;
         if (!prev || prev.version !== app.version) return false;
-        if (prev.offsets !== app.offsets && app.offsets?.some((value, i) => value !== (prev.offsets ? prev.offsets[i] : (i % 4 > 1 ? 1 : 0)))) return false;
+        if (prev.offsets !== app.offsets && app.offsets?.some((value, i) => value !== (prev.offsets ? prev.offsets[i] : (i < MOVE_GROUP_SLOTS * 4 && i % 4 > 1 ? 1 : 0)))) return false;
         if (width !== prev.viewportWidth || height !== prev.viewportHeight) return false;
         const maxDim = app.maxSurfaceDim || Infinity;
         const expectedW = Math.min(maxDim, Math.round((width + prev.margin * 2) * ratio));
@@ -440,10 +440,10 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
       const groupsMoved = motionGroups.some(group => appliedMotion.get(group.slot) !== group.target) || appliedMotion.size !== motionGroups.length;
       const dragVectorChanged = (dragPreview !== previousDragPreview && (dragMatchesVector || prevMatchesVector)) || (gpu && (groupsMoved || motionKey !== syncedMotionKey));
       const applyMotion = () => {
-        for (let slot = 2; slot < MOVE_GROUP_SLOTS; slot++) if (appliedMotion.has(slot) && !motionGroups.some(group => group.slot === slot)) { app.set_group_offset?.(slot, 0, 0); app.set_group_style?.(slot, 1, 1); appliedMotion.delete(slot); }
+        for (let slot = 2; slot < MOVE_GROUP_SLOTS; slot++) if (appliedMotion.has(slot) && !motionGroups.some(group => group.slot === slot)) { app.set_group_offset?.(slot, 0, 0); app.set_group_style?.(slot, 1, 1); app.set_group_turn?.(slot, 0); appliedMotion.delete(slot); }
         for (const group of motionGroups) {
           const { dx, dy } = groupOffset(group, motionAnchors.get(group.slot), world);
-          app.set_group_offset?.(group.slot, dx, dy); app.set_group_style?.(group.slot, group.pose?.scale ?? 1, group.pose?.alpha ?? 1); appliedMotion.set(group.slot, group.target);
+          app.set_group_offset?.(group.slot, dx, dy); app.set_group_style?.(group.slot, group.pose?.scale ?? 1, group.pose?.alpha ?? 1); app.set_group_turn?.(group.slot, group.pose?.turn ?? 0); appliedMotion.set(group.slot, group.target);
         }
         // Diagnostics: the shared moves the GPU is drawing, as [slot, count, dx, dy] px.
         stats.moveGroups = motionGroups.map(group => { const { dx, dy } = groupOffset(group, motionAnchors.get(group.slot), world); return [group.slot, group.ids.size ?? group.ids.length, Math.round(dx), Math.round(dy)]; });
@@ -498,9 +498,9 @@ const DepthVectorLayer = memo(function DepthVectorLayer(props) {
         inkMeshes.synced(app.version ?? 0);
         for (const id of confirmedSnapshots.keys()) if (records.get(id)?.item.__snapshot !== confirmedSnapshots.get(id)) confirmedSnapshots.delete(id);
         for (const record of capturedRecords) {
-          const pendingSnapshot = unconfirmedSnapshots.get(record.id);
-          if (confirmedSnapshots.get(record.id) !== record.item.__snapshot && pendingSnapshot?.key !== record.item.__snapshot) {
-            unconfirmedSnapshots.set(record.id, { key: record.item.__snapshot, version: app.version ?? 0 });
+          const pendingSnapshot = unconfirmedSnapshots.get(record.id), key = record.item.__snapshot;
+          if (confirmedSnapshots.get(record.id) !== key && pendingSnapshot?.key !== key) {
+            unconfirmedSnapshots.set(record.id, { key, version: app.version ?? 0 });
           }
         }
         gpuDragIds = useGpuDrag ? (dragPx?.ids || null) : null;

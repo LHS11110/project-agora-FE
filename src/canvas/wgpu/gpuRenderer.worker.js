@@ -1,4 +1,4 @@
-import {createDirectWgpuRenderer} from './wgpuBindings.js';
+import {createDirectWgpuRenderer,probeWebGpuUpload} from './wgpuBindings.js';
 import {hasHardwareWebGPU} from './webgpuSupport.js';
 import {uploadStrokeMesh} from './strokeMesh.js';
 import {isTransparentBitmap} from '../deviceProfile.js';
@@ -27,6 +27,7 @@ async function initAndProbe(useWebgpu,width,height){
       probeBitmap.close();
       throw Error(`GPU_${instance.backend_kind().toUpperCase()}_RESIZE_SURFACE_OPAQUE`);
     }
+    await probeWebGpuUpload(instance);
     instance.resize(Math.max(1,width),Math.max(1,height));
     return {renderer:instance,canvas:target,probeBitmap};
   }catch(error){
@@ -38,6 +39,8 @@ async function initAndProbe(useWebgpu,width,height){
 // WebGL copies an uploaded image only when a frame is submitted; it stays open until then.
 const uploadedBitmaps=[];
 const layerTextures=new Map(),layerMeshes=new Map();
+// After a panic in Rust the renderer refuses every call, this one too: nothing more can be drawn.
+const isLost=()=>{try{return !renderer||renderer.is_lost();}catch{return true;}};
 self.onmessage=async({data})=>{
   try{
     if(data.type==='init'){
@@ -89,5 +92,5 @@ self.onmessage=async({data})=>{
       else canvas?.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
     }
   }catch(error){for(const image of data.textures||[])try{image.bitmap.close();}catch{}self.postMessage({type:'failed',// A lost device fails every layer, not just the one being drawn.
-    layer:(data.type==='frame'||data.type==='upload')&&!renderer?.is_lost()?data.layer:undefined,error:String(error)});}
+    layer:(data.type==='frame'||data.type==='upload')&&!isLost()?data.layer:undefined,error:String(error)});}
 };

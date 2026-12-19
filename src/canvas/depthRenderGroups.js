@@ -1,5 +1,6 @@
 import RBush from 'rbush';
 import { changeItems, changedItemIds, itemCount, itemSnapshot } from './itemSnapshots.js';
+import { hasCustomShapeRole } from './shapeRole.js';
 
 // Each depth layer used to mount its own vector renderer. A canvas with many
 // reordered objects has one depth per object (a 26-slide deck has 600), so it
@@ -7,7 +8,8 @@ import { changeItems, changedItemIds, itemCount, itemSnapshot } from './itemSnap
 // them got a GPU slot.
 //
 // Stacking only matters where objects overlap. Within one group the paint order
-// is fixed: vectors and captured objects (in depth order), then ink, then DOM.
+// is fixed: vectors, captured objects and connector labels (in depth order), then ink,
+// then DOM.
 // An object joins the lowest group that still paints it above everything it
 // covers, so nearly all of a canvas is one group, and only a vector lying over,
 // say, a video needs a second one.
@@ -131,7 +133,7 @@ function groupByOverlap(depthLayers, persistentDom, cache, live) {
     // At one depth: vectors, then ink, then objects that are (or were) DOM.
     const captured = new Set();
     // Unstyled vectors are never captured, and most large scenes hold nothing else.
-    for (const [id, item] of layer.objects || []) if ((!VECTOR_KINDS.has(item.kind) || item.brush || item.runtimeRole) && layer.vectors?.[id]?.__snapshot) captured.add(String(id));
+    for (const [id, item] of layer.objects || []) if ((!VECTOR_KINDS.has(item.kind) || item.brush || hasCustomShapeRole(item)) && layer.vectors?.[id]?.__snapshot) captured.add(String(id));
     const split = captured.size > 0 && (captured.size < Object.keys(layer.vectors).length || !isEmpty(layer.inkItems));
     if (split) { live.add(`natural:${layer.depth}`); live.add(`captured:${layer.depth}`); }
     place(split ? subset(cache, `natural:${layer.depth}`, layer.vectors, captured, false) : layer.vectors, VECTOR, 'vectors', 'v');
@@ -144,6 +146,12 @@ function groupByOverlap(depthLayers, persistentDom, cache, live) {
       if (target.depths.at(-1) !== layer.depth) target.depths.push(layer.depth);
       if (real) block(tuple[2], level, DOM);
     }
+    // A connector's name stands over the objects of its depth, live DOM included.
+    if (!isEmpty(layer.labels)) {
+      bounds.get('');
+      for (const [id, label] of Object.entries(layer.labels)) boxes.set(id, { minX: label.x, minY: label.y, maxX: label.x + label.width, maxY: label.y + label.height });
+      place(layer.labels, VECTOR, 'vectors', 'l');
+    }
   }
   return groups;
 }
@@ -155,7 +163,7 @@ function groupByDepth(depthLayers, persistentDom) {
   const close = (key) => {
     if (!run.length) return;
     groups.push({ key, depths: run.map(layer => layer.depth), hasDepthZero: run.some(layer => layer.depth === 0),
-      vectors: run.map(layer => layer.vectors || EMPTY), ink: [run.at(-1).inkItems || EMPTY], dom: run.flatMap(layer => layer.domObjects) });
+      vectors: run.flatMap(layer => (isEmpty(layer.labels) ? [layer.vectors || EMPTY] : [layer.vectors || EMPTY, layer.labels])), ink: [run.at(-1).inkItems || EMPTY], dom: run.flatMap(layer => layer.domObjects) });
     run = [];
   };
   for (const layer of depthLayers) {

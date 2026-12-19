@@ -1,10 +1,10 @@
-import GlobalYoutubePlayer from './media/GlobalYoutubePlayer.jsx';
 import { ui } from './i18n/locale.js';
 import { useUiLocale } from './i18n/useUiLocale.js';
 import { lazy, Suspense, useEffect } from 'react';
 import { recordCanvasVisit } from './state/canvasShortcuts.js';
 import { Navigate, Route, Routes, useLocation, useParams } from './routing.jsx';
 import { useAuth } from './state/AuthContext.jsx';
+import { applyDocumentTheme, readStoredTheme, THEME_STORAGE_KEY } from './state/theme.js';
 import AppShell from './components/AppShell.jsx';
 const HomePage = lazy(() => import('./pages/HomePage.jsx'));
 const LoginPage = lazy(() => import('./pages/LoginPage.jsx'));
@@ -40,8 +40,16 @@ function CanvasRoute() {
 
 export default function App() {
   useUiLocale();
+  useEffect(() => {
+    applyDocumentTheme(readStoredTheme());
+    const onStorage = event => {
+      if (event.key === THEME_STORAGE_KEY) applyDocumentTheme(event.newValue);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
   const canvasRouteElement = <Protected><Suspense fallback={<div className="canvas-app-page canvas-loading-state"><span className="loader" />{" " + ui("캔버스 화면을 불러오고 있어요.") + ""}</div>}><CanvasRoute /></Suspense></Protected>;
-  return <><GlobalYoutubePlayer /><Suspense fallback={<PageLoading />}><Routes>
+  return <Suspense fallback={<PageLoading />}><Routes>
     <Route path="/" element={<HomePage />} />
     <Route path="/docs" element={<DocsPage />} />
     <Route path="/tutorial" element={<TutorialPage />} />
@@ -55,5 +63,5 @@ export default function App() {
     <Route path="/canvases/:canvasId" element={canvasRouteElement} />
     <Route path="/canvases/:canvasId/:service" element={canvasRouteElement} />
     <Route path="*" element={<Navigate to="/" replace />} />
-  </Routes></Suspense></>;
+  </Routes></Suspense>;
 }

@@ -261,7 +261,7 @@ test('exact GPU-only mode never emits simplified previews and captures plain tex
   const plainText = { kind: 'text', renderMode: 'plain', text: '정확한 텍스트', x: .1, y: .1, width: .2, height: .08 };
   const mdText = { kind: 'text', renderMode: 'markdown', text: '# 제목\n**굵게**', x: .35, y: .1, width: .2, height: .1 };
   const code = { kind: 'code', language: 'python', code: 'print("hello")', x: .1, y: .25, width: .25, height: .15 };
-  const html = { kind: 'code', language: 'html', code: '<div>hi</div>', x: .4, y: .25, width: .2, height: .12 };
+  const html = { kind: 'code', language: 'html', code: '<div>hi</div><script>1</script>', x: .4, y: .25, width: .2, height: .12 };
   const note = { kind: 'note', text: '메모', x: .1, y: .45, width: .18, height: .16 };
   const logicLab = { kind: 'shape', shapeType: 'rectangle', runtimeRole: 'logic-lab', x: .35, y: .45, width: .24, height: .2 };
   const cad = { kind: 'shape', shapeType: 'rectangle', runtimeRole: 'cad-3d', x: .62, y: .45, width: .24, height: .2 };
@@ -274,6 +274,7 @@ test('exact GPU-only mode never emits simplified previews and captures plain tex
     assert.equal(canUseGpuObject(item), true, JSON.stringify(item));
   }
   assert.equal(canUseGpuObject(html), false, 'live HTML iframe stays DOM');
+  assert.equal(canUseGpuObject({ ...html, code: '<div>hi</div>' }), true, 'a page that only shows something is captured');
   assert.equal(canUseGpuObject(rect), false, 'plain vector shape draws natively');
   assert.equal(canUseGpuObject(image), false, 'raster image draws natively');
 

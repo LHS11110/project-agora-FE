@@ -40,7 +40,7 @@ export const canvasToolCategories = [
   { id: 'execution', label: '코드·실행', tools: [
     { id: 'ide', label: 'IDE', description: 'VM 디렉터리 탐색·실시간 공동 편집·스테이징 저장 (WebGPU)', icon: 'code' },
     { id: 'agent-rules', label: '에이전트 규칙', description: 'CLI·AI 에이전트 규칙 디렉터리 · 평문·요구사항 행렬 · JSON·YAML·XML · MCP 연동', icon: 'shield' },
-    { id: 'code-viz', label: '코드 시각화', description: 'Python·C++·Java·Lean 4 증명·메모리·표준 라이브러리 자료구조 단계별 시각화', icon: 'layers' },
+    { id: 'code-viz', label: '코드 시각화', description: 'Python·C++·Rust·Java·Lean 4 증명·메모리·표준 라이브러리 자료구조 단계별 시각화', icon: 'layers' },
     { id: 'notebook', label: '주피터 노트북', description: '셀 편집과 표·그래프·이미지 출력', icon: 'document' },
     { id: 'terminal', label: '터미널', description: '배치·학습용 캔버스 VM 셸', icon: 'terminal' },
     { id: 'code', label: '코드 객체', description: '블루프린트 코드 편집', icon: 'code' },
@@ -64,6 +64,8 @@ export const canvasToolCategories = [
   ] },
   { id: 'automation', label: '자동화', tools: [
     { id: 'assembler', label: '조립 객체', description: '주문을 받아 에이전트가 코드 객체를 만들고, 검증 후 컨베이어로 내보냄', icon: 'assembler' },
+    { id: 'agent-flow', label: '에이전트 오케스트레이션', description: '그래프로 작업 순서와 승인 단계 구성 · MCP 에이전트 배정', icon: 'network' },
+    { id: 'storage-bin', label: '보관함', description: '객체를 끌어 넣어 보관하거나 연결된 벨트로 보내기', icon: 'archive' },
     { id: 'conveyor', label: '컨베이어 벨트', description: '승인된 결과물을 연결된 다음 객체로 옮기는 벨트', icon: 'conveyor' },
     { id: 'placer', label: '배치 객체', description: '도착한 객체를 격자·가로·세로로 정렬해 배치', icon: 'placer' },
   ] },

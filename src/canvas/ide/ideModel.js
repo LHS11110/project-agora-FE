@@ -112,7 +112,7 @@ const EXTENSION_LANGUAGE = {
   txt: 'plaintext',
 };
 
-const RUNNABLE_LANGUAGES = new Set(['python', 'javascript', 'c', 'cpp', 'bash', 'shell', 'java', 'lean4']);
+const RUNNABLE_LANGUAGES = new Set(['python', 'javascript', 'c', 'cpp', 'bash', 'shell', 'java', 'rust', 'lean4']);
 
 export function inferLanguageFromPath(path) {
   const name = baseName(path).toLowerCase();

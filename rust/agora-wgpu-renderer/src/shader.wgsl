@@ -9,6 +9,8 @@ struct CameraUniform {
     _pad2: f32,
     // Per move group (lib.rs MOVE_GROUPS): world-pixel offset, scale, opacity.
     groups: array<vec4<f32>, 64>,
+    // Per move group: clockwise turn about each object's centre, radians, four to a vector.
+    turns: array<vec4<f32>, 16>,
 };
 
 @group(0) @binding(0)
@@ -45,7 +47,9 @@ fn vs_main(
         2.0 / max(1.0, camera.viewport_width),
         2.0 / max(1.0, camera.viewport_height),
     );
-    let group = camera.groups[(instance.tint >> 24u) & 0x3fu];
+    let group_id = (instance.tint >> 24u) & 0x3fu;
+    let group = camera.groups[group_id];
+    let angle = instance.rotation + camera.turns[group_id >> 2u][group_id & 3u];
     let world_center = instance.center + group.xy;
     let screen_center = world_center * camera.camera_scale + vec2<f32>(camera.camera_x, camera.camera_y);
     let ndc_center = vec2<f32>(
@@ -78,9 +82,9 @@ fn vs_main(
 
     let local = (instance.offset + corner * instance.size) * group.z;
     var rotated = local;
-    if (instance.rotation != 0.0) {
-        let c = cos(instance.rotation);
-        let s = sin(instance.rotation);
+    if (angle != 0.0) {
+        let c = cos(angle);
+        let s = sin(angle);
         rotated = vec2<f32>(
             local.x * c - local.y * s,
             local.x * s + local.y * c,
