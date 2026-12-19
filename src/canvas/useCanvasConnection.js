@@ -303,20 +303,21 @@ export function useCanvasConnection(options) {
         let access;
         let serverAccessRetry = 0;
         while (!access) {
+          await waitForActiveNetwork();
+          if (cancelled) return;
+          // Another tab may have replaced the grant while this one waited.
+          if (passwordGrant) passwordGrant = readCanvasPasswordGrant(passwordGrantKey) || passwordGrant;
           const usingPasswordGrant = Boolean(passwordGrant);
           const body = usingPasswordGrant
             ? { canvas_password_token: passwordGrant }
             : password === undefined ? undefined : { password };
           try {
-            await waitForActiveNetwork();
-            if (cancelled) return;
             access = await api(`/api/canvases/${canvasId}/access`, {
-              method: 'POST', token, signal: connectAbort.signal, ...(body ? { body } : {}),
+              method: 'POST', token, direct: true, signal: connectAbort.signal, ...(body ? { body } : {}),
             });
             serverAccessRetry = 0;
-            // Persist only a grant issued after direct password entry. Reusing
-            // the fixed four-hour grant must not restart its expiry window.
-            if (canvasSettings.password_protected && !usingPasswordGrant) {
+            // Every entry returns a newly issued grant; the one sent is retired once it is used.
+            if (canvasSettings.password_protected && access.canvas_password_token) {
               saveCanvasPasswordGrant(passwordGrantKey, access.canvas_password_token);
             }
           } catch (err) {
@@ -330,6 +331,8 @@ export function useCanvasConnection(options) {
             }
             if (!['CANVAS_004', 'CANVAS_005'].includes(err.code)) throw err;
             if (usingPasswordGrant) {
+              const newer = readCanvasPasswordGrant(passwordGrantKey);
+              if (newer && newer !== passwordGrant) { passwordGrant = newer; continue; }
               passwordGrant = null;
               saveCanvasPasswordGrant(passwordGrantKey, null);
             }
@@ -357,9 +360,15 @@ export function useCanvasConnection(options) {
           fetchToken: async () => {
             const grant = canvasSettings.password_protected ? readCanvasPasswordGrant(passwordGrantKey) : null;
             if (canvasSettings.password_protected && !grant) return null;
+            // Sent over HTTPS, not the canvas socket: the new token must carry this login session.
             const next = await api(`/api/canvases/${canvasId}/access`, {
-              method: 'POST', token, signal: connectAbort.signal, ...(grant ? { body: { canvas_password_token: grant } } : {}),
+              method: 'POST', token, direct: true, signal: connectAbort.signal, ...(grant ? { body: { canvas_password_token: grant } } : {}),
+            }).catch(error => {
+              // The password is needed again: retrying cannot help, and the reconnect will ask for it.
+              if (grant && error.code === 'CANVAS_004') return null;
+              throw error;
             });
+            if (grant && next?.canvas_password_token) saveCanvasPasswordGrant(passwordGrantKey, next.canvas_password_token);
             // A token for another server cannot extend these sockets.
             if (!next?.canvas_access_token || String(next.ws_port) !== String(access.ws_port)) return null;
             // RTC sockets reopened later must also use the fresh token.
@@ -543,7 +552,6 @@ export function useCanvasConnection(options) {
             disposeCanvasTransport=installCanvasTransport({canvasId:String(canvasId),token,origin:new URL(apiUrl('/')).origin,request:service=>executeCanvasCode({canvasId,action:'service',service,sendRaw,pendingRequests:runtimeSocketRequestsRef.current})});
             const negotiation={type:'canvas_sync',delta_commits:true,client_id:hostSessionRef.current.clientId,request_id:crypto.randomUUID()};
             if(socket.sendObject)socket.sendObject(negotiation);else socket.send(JSON.stringify(negotiation));
-            strokeSaveFlushRef.current?.({ force: true });
             const initialItems = data.items && typeof data.items === 'object' ? data.items : {};
             replacePersistedItems(initialItems);
             pendingItemChangesRef.current = [];
@@ -589,7 +597,7 @@ export function useCanvasConnection(options) {
             replacePersistedItems({});
             pendingItemChangesRef.current = [];
             pendingKeepalivePongs = 0;
-            setItems({});
+            setItems({}, { revoked: true });
             resetPeerMesh();
             setConnection('error');
             setError('캔버스 접근 권한이 회수되었습니다. 관리자에게 초대를 요청하세요.');

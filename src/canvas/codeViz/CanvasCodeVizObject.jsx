@@ -108,6 +108,7 @@ export default function CanvasCodeVizObject({
 
   const stepIndex = Math.max(0, Math.min(totalSteps - 1, localStep));
   const currentStep = steps[stepIndex] || { step: 1, line: 1, note: '', frames: [], structures: [], heap: [], stdout: '' };
+  const prevStructures = stepIndex > 0 ? (steps[stepIndex - 1]?.structures || []) : [];
   const nextStep = stepIndex < totalSteps - 1 ? steps[stepIndex + 1] : null;
   const stepChanges = useMemo(() => summarizeStepChanges(currentStep), [currentStep]);
 
@@ -629,12 +630,12 @@ export default function CanvasCodeVizObject({
                 <ProofStateView proof={currentStep.proof} />
               )
             ) : activeTab === 'structures' ? (
-              <DataStructureView structures={currentStep.structures} />
+              <DataStructureView structures={currentStep.structures} prevStructures={prevStructures} stepKey={stepIndex} />
             ) : activeTab === 'memory' ? (
               <MemoryStateView language={language} frames={currentStep.frames} heap={currentStep.heap} />
             ) : (
               <div className="cv-overview-stack">
-                <DataStructureView structures={currentStep.structures} />
+                <DataStructureView structures={currentStep.structures} prevStructures={prevStructures} stepKey={stepIndex} />
                 <MemoryStateView language={language} frames={currentStep.frames} heap={currentStep.heap} />
               </div>
             )}

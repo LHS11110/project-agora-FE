@@ -156,6 +156,14 @@ export class IdeYjsFileSession {
     return bytesToBase64(Y.encodeStateAsUpdate(this.doc));
   }
 
+  canUndo() {
+    return !this.disposed && this.undoManager.canUndo();
+  }
+
+  canRedo() {
+    return !this.disposed && this.undoManager.canRedo();
+  }
+
   undo() {
     if (!this.disposed && this.undoManager.canUndo()) {
       this.undoManager.undo();

@@ -257,7 +257,7 @@ test('GPU-only handover keeps uncaptured static objects at 0 DOM and includes pa
   store.clear();
 });
 
-test('exact GPU-only mode never emits simplified previews and captures plain text, code, and logic-lab from DOM', () => {
+test('exact GPU-only mode never emits simplified previews and captures plain text, code, and logic-lab from DOM', async () => {
   const plainText = { kind: 'text', renderMode: 'plain', text: '정확한 텍스트', x: .1, y: .1, width: .2, height: .08 };
   const mdText = { kind: 'text', renderMode: 'markdown', text: '# 제목\n**굵게**', x: .35, y: .1, width: .2, height: .1 };
   const code = { kind: 'code', language: 'python', code: 'print("hello")', x: .1, y: .25, width: .25, height: .15 };
@@ -278,8 +278,22 @@ test('exact GPU-only mode never emits simplified previews and captures plain tex
   assert.equal(canUseGpuObject(rect), false, 'plain vector shape draws natively');
   assert.equal(canUseGpuObject(image), false, 'raster image draws natively');
 
+  // Disconnecting a previously failed uncaptured HTML object must clear store.failed and notify subscribers.
+  {
+    const failedStore = createGpuObjectStore();
+    let notified = 0;
+    const stop = failedStore.subscribe(() => { notified++; });
+    failedStore.markFailed('h1', html);
+    assert.equal(failedStore.failed.has('h1'), true);
+    failedStore.invalidate('h1');
+    await Promise.resolve();
+    assert.equal(failedStore.failed.has('h1'), false);
+    assert.ok(notified >= 1);
+    stop();
+  }
+
   // Strict single-object edit policy: non-direct-edit objects stay WebGPU on single click
-  for (const item of [plainText, mdText, code, note, rect, image, { kind: 'math', text: 'x^2' }, { kind: 'chart' }, { kind: 'user-group' }, { kind: 'frame' }, { kind: 'link', mediaType: 'link' }]) {
+  for (const item of [plainText, mdText, code, note, rect, image, { ...html, code: '<div>hi</div>' }, { kind: 'math', text: 'x^2' }, { kind: 'chart' }, { kind: 'user-group' }, { kind: 'frame' }, { kind: 'link', mediaType: 'link' }]) {
     assert.equal(editsOnSingleSelect(item), false, `single-select should stay WebGPU: ${JSON.stringify(item)}`);
   }
   for (const item of [table, cad, logicLab, { kind: 'shape', runtimeRole: 'graph' }, { kind: 'shape', runtimeRole: 'paas-app' }, { kind: 'question' }, { kind: 'value' }, { kind: 'project' }, { kind: 'pdf' }]) {

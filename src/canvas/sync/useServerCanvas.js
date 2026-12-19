@@ -14,6 +14,27 @@ import { itemOperations, operationIds, validateTranslation, splitTranslation, lo
 import { loadEncodedDocument } from '../host/documentCache.js';
 import { collaborativeField, encodeBase64 } from '../collaborativeSync.js';
 
+function sameTranslated(orig, live, dx, dy) {
+  if (!orig || !live || orig.kind !== live.kind) return false;
+  if (orig.kind === 'stroke') {
+    if (!Array.isArray(orig.points) || !Array.isArray(live.points) || orig.points.length !== live.points.length) return false;
+    for (let i = 0; i < orig.points.length; i++) {
+      const a = orig.points[i], b = live.points[i];
+      if (!a || !b || a.x + dx !== b.x || a.y + dy !== b.y || a.pressure !== b.pressure || ('pressure' in a) !== ('pressure' in b)) return false;
+    }
+    for (const key of new Set([...Object.keys(orig), ...Object.keys(live)])) {
+      if (key === 'points') continue;
+      if (orig[key] !== live[key]) return false;
+    }
+    return true;
+  }
+  const translated = translateItem(orig, dx, dy);
+  for (const key of new Set([...Object.keys(translated), ...Object.keys(live)])) {
+    if (translated[key] !== live[key]) return false;
+  }
+  return true;
+}
+
 /**
  * `motionRef.current`: `{ groups, onVectors }` while a GPU draws the canvas. Other people's
  * drags and moves they commit are then shown by moving GPU groups (moveGroups.js)
@@ -52,7 +73,14 @@ export function useServerCanvas({ accessRef, itemsRef, wsRef, collaborativeDocsR
       for(const op of next)if(op.doc){const doc=loadEncodedDocument(op.doc),base=committed[op.id]?.automerge_snapshot||op.doc;op.patch.automerge_snapshot=base;op.patch.automerge_changes=Automerge.getChanges(loadEncodedDocument(base),doc).map(change=>({field:collaborativeField(draft[op.id]),change:encodeBase64(change)}));}
       return next;
     },
-    reject: message => callbacks.current.setToast(message), status: next => { setStatus(next); wakeTickRef.current(); }, receipt: setLastReceipt,
+    reject: message => callbacks.current.setToast(message),
+    onRejected: flight => {
+      const touched = flight?.operations?.flatMap(operationIds) || [];
+      if (touched.length && history.current.pruneRejected(working.current, touched)) {
+        setUndoCount(history.current.entries.length);
+      }
+    },
+    status: next => { setStatus(next); wakeTickRef.current(); }, receipt: setLastReceipt,
     publish: (committed, touched, animation) => {
       callbacks.current.onCommittedItems?.(committed,touched);
       const draft = view.current.rebase(committed, touched, sessionRef.current.viewOperations);
@@ -114,7 +142,20 @@ export function useServerCanvas({ accessRef, itemsRef, wsRef, collaborativeDocsR
     const session=sessionRef.current,move=session.movePreview,before=moveBefore.current;
     if(move&&!cancel)try{assertAccessOperations(working.current,[move],accessRef?.current);assertObjectOperations(working.current,[move]);}catch{cancel=true;}
     const accepted=session.finishMove(cancel);moveBefore.current=null;
-    if(accepted&&!cancel&&move&&(move.dx||move.dy)&&before){const inverse=Object.fromEntries(move.ids.filter(id=>working.current[id]).map(id=>[id,translateItem(working.current[id],-move.dx,-move.dy)]));const undoBefore=changeItems(working.current,inverse);history.current.record(undoBefore,working.current,move.ids);history.current.seal();setUndoCount(history.current.entries.length);}
+    if(accepted&&!cancel&&move&&(move.dx||move.dy)&&before){
+      const inverse={};
+      for(const id of move.ids){
+        const liveItem=working.current[id];
+        if(!liveItem)continue;
+        const orig=before[id];
+        // Use exact pre-drag item when untouched mid-drag to avoid (x + dx) - dx IEEE 754 drift.
+        inverse[id]=orig&&sameTranslated(orig,liveItem,move.dx,move.dy)?orig:translateItem(liveItem,-move.dx,-move.dy);
+      }
+      const undoBefore=changeItems(working.current,inverse);
+      history.current.record(undoBefore,working.current,move.ids);
+      history.current.seal();
+      setUndoCount(history.current.entries.length);
+    }
     return accepted;
   },[]);
   const undo=useCallback((options={})=>{
@@ -149,18 +190,36 @@ export function useServerCanvas({ accessRef, itemsRef, wsRef, collaborativeDocsR
   },[setItems]);
   useEffect(()=>{
     let endTimer = null;
+    let activePointerId = null;
     const cancelEnd = () => { if (endTimer !== null) { clearTimeout(endTimer); endTimer = null; } };
-    const seal = () => { cancelEnd(); history.current.seal(); };
-    const begin = () => { cancelEnd(); history.current.begin(); };
+    const seal = () => { cancelEnd(); activePointerId = null; history.current.seal(); };
+    const begin = event => {
+      if (event?.type === 'pointerdown') {
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        // Ignore palm / secondary touches while a primary drawing or drag gesture is active.
+        if (activePointerId !== null) return;
+        activePointerId = event.pointerId;
+      }
+      cancelEnd();
+      history.current.begin();
+    };
     // A microtask from window's capture listener runs before React's pointerup
     // handler. Seal after that handler has committed the final ink/eraser frame.
     // A new gesture cancels this timer so an old pointerup cannot split it.
-    const end = () => { cancelEnd(); endTimer = setTimeout(seal, 0); };
-    const keyStart=event=>{if(!event.repeat && ['Delete','Backspace','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key))begin();};
-    const keyEnd=event=>{if(['Delete','Backspace','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key))seal();};
+    const end = event => {
+      if (event?.type === 'lostpointercapture' && !event.target?.classList?.contains?.('canvas-stage')) return;
+      if (event && activePointerId !== null && event.pointerId !== activePointerId) return;
+      if (event && activePointerId === null && event.type !== 'lostpointercapture') return;
+      cancelEnd();
+      activePointerId = null;
+      endTimer = setTimeout(seal, 0);
+    };
+    const isInputTarget = target => Boolean(target?.closest?.('input,textarea,select,[contenteditable="true"],.monaco-editor'));
+    const keyStart=event=>{if(!event.repeat && activePointerId === null && !event.ctrlKey && !event.metaKey && !event.altKey && !isInputTarget(event.target) && ['Delete','Backspace','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key))begin();};
+    const keyEnd=event=>{if(activePointerId === null && ['Delete','Backspace','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key))seal();};
     window.addEventListener('keydown',keyStart,true);window.addEventListener('keyup',keyEnd);
-    window.addEventListener('pointerdown',begin,true);window.addEventListener('pointerup',end,true);window.addEventListener('pointercancel',end,true);
-    return()=>{cancelEnd();window.removeEventListener('keydown',keyStart,true);window.removeEventListener('keyup',keyEnd);window.removeEventListener('pointerdown',begin,true);window.removeEventListener('pointerup',end,true);window.removeEventListener('pointercancel',end,true);};
+    window.addEventListener('pointerdown',begin,true);window.addEventListener('pointerup',end,true);window.addEventListener('pointercancel',end,true);window.addEventListener('lostpointercapture',end,true);
+    return()=>{cancelEnd();window.removeEventListener('keydown',keyStart,true);window.removeEventListener('keyup',keyEnd);window.removeEventListener('pointerdown',begin,true);window.removeEventListener('pointerup',end,true);window.removeEventListener('pointercancel',end,true);window.removeEventListener('lostpointercapture',end,true);};
   },[]);
   // Other people's drags: eased each animation frame, expired from the session tick.
   const liveFrame = useRef(0);
@@ -186,7 +245,11 @@ export function useServerCanvas({ accessRef, itemsRef, wsRef, collaborativeDocsR
   const dropLiveMove = useCallback(peerId => { if (live.current.drop(peerId)) showLive(); wakeTickRef.current(); }, [showLive]);
   useEffect(() => () => cancelAnimationFrame(liveFrame.current), []);
   const flushMoves = useCallback(() => { sessionRef.current.flushMoves(); wakeTickRef.current(); }, []);
-  const receiveServerItems = useCallback((serverItems, data) => { sessionRef.current.seed(serverItems, data); wakeTickRef.current(); }, []);
+  const receiveServerItems = useCallback((serverItems, data) => {
+    if (data?.revoked) { history.current.clear(); setUndoCount(0); return; }
+    sessionRef.current.seed(serverItems, data);
+    wakeTickRef.current();
+  }, []);
   const receiveServerEvent = useCallback(data => { const handled = sessionRef.current.receiveServer(data); wakeTickRef.current(); return handled; }, []);
   const retryRejected = useCallback(() => { sessionRef.current.retryRejected(); wakeTickRef.current(); }, []);
   useEffect(() => {

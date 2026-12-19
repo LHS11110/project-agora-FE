@@ -59,7 +59,7 @@ export function AuthProvider({ children }) {
     return oauthRequest.current;
   }, [acceptLoginResponse]);
   const completeOrcidLogin = useCallback(() => {
-    if (!orcidRequest.current) orcidRequest.current = api('/api/irade/auth/session', {method:'POST',body:{}}).then(result => acceptLoginResponse(result.login));
+    if (!orcidRequest.current) orcidRequest.current = api('/api/auth/orcid/session', {method:'POST',body:{}}).then(result => acceptLoginResponse(result.login));
     return orcidRequest.current;
   }, [acceptLoginResponse]);
   const completeOAuthEnrollment=useCallback(async(email,emailVerificationToken)=>acceptLoginResponse(await api('/api/auth/oauth2/enrollment',{method:'POST',body:{email,emailVerificationToken,enrollmentToken:pendingOAuthEnrollment?.enrollmentToken}})),[pendingOAuthEnrollment,acceptLoginResponse]);

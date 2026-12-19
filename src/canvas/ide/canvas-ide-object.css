@@ -611,3 +611,27 @@
   font-weight: 700;
   color: var(--studio-accent, #7055d6);
 }
+
+.cide-execution {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+.cide-execution span { margin-left: auto; }
+.cide-editor-pane .cide-output {
+  flex: 0 1 auto;
+  min-height: 24px;
+  max-height: 32%;
+  margin: 0;
+  padding: 6px 10px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  font: 12px/1.5 monospace;
+  background: #142338;
+  color: #e0efff;
+}

@@ -9,6 +9,16 @@ import {
   validCodeVizItem,
 } from '../src/canvas/codeViz/codeVizModel.js';
 import {
+  STRUCTURE_SHAPE_LABELS,
+  buildStructureGraph,
+  chamferPoints,
+  curvedEdgePath,
+  diamondPoints,
+  diffStructureState,
+  findPreviousStructure,
+  hexagonPoints,
+} from '../src/canvas/codeViz/structureGraphModel.js';
+import {
   buildVmTraceRequest,
   continueToNextBreakpoint,
   detectVizLanguageFromPath,
@@ -269,4 +279,131 @@ test('Debugger stepping helpers detect paths, resolve line jumps, pause at break
 
   const diff = summarizeStepChanges(trace.steps[0]);
   assert.ok(diff.added >= 1 && diff.total >= 1);
+});
+
+test('structureGraphModel builds distinct SVG shapes, connectors, and step-by-step diffs for all 16 structure kinds', () => {
+  // Geometry helpers
+  assert.equal(hexagonPoints(20, 16).split(' ').length, 6);
+  assert.equal(diamondPoints(20, 16).split(' ').length, 4);
+  assert.equal(chamferPoints(22, 14, 6).split(' ').length, 8);
+  assert.match(curvedEdgePath(0, 0, 10, 0, 0), /^M0\.0,0\.0 L10\.0,0\.0$/);
+  assert.match(curvedEdgePath(0, 0, 10, 0, 8), /^M0\.0,0\.0 Q5\.0,8\.0 10\.0,0\.0$/);
+
+  const expectedKinds = [
+    'list', 'vector', 'array', 'tuple', 'stack', 'queue', 'deque',
+    'linked-list', 'min-heap', 'max-heap', 'tree', 'graph', 'set',
+    'dict', 'hash-map', 'tree-map',
+  ];
+  for (const kind of expectedKinds) {
+    assert.ok(STRUCTURE_SHAPE_LABELS[kind], `Missing shape label for ${kind}`);
+  }
+
+  // Vector with capacity slots & step diff (added + capacity dashed slots)
+  const prevVec = { name: 'v', kind: 'vector', addr: '0x1', items: ['10', '20'], capacity: 4 };
+  const curVec = { name: 'v', kind: 'vector', addr: '0x1', items: ['10', '25', '30'], capacity: 4 };
+  const vecGraph = buildStructureGraph(curVec, [prevVec]);
+  assert.equal(vecGraph.empty, false);
+  assert.equal(vecGraph.nodes.filter(n => !n.isCapacity).length, 3);
+  assert.equal(vecGraph.nodes.filter(n => n.isCapacity).length, 1);
+  assert.equal(vecGraph.diff.changedCount, 1);
+  assert.equal(vecGraph.diff.addedCount, 1);
+  assert.equal(vecGraph.nodes[1].state, 'changed');
+  assert.equal(vecGraph.nodes[1].prevValue, '20');
+  assert.equal(vecGraph.nodes[2].state, 'new');
+  assert.equal(vecGraph.edges.some(e => e.style === 'dashed'), true);
+
+  // Tuple uses chamfered polygon nodes & immutable connectors
+  const tupGraph = buildStructureGraph({ name: 't', kind: 'tuple', items: ['1', '2'] });
+  assert.ok(tupGraph.nodes.every(n => n.shape === 'chamfer'));
+  assert.ok(tupGraph.edges.some(e => e.style === 'immutable'));
+
+  // Stack has U-bracket well guide + TOP diamond pointer
+  const stackGraph = buildStructureGraph({ name: 'st', kind: 'stack', items: ['a', 'b'] });
+  assert.ok(stackGraph.guides.some(g => g.kind === 'well'));
+  assert.ok(stackGraph.nodes.some(n => n.shape === 'diamond' && n.label === 'TOP'));
+
+  // Deque pop_front detects moved items, removed values, and opposing curved next/prev arcs
+  const prevDq = { name: 'dq', kind: 'deque', items: ['a', 'b', 'c'] };
+  const curDq = { name: 'dq', kind: 'deque', items: ['b', 'c'] };
+  const dqGraph = buildStructureGraph(curDq, [prevDq]);
+  assert.equal(dqGraph.diff.removedCount, 1);
+  assert.deepEqual(dqGraph.diff.removedValues, ['a']);
+  assert.ok(dqGraph.nodes.some(n => n.shape === 'capsule' && n.state === 'moved'));
+  assert.ok(dqGraph.edges.some(e => e.style === 'next' && e.d.includes(' Q')));
+  assert.ok(dqGraph.edges.some(e => e.style === 'prev' && e.d.includes(' Q')));
+
+  // Doubly linked list uses split-box nodes, HEAD hexagon, NULL diamond, and next/prev edges
+  const llGraph = buildStructureGraph({
+    name: 'll',
+    kind: 'linked-list',
+    doubly: true,
+    nodes: [
+      { value: '1', addr: '0xa', nextAddr: '0xb', hasPrev: false },
+      { value: '2', addr: '0xb', nextAddr: null, hasPrev: true },
+    ],
+  });
+  assert.ok(llGraph.nodes.some(n => n.shape === 'hexagon' && n.label === 'HEAD'));
+  assert.ok(llGraph.nodes.some(n => n.shape === 'diamond' && n.label === 'NULL'));
+  assert.equal(llGraph.nodes.filter(n => n.shape === 'split-box' && n.doubly).length, 2);
+  assert.ok(llGraph.edges.some(e => e.style === 'prev'));
+
+  // Min-heap root is hexagon, children are circles, curved tree edges
+  const heapGraph = buildStructureGraph({ name: 'h', kind: 'min-heap', items: ['2', '5', '7', '9'] });
+  assert.equal(heapGraph.nodes[0].shape, 'hexagon');
+  assert.equal(heapGraph.nodes[1].shape, 'circle');
+  assert.ok(heapGraph.edges.every(e => e.style === 'tree' && e.arrow));
+
+  // Binary tree: root hexagon, internal circle, leaf rect, L/R labeled branches
+  const treeGraph = buildStructureGraph({
+    name: 'tr',
+    kind: 'tree',
+    tree: { value: 10, addr: 'r', left: { value: 5, addr: 'l', left: { value: 2, addr: 'll' } }, right: { value: 15, addr: 'ri' } },
+  });
+  assert.ok(treeGraph.nodes.some(n => n.role === 'root' && n.shape === 'hexagon'));
+  assert.ok(treeGraph.nodes.some(n => n.role === 'leaf' && n.shape === 'rect'));
+  assert.ok(treeGraph.edges.some(e => e.label === 'L') && treeGraph.edges.some(e => e.label === 'R'));
+
+  // Directed graph separates opposing edges (A->B and B->A) and marks sinks as diamonds
+  const grGraph = buildStructureGraph({
+    name: 'g',
+    kind: 'graph',
+    graph: { nodes: ['A', 'B', 'C'], edges: [{ from: 'A', to: 'B' }, { from: 'B', to: 'A' }, { from: 'B', to: 'C' }] },
+  });
+  assert.ok(grGraph.nodes.some(n => n.label === 'A' && n.shape === 'hexagon'));
+  assert.ok(grGraph.nodes.some(n => n.label === 'C' && n.shape === 'diamond' && n.role === 'sink'));
+  const ab = grGraph.edges.find(e => e.id.includes('A-B'));
+  const ba = grGraph.edges.find(e => e.id.includes('B-A'));
+  assert.ok(ab && ba && ab.d !== ba.d);
+
+  // Set: radial SET hub by default; ordered chain for BTreeSet
+  const hashSet = buildStructureGraph({ name: 's', kind: 'set', typeLabel: 'HashSet', items: ['x', 'y'] });
+  assert.ok(hashSet.nodes.some(n => n.label === 'SET' && n.shape === 'diamond'));
+  const btreeSet = buildStructureGraph({ name: 'bs', kind: 'set', typeLabel: 'BTreeSet', items: ['1', '2', '3'] });
+  assert.equal(btreeSet.nodes.some(n => n.label === 'SET'), false);
+  assert.ok(btreeSet.edges.some(e => e.style === 'tree' && e.arrow));
+
+  // Dict (tuple entries) vs HashMap (object entries) vs TreeMap (sorted spine)
+  const prevDict = { name: 'd', kind: 'dict', entries: [['a', '1'], ['b', '2']] };
+  const curDict = { name: 'd', kind: 'dict', entries: [['a', '2'], ['c', '3']] };
+  const dictGraph = buildStructureGraph(curDict, [prevDict]);
+  assert.equal(dictGraph.diff.changedCount, 1);
+  assert.equal(dictGraph.diff.addedCount, 1);
+  assert.equal(dictGraph.diff.removedCount, 1);
+  assert.deepEqual(dictGraph.diff.removedValues, ['b']);
+  assert.ok(dictGraph.nodes.some(n => n.role === 'bucket' && n.shape === 'diamond'));
+  assert.ok(dictGraph.edges.some(e => e.style === 'hash'));
+
+  const hmGraph = buildStructureGraph({ name: 'm', kind: 'hash-map', entries: [{ key: 'k1', value: 'v1', bucket: 1 }, { key: 'k2', value: 'v2', bucket: 1 }] });
+  assert.equal(hmGraph.nodes.filter(n => n.role === 'bucket').length, 1, 'Collision shares a single bucket diamond');
+  assert.equal(hmGraph.edges.filter(e => e.style === 'hash').length, 2);
+
+  const tmGraph = buildStructureGraph({ name: 'tm', kind: 'tree-map', entries: [{ key: 'a', value: '1' }, { key: 'b', value: '2' }] });
+  assert.ok(tmGraph.edges.some(e => e.style === 'tree'));
+
+  // findPreviousStructure matches addr first, then name+kind
+  const match = findPreviousStructure({ name: 'v', kind: 'vector', addr: '0x2' }, [{ name: 'v', kind: 'vector', addr: '0x1' }, { name: 'v', kind: 'vector', addr: '0x2' }]);
+  assert.equal(match.addr, '0x2');
+  const d = diffStructureState({ name: 'e', kind: 'list', items: [] }, null);
+  assert.equal(d.isNewStructure, true);
+  assert.equal(buildStructureGraph({ name: 'e', kind: 'list', items: [] }).empty, true);
 });

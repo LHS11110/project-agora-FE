@@ -60,7 +60,6 @@ export function editsOnSingleSelect(item) {
   if (item.runtimeRole || isFlow(item) || isAgentRulesObject(item) || isCodeVizObject(item)) return true;
   if (item.kind === 'frame') return hasFrameControls(item);
   if (item.kind === 'link') return item.mediaType === 'youtube';
-  if (isHtmlContent(item)) return true;
   return ['table', 'question', 'value', 'project', 'pdf'].includes(item.kind);
 }
 /** Contents that respond to a press before the object is selected: these return to
@@ -202,10 +201,14 @@ export function createGpuObjectStore() {
     outdated: new Set(),
     invalidate(id) {
       id = String(id);
-      const entry = entries.get(id);
-      if (!entry) return;
-      // What could not be captured may be possible now.
+      // What could not be captured may be possible now (even if no entry was ever stored,
+      // e.g. a previously connected or scrolling HTML object).
       const again = api.failed.delete(id);
+      const entry = entries.get(id);
+      if (!entry) {
+        if (again) write(() => {});
+        return;
+      }
       if (api.keepStale && !disabled) api.outdated.add(id);
       if (again && entry.stale) write(() => {});
       if (api.keepStale && !disabled) { if (!entry.stale) write(next => next.set(id, { ...entry, stale: true, phase: entry.phase === 'dom' ? 'dom' : 'gpu' })); return; }

@@ -54,8 +54,6 @@ const CanvasChatPanel = memo(function CanvasChatPanel({
   token,
   user,
   voice,
-  tab = 'chat',
-  onTabChange,
   canWrite = true,
   chatHistoryLoading,
   connection,
@@ -76,7 +74,7 @@ const CanvasChatPanel = memo(function CanvasChatPanel({
 }) {
   const locale = useUiLocale();
   const list = useRef(null);
-  const tabId = useId();
+  const mediaFieldId = useId();
   const fileInputRef = useRef(null);
   const loadingOlder = useRef(false);
   const touchY = useRef(null);
@@ -281,44 +279,12 @@ const CanvasChatPanel = memo(function CanvasChatPanel({
   return (
     <section className="canvas-chat-panel communication-panel" id="canvas-communication-panel" aria-label={ui('채팅 · 통화')}>
       <div className="communication-header">
-        <div
-          className="communication-tabs"
-          role="tablist"
-          aria-label={ui('대화 방식')}
-          onKeyDown={event => {
-            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-            event.preventDefault();
-            event.stopPropagation();
-            const next = event.key === 'Home' ? 'chat' : event.key === 'End' ? 'voice' : tab === 'chat' ? 'voice' : 'chat';
-            onTabChange(next);
-            event.currentTarget.querySelector(`[data-tab="${next}"]`)?.focus();
-          }}
-        >
-          <button
-            id={`${tabId}-chat-tab`}
-            role="tab"
-            data-tab="chat"
-            aria-selected={tab === 'chat'}
-            aria-controls={`${tabId}-chat`}
-            tabIndex={tab === 'chat' ? 0 : -1}
-            onClick={() => onTabChange('chat')}
-          >
-            <Icon name="chat" size={14} />{ui('채팅')}
-          </button>
-          <button
-            id={`${tabId}-voice-tab`}
-            role="tab"
-            data-tab="voice"
-            aria-selected={tab === 'voice'}
-            aria-controls={`${tabId}-voice`}
-            tabIndex={tab === 'voice' ? 0 : -1}
-            onClick={() => onTabChange('voice')}
-          >
-            <Icon name="microphone" size={14} />{ui('통화')}
-            {voice?.state.active && <i className="communication-live-dot" aria-hidden="true" />}
-          </button>
+        <div className="communication-title">
+          <Icon name={activeTextName ? 'chat' : 'microphone'} size={14} />
+          <strong>{activeTextName ? `#${activeTextName}` : ui('채팅 · 통화')}</strong>
+          {voice?.state.active && <i className="communication-live-dot" aria-label={ui('통화 중')} />}
         </div>
-        <div className="chat-dock-heading" hidden={tab !== 'chat'}>
+        <div className="chat-dock-heading">
           <span className="chat-message-count">{messages.length}{ui('개 표시')}</span>
           {onOpenChannelService && (
             <button
@@ -353,29 +319,32 @@ const CanvasChatPanel = memo(function CanvasChatPanel({
       {channels && (
         <ChannelList
           model={channels}
-          kind={tab === 'voice' ? 'voice' : 'text'}
+          kind="all"
           voiceState={voice?.state}
           voice={voice ? channels.voice : []}
           onSelect={(type, id) => {
             if (type === 'text') channels.selectText(id);
-            else if (voice.state.active) voice.call.join(id);
-            else voice.call.setChannel(id);
-            onTabChange?.(type === 'voice' ? 'voice' : 'chat');
+            else if (voice?.state.active) voice.call.join(id);
+            else voice?.call.setChannel(id);
           }}
-          onCreate={(type, ...args) => {
-            const created = channels.create(type, ...args);
-            if (created) onTabChange?.(type === 'voice' ? 'voice' : 'chat');
-            return created;
-          }}
+          onCreate={(type, ...args) => channels.create(type, ...args)}
         />
+      )}
+
+      {voice && (
+        <div className="communication-call">
+          <CanvasVoicePanel
+            voice={voice}
+            user={user}
+            participants={participants}
+            token={token}
+            channelName={channels?.voice.find(channel => channel.id === voice.state.channel)?.name}
+          />
+        </div>
       )}
 
       <div
         className={`communication-chat${dragActive ? ' is-drag-over' : ''}`}
-        role="tabpanel"
-        id={`${tabId}-chat`}
-        aria-labelledby={`${tabId}-chat-tab`}
-        hidden={tab !== 'chat'}
         onDragEnter={handleChatDragEnter}
         onDragOver={handleChatDragOver}
         onDragLeave={handleChatDragLeave}
@@ -449,7 +418,7 @@ const CanvasChatPanel = memo(function CanvasChatPanel({
         <div className="chat-compose">
           {onUploadChatMedia && (
             <input
-              id={`${tabId}-chat-media`}
+              id={`${mediaFieldId}-chat-media`}
               name="chat-media-upload"
               ref={fileInputRef}
               type="file"
@@ -518,24 +487,6 @@ const CanvasChatPanel = memo(function CanvasChatPanel({
             ) : null}
           />
         </div>
-      </div>
-
-      <div
-        className="communication-call"
-        role="tabpanel"
-        id={`${tabId}-voice`}
-        aria-labelledby={`${tabId}-voice-tab`}
-        hidden={tab !== 'voice'}
-      >
-        {voice && (
-          <CanvasVoicePanel
-            voice={voice}
-            user={user}
-            participants={participants}
-            token={token}
-            channelName={channels?.voice.find(channel => channel.id === voice.state.channel)?.name}
-          />
-        )}
       </div>
     </section>
   );

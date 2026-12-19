@@ -111,7 +111,8 @@ test('a label is centred on the middle of the line and moves with it', () => {
 
 test('only pages that just show something count as static HTML', () => {
   for (const page of ['<h1>Title</h1><p style="color:red">x</p>', '<style>body{background:linear-gradient(red,blue)}</style><table><tr><td>1</td></tr></table>',
-    '<img src="data:image/png;base64,AA=="><svg viewBox="0 0 1 1"><path d="M0 0L1 1"/></svg>', '<div style="background:url(data:image/png;base64,AA==)">x</div>']) assert.equal(isStaticHtml(page), true, page);
+    '<img src="data:image/png;base64,AA=="><svg viewBox="0 0 1 1"><path d="M0 0L1 1"/></svg>', '<div style="background:url(data:image/png;base64,AA==)">x</div>',
+    '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><!-- hover transition note --><style>/* animation: none */ p{color:#333}</style><p>hi</p>']) assert.equal(isStaticHtml(page), true, page);
   for (const page of ['', '<script>1</script>', '<b onclick=x()>a</b>', '<svg/onload=x()>', '<a href="https://x.example">a</a>', '<a name=x>a</a>', '<input>', '<button>a</button>', '<details><summary>a</summary>b</details>',
     '<img src="https://x.example/a.png">', '<img src=/api/me>', '<img srcset="a.png 1x">', '<iframe srcdoc="x"></iframe>', '<video></video>', '<meta http-equiv=refresh content=0>',
     '<style>p{animation:a 1s}</style>', '<style>p:hover{color:red}</style>', '<style>@import "a.css";</style>', '<div style="background:url( \'https://x.example/a.png\' )">', '<style>p{background:\\75rl(/a)}</style>', '<p contenteditable>a</p>']) assert.equal(isStaticHtml(page), false, page);

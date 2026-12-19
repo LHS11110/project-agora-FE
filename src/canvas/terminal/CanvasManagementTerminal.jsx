@@ -5,7 +5,7 @@ import '@xterm/xterm/css/xterm.css';
 import Icon from '../../components/Icon.jsx';
 import { ui } from '../../i18n/locale.js';
 import { useUiLocale } from '../../i18n/useUiLocale.js';
-import { buildMcpClientConfig } from '../mcp/canvasMcpBridge.js';
+import McpSetupPanel from '../mcp/McpSetupPanel.jsx';
 import { attachMcpTerminalShell } from '../mcp/mcpTerminalShell.js';
 import {
   clampDockSize,
@@ -388,21 +388,6 @@ function VmShellPane({
 }
 
 function McpSettingsDrawer({ canvasId, activeVmTabId, onInjectVmEnv, onClose }) {
-  const [configMode, setConfigMode] = useState('stdio-api');
-  const [copied, setCopied] = useState(false);
-  const configs = buildMcpClientConfig({ canvasId, serverOrigin: window.location.origin });
-  const activeSnippet = JSON.stringify(configMode === 'http' ? configs.httpConfig : configs.stdioDirectConfig, null, 2);
-
-  const copyConfig = async () => {
-    try {
-      await navigator.clipboard.writeText(activeSnippet);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Clipboard blocked in non-HTTPS or headless test environments.
-    }
-  };
-
   return (
     <section className="canvas-mgmt-mcp-drawer" aria-label={ui('MCP 서버 설정')}>
       <div className="canvas-mgmt-mcp-drawer-head">
@@ -412,30 +397,13 @@ function McpSettingsDrawer({ canvasId, activeVmTabId, onInjectVmEnv, onClose }) 
         </div>
         <button type="button" onClick={onClose} aria-label={ui('닫기')}><Icon name="close" size={14} /></button>
       </div>
-
-      <div className="canvas-mgmt-mcp-config-head">
-        <div className="canvas-mgmt-mcp-mode-tabs" role="tablist" aria-label={ui('MCP 클라이언트 설정 형식')}>
-          <button type="button" role="tab" aria-selected={configMode === 'http'} className={configMode === 'http' ? 'is-active' : ''} onClick={() => setConfigMode('http')}>
-            Streamable HTTP
-          </button>
-          <button type="button" role="tab" aria-selected={configMode === 'stdio-api'} className={configMode === 'stdio-api' ? 'is-active' : ''} onClick={() => setConfigMode('stdio-api')}>
-            Stdio (Direct API)
-          </button>
-        </div>
-        <div className="canvas-mgmt-mcp-config-actions">
-          {activeVmTabId && (
-            <button type="button" onClick={onInjectVmEnv}>
-              {ui('VM 셸에 환경 입력')}
-            </button>
-          )}
-          <button type="button" onClick={copyConfig}>
-            <Icon name="copy" size={13} />
-            {ui(copied ? '복사됨' : '설정 복사')}
-          </button>
-        </div>
-      </div>
-
-      <pre className="canvas-mgmt-mcp-code"><code>{activeSnippet}</code></pre>
+      <McpSetupPanel
+        canvasId={canvasId}
+        serverOrigin={window.location.origin}
+        compact
+        activeVmTabId={activeVmTabId}
+        onInjectVmEnv={onInjectVmEnv}
+      />
     </section>
   );
 }

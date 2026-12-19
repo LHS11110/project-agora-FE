@@ -1,6 +1,7 @@
 import {managementError} from '../../canvas/permissions/managementError.js';
 import {useEffect,useId,useState} from 'react';
 import {api} from '../../api/client.js';
+import McpSetupPanel from '../../canvas/mcp/McpSetupPanel.jsx';
 import {ui} from '../../i18n/locale.js';
 import {useUiLocale} from '../../i18n/useUiLocale.js';
 import '../../canvas/permissions/canvas-access-management.css';
@@ -46,7 +47,7 @@ export default function CanvasBotControls({canvasId,token,settings,pending,onReq
   }catch(e){failure(e);await load().catch(()=>{});}finally{setBusy(false);}
  };
  const download=()=>{
-  const blob=new Blob([JSON.stringify({version:1,base_url:window.location.origin,...secret},null,2)],{type:'application/json'});
+  const blob=new Blob([JSON.stringify({version:1,canvas_id:Number(canvasId),base_url:window.location.origin,...secret},null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=(agent?'agora-agent-':'agora-bot-')+canvasId+'-'+secret.bot.user_id+'.token.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
  return <section className="canvas-access-management" aria-label={ui(agent?'에이전트 참여자 관리':'봇 참여자 관리')}><h3>{ui(agent?'에이전트 참여자 관리':'봇 참여자 관리')}</h3><p>{ui(agent?'내가 위임할 수 있는 그룹을 선택하세요. 이 캔버스의 MCP 접속에만 쓰는 토큰이 발급됩니다. CLI 환경 변수 AGORA_AGENT_TOKEN에 저장하세요.':'봇을 생성하고 접속 그룹을 선택합니다. 봇은 이 캔버스에서 선택한 그룹의 권한으로만 작업합니다.')}</p>
@@ -58,6 +59,7 @@ export default function CanvasBotControls({canvasId,token,settings,pending,onReq
   {agent&&!groups.length&&<small>{ui('위임 가능한 그룹이 없습니다. 그룹 관리자에게 에이전트 생성 권한을 요청하세요.')}</small>}
   {secret&&<div className="bot-secret-card" role="region" aria-label={ui(agent?'새 에이전트 자격 증명':'새 봇 자격 증명')}><strong>{secret.bot.nickname}#{secret.bot.tag_number}</strong><p>{ui('토큰은 이번 응답에서만 확인할 수 있습니다. 복사하거나 파일로 저장한 뒤 확인 완료를 누르세요.')}</p><input id={`${fieldId}-bot-secret`} name="bot-secret-token" className="plain-input" aria-label={ui(agent?'에이전트 접속 토큰':'봇 접속 토큰')} type={visible?'text':'password'} readOnly value={secret.token}/>
    <div className="bot-secret-actions"><button className="button button-outline" onClick={()=>setVisible(v=>!v)}>{ui(visible?'토큰 숨기기':'토큰 보기')}</button><button className="button button-outline" onClick={async()=>{try{await navigator.clipboard.writeText(secret.token);setCopied(true);}catch{setError('복사하지 못했습니다. 토큰을 선택해 복사하거나 파일로 저장하세요.');}}}>{ui(copied?'복사됨':'토큰 복사')}</button><button className="button button-outline" onClick={download}>{ui('자격 증명 저장')}</button><button className="button button-outline" onClick={()=>setSecret(null)}>{ui('확인 완료')}</button></div>
+   <McpSetupPanel canvasId={canvasId} serverOrigin={window.location.origin} passwordProtected={Boolean(settings?.password_protected)} oneTimeToken={secret.token} compact />
   </div>}
   {error&&<p className="access-management-error" role="alert">{managementError(error)}</p>}
   <div className="bot-management-list">{bots.map(bot=><div className="bot-management-row" role="group" aria-label={bot.nickname+'#'+bot.tag_number} key={bot.user_id}><div><strong>{bot.nickname}#{bot.tag_number}</strong><small>MCP ID · {bot.user_id}</small><small>{ui(bot.active?'활성':'폐기됨')}</small><small>{ui('참여 그룹')}: {Object.entries(settings.groups||{}).filter(([,people])=>people.some(p=>p.nickname===bot.nickname&&p.tag_number===bot.tag_number)).map(([name])=>name).join(' · ')||ui('미참여')}</small></div>

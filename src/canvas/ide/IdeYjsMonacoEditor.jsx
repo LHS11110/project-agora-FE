@@ -175,13 +175,22 @@ export default function IdeYjsMonacoEditor({
           id: 'ide-yjs-undo',
           label: ui('실행 취소 (공동 편집)'),
           keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyZ],
-          run: () => { session.undo(); },
+          precondition: '!editorReadonly',
+          contextMenuGroupId: '9_cutcopypaste',
+          contextMenuOrder: 0.1,
+          run: () => { if (!latestRef.current.readOnly) session.undo(); },
         }));
         disposables.push(editor.addAction({
           id: 'ide-yjs-redo',
           label: ui('다시 실행 (공동 편집)'),
-          keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyZ],
-          run: () => { session.redo(); },
+          keybindings: [
+            monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyZ,
+            monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyY,
+          ],
+          precondition: '!editorReadonly',
+          contextMenuGroupId: '9_cutcopypaste',
+          contextMenuOrder: 0.2,
+          run: () => { if (!latestRef.current.readOnly) session.redo(); },
         }));
 
         unsubSession = session.subscribe(({ text, isRemote, origin }) => {
@@ -345,9 +354,19 @@ export default function IdeYjsMonacoEditor({
       data-status={status}
       onKeyDown={e => {
         e.stopPropagation();
-        if (status !== 'ready' && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-          e.preventDefault();
-          onSave?.();
+        if (status !== 'ready' && !e.nativeEvent?.isComposing && (e.ctrlKey || e.metaKey) && !e.altKey) {
+          const isZ = e.code === 'KeyZ' || e.key.toLowerCase() === 'z';
+          const isY = e.code === 'KeyY' || e.key.toLowerCase() === 'y';
+          if (e.key.toLowerCase() === 's' || e.code === 'KeyS') {
+            e.preventDefault();
+            onSave?.();
+          } else if (!readOnly && isZ && !e.shiftKey) {
+            e.preventDefault();
+            session?.undo();
+          } else if (!readOnly && (isY || (e.shiftKey && isZ))) {
+            e.preventDefault();
+            session?.redo();
+          }
         }
       }}
     >

@@ -624,7 +624,6 @@ try {
   assert.deepEqual(await reader.evaluate(() => window.__soundCues), [], 'non-voice reader must still have zero sound cues');
 
   // 8) Self-mention in general chat must NOT emit mention cue (also ignore chat_history).
-  await writer.getByRole('tab', { name: '채팅', exact: true }).click();
   await writer.waitForTimeout(150);
   const cuesBeforeSelfMention = await writer.evaluate(() => window.__soundCues.length);
   await writer.getByLabel('채팅 메시지 입력', { exact: true }).fill('self ping @Roles#1');

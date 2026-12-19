@@ -603,8 +603,8 @@ export default function IdeServiceView({
     }
   };
 
-  const handleRunActiveFile = async () => {
-    if (!activePath || !onExecuteCode || !canExecute) return;
+  const handleRunActiveFile = async (buildOnly = false) => {
+    if (running || !activePath || !onExecuteCode || !canExecute) return;
     const lang = inferLanguageFromPath(activePath);
     if (!isRunnableLanguage(lang)) return;
     const session = ideStore.getSession(activePath);
@@ -615,8 +615,8 @@ export default function IdeServiceView({
     setRunOutput({ path: activePath, language: lang, output: '', error: '', exitCode: null, running: true });
     try {
       const result = await onExecuteCode(
-        { language: runtimeLanguageFor(lang), code, objectId: `ide-run-${canvasId}` },
-        chunk => setRunOutput(cur => (cur ? { ...cur, output: (cur.output || '') + chunk } : cur)),
+        { language: runtimeLanguageFor(lang), code, objectId: `ide-run-${canvasId}`, ...(buildOnly ? {action: 'build'} : {}) },
+        buildOnly ? undefined : chunk => setRunOutput(cur => (cur ? { ...cur, output: (cur.output || '') + chunk } : cur)),
       );
       setRunOutput({
         path: activePath,
@@ -1152,6 +1152,30 @@ export default function IdeServiceView({
             </div>
 
             <div className="ide-toolbar-actions">
+              {canWrite && activeSession && (
+                <>
+                  <button
+                    type="button"
+                    className="ide-small-btn"
+                    disabled={!activeSession.canUndo?.()}
+                    onClick={() => activeSession.undo()}
+                    title={ui('실행 취소 (Ctrl+Z)')}
+                    aria-label={ui('실행 취소')}
+                  >
+                    ↩
+                  </button>
+                  <button
+                    type="button"
+                    className="ide-small-btn"
+                    disabled={!activeSession.canRedo?.()}
+                    onClick={() => activeSession.redo()}
+                    title={ui('다시 실행 (Ctrl+Shift+Z)')}
+                    aria-label={ui('다시 실행')}
+                  >
+                    ↪
+                  </button>
+                </>
+              )}
               {isRichRuleExtension(activePath) && (
                 <button
                   type="button"
@@ -1181,8 +1205,13 @@ export default function IdeServiceView({
               >
                 {ui(showDiskDiff ? '에디터로' : compact ? '비교' : '디스크와 비교')}
               </button>
+              {activeLanguage === 'rust' && canExecute && (
+                <button type="button" className="ide-small-btn" disabled={running} onClick={() => handleRunActiveFile(true)}>
+                  {ui('사전 빌드')}
+                </button>
+              )}
               {isRunnableLanguage(activeLanguage) && canExecute && (
-                <button type="button" className="ide-small-btn" disabled={running} onClick={handleRunActiveFile}>
+                <button type="button" className="ide-small-btn" disabled={running} onClick={() => handleRunActiveFile()}>
                   <Icon name="play" size={11} />
                   <span>{ui(running ? '실행 중…' : '실행')}</span>
                 </button>

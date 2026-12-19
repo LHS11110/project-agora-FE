@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ui } from '../../i18n/locale.js';
 import { IdeDialog, takeSnapshot } from '../ide/IdeTools.jsx';
+import McpSetupPanel from './McpSetupPanel.jsx';
 import { selectionAt } from './canvasContext.js';
 import '../services/ide-service.css';
 
@@ -46,9 +47,10 @@ function sample({ boardRef, itemsRef, selectedItemIds, selectionRef, pointerPosi
 export default function CanvasContextShare(props) {
   const latest = useRef(props);
   latest.current = props;
-  const { sendRaw } = props;
+  const { sendRaw, canvasId, onOpenSettings } = props;
   const [recipient, setRecipient] = useState('');
   const [open, setOpen] = useState(false);
+  const [dialogTab, setDialogTab] = useState('setup');
   const [image, setImage] = useState('');
   const [notice, setNotice] = useState('');
   const close = () => {
@@ -114,8 +116,34 @@ export default function CanvasContextShare(props) {
       {open &&
         createPortal(
           <IdeDialog title="MCP" close={close}>
+            <div className="mcp-dialog-tabs" role="tablist" aria-label={ui('MCP 작업')}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={dialogTab === 'setup'}
+                className={dialogTab === 'setup' ? 'is-active' : ''}
+                onClick={() => setDialogTab('setup')}
+              >
+                {ui('MCP 서버 등록')}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={dialogTab === 'share'}
+                className={dialogTab === 'share' ? 'is-active' : ''}
+                onClick={() => setDialogTab('share')}
+              >
+                {ui('컨텍스트 공유')}
+              </button>
+            </div>
             {notice && <p role="status">{ui(notice)}</p>}
-            {image ? (
+            {dialogTab === 'setup' ? (
+              <McpSetupPanel
+                canvasId={canvasId}
+                serverOrigin={window.location.origin}
+                onOpenSettings={onOpenSettings ? () => { close(); onOpenSettings(); } : null}
+              />
+            ) : image ? (
               <>
                 <p>
                   {ui('계정 #{id}에서 60초간 조회할 수 있습니다. 비밀 정보가 보이지 않는지 확인하세요.', {

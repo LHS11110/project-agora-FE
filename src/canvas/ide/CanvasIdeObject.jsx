@@ -7,9 +7,12 @@ import {
   fileBadgeColor,
   formatCountdown,
   inferLanguageFromPath,
+  isRunnableLanguage,
+  runtimeLanguageFor,
   joinPath,
   normalizeIdePath,
 } from './ideModel.js';
+import { detectVizLanguageFromPath } from '../codeViz/codeVizEngine.js';
 import './canvas-ide-object.css';
 
 const stop = event => event.stopPropagation();
@@ -84,6 +87,7 @@ export default function CanvasIdeObject({
   const [creating, setCreating] = useState(null); // null | { kind: 'file' | 'folder' }
   const [createName, setCreateName] = useState('');
   const [busyPath, setBusyPath] = useState('');
+  const [execution, setExecution] = useState(null);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [clock, setClock] = useState(Date.now());
@@ -279,17 +283,25 @@ export default function CanvasIdeObject({
 
   const handleEditorKeyDown = event => {
     event.stopPropagation();
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+    if (event.nativeEvent?.isComposing || event.altKey) return;
+    if (event.shiftKey && event.key === 'Enter' && canRun) {
+      event.preventDefault();
+      if (!event.repeat) void runFile();
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && (event.code === 'KeyS' || event.key.toLowerCase() === 's')) {
       event.preventDefault();
       void handleSave();
       return;
     }
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) {
+    const isZ = event.code === 'KeyZ' || event.key.toLowerCase() === 'z';
+    const isY = event.code === 'KeyY' || event.key.toLowerCase() === 'y';
+    if (!readOnly && (event.ctrlKey || event.metaKey) && isZ && !event.shiftKey) {
       event.preventDefault();
       activeSession?.undo();
       return;
     }
-    if ((event.ctrlKey || event.metaKey) && (event.key.toLowerCase() === 'y' || (event.shiftKey && event.key.toLowerCase() === 'z'))) {
+    if (!readOnly && (event.ctrlKey || event.metaKey) && (isY || (event.shiftKey && isZ))) {
       event.preventDefault();
       activeSession?.redo();
       return;
@@ -333,6 +345,25 @@ export default function CanvasIdeObject({
   }, [displayText, isInteractiveEditor]);
 
   const busy = Boolean(busyPath || activeFile?.saving);
+  const hasSource = selected && activeFile && activeSession;
+  const canRun = hasSource && canExecute && store?.executeTrace && isRunnableLanguage(language);
+  const vizLanguage = hasSource && store?.openIdeService && detectVizLanguageFromPath(activePath);
+  const result = execution?.path === activePath ? execution : null;
+  async function runFile(buildOnly = false) {
+    if (!canRun || execution?.running) return;
+    const path = activePath;
+    setExecution({path, running: true});
+    try {
+      const response = await store.executeTrace({
+        objectId: String(id), language: runtimeLanguageFor(language), code: activeSession.getText(),
+        ...(buildOnly ? { action: 'build' } : {}),
+      });
+      const text = [response.output ?? response.stdout, response.error ?? response.stderr].filter(Boolean).join('\n');
+      setExecution({path, text, exitCode: response.exitCode ?? response.exit_code ?? (response.error ? 1 : 0)});
+    } catch (err) {
+      setExecution({path, text: err.message || ui('VM 실행에 실패했습니다.'), exitCode: 1});
+    }
+  }
 
   return (
     <section
@@ -360,16 +391,40 @@ export default function CanvasIdeObject({
             </span>
           )}
           {!readOnly && activeFile && (
-            <button
-              type="button"
-              className={`cide-btn${isDirty ? ' is-primary' : ''}`}
-              data-object-action="ide"
-              disabled={Boolean(activeFile.saving)}
-              title={ui('VM 디스크에 저장 (Ctrl+S)')}
-              onClick={() => handleSave()}
-            >
-              {activeFile.saving ? ui('저장 중…') : ui('저장')}
-            </button>
+            <>
+              <button
+                type="button"
+                className="cide-icon-btn"
+                data-object-action="ide"
+                disabled={!activeSession?.canUndo?.()}
+                title={ui('실행 취소 (Ctrl+Z)')}
+                aria-label={ui('실행 취소')}
+                onClick={() => activeSession?.undo()}
+              >
+                ↩
+              </button>
+              <button
+                type="button"
+                className="cide-icon-btn"
+                data-object-action="ide"
+                disabled={!activeSession?.canRedo?.()}
+                title={ui('다시 실행 (Ctrl+Shift+Z)')}
+                aria-label={ui('다시 실행')}
+                onClick={() => activeSession?.redo()}
+              >
+                ↪
+              </button>
+              <button
+                type="button"
+                className={`cide-btn${isDirty ? ' is-primary' : ''}`}
+                data-object-action="ide"
+                disabled={Boolean(activeFile.saving)}
+                title={ui('VM 디스크에 저장 (Ctrl+S)')}
+                onClick={() => handleSave()}
+              >
+                {activeFile.saving ? ui('저장 중…') : ui('저장')}
+              </button>
+            </>
           )}
           <button
             type="button"
@@ -539,6 +594,26 @@ export default function CanvasIdeObject({
             </div>
           )}
 
+          {(canRun || vizLanguage) && (
+            <div className="cide-execution" data-object-action="ide" onPointerDown={stop}>
+              {canRun && <button type="button" className="cide-btn is-primary" disabled={execution?.running}
+                onClick={() => runFile()} title="Shift+Enter">{ui(execution?.running ? 'VM 실행 중…' : 'VM 실행')}</button>}
+              {canRun && language === 'rust' && <button type="button" className="cide-btn"
+                disabled={execution?.running} onClick={() => runFile(true)}>{ui('사전 빌드')}</button>}
+              {vizLanguage && <button type="button" className="cide-btn"
+                onClick={() => store.openIdeService(activePath, {
+                  vizOpen: true, vizLanguage, vizStep: 0, vizCode: activeSession.getText(),
+                })}>{ui('한 줄 실행 · 시각화')}</button>}
+              {canRun && result && !result.running && <>
+                <span>{ui('종료 코드')} {result.exitCode}</span>
+                <button type="button" className="cide-icon-btn" aria-label={ui('닫기')} onClick={()=>setExecution(null)}>×</button>
+              </>}
+            </div>
+          )}
+          {canRun && result && !result.running && (
+            <pre className="cide-output" role="status" data-object-action="ide" onPointerDown={stop}
+              onWheel={stop}>{result.text || ui('실행 결과가 없습니다.')}</pre>
+          )}
           {error && (
             <div className="cide-banner is-error" role="alert">
               <span>{error}</span>

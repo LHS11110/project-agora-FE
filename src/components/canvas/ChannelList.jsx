@@ -234,8 +234,11 @@ export default function ChannelList({
     reorderCategory: onReorderCategory,
   } = model;
   const members = voiceState?.channelMembers || {};
-  const activeId = kind === 'voice' ? voiceState?.channel : model.activeText;
-  const isActive = channel => channel.type === kind && channel.id === activeId;
+  const isUnified = !kind || kind === 'all';
+  const defaultType = kind === 'voice' ? 'voice' : 'text';
+  const isActive = channel => isUnified
+    ? (channel.type === 'voice' ? channel.id === voiceState?.channel : channel.id === model.activeText)
+    : (channel.type === kind && channel.id === (kind === 'voice' ? voiceState?.channel : model.activeText));
   const isJoined = channel => channel.type === 'voice' && voiceState?.active && channel.id === voiceState.channel;
   const [editing, setEditing] = useState(null);
   const [collapsed, setCollapsed] = useState(() => new Set());
@@ -477,7 +480,7 @@ export default function ChannelList({
               label={ui('새 채널 이름')}
               submitLabel={ui('추가')}
               allowTypeSelect
-              initialType={kind}
+              initialType={defaultType}
               categories={categories}
               initialCategoryId={null}
               groupAccess={groupAccess}
@@ -621,7 +624,7 @@ export default function ChannelList({
                       label={ui('새 채널 이름')}
                       submitLabel={ui('추가')}
                       allowTypeSelect
-                      initialType={kind}
+                      initialType={defaultType}
                       categories={categories}
                       initialCategoryId={category.id}
                       groupAccess={groupAccess}

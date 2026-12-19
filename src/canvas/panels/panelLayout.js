@@ -7,7 +7,7 @@ export function readPanelVisibility() {
   return Object.fromEntries(['tools', 'inspector', 'chat'].map(key => [key, typeof saved?.[key] === 'boolean' ? saved[key] : (isMobile ? true : key !== 'inspector')]));
 }
 export const PANEL_LAYOUT_KEY = 'frelog_canvas_panel_sizes_v1';
-export const PANEL_DEFAULTS = { desktop: { tools: 112, inspector: 292, chat: 205 }, mobile: { tools: 88, inspector: 420, chat: 210 } };
+export const PANEL_DEFAULTS = { desktop: { tools: 112, inspector: 292, chat: 320 }, mobile: { tools: 88, inspector: 420, chat: 260 } };
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 export function readPanelSizes() {
   let saved;

@@ -164,6 +164,7 @@ export default function IdeCodeVizPanel({
   }, [stepIndex, clampedStep]);
 
   const currentStep = steps[clampedStep] || { step: 1, line: 1, note: '', frames: [], structures: [], heap: [], stdout: '' };
+  const prevStructures = clampedStep > 0 ? (steps[clampedStep - 1]?.structures || []) : [];
   const nextStep = clampedStep < totalSteps - 1 ? steps[clampedStep + 1] : null;
   const stepChanges = useMemo(() => summarizeStepChanges(currentStep), [currentStep]);
 
@@ -761,12 +762,12 @@ export default function IdeCodeVizPanel({
             <ProofStateView proof={currentStep.proof} />
           )
         ) : resolvedTab === 'structures' ? (
-          <DataStructureView structures={currentStep.structures} />
+          <DataStructureView structures={currentStep.structures} prevStructures={prevStructures} stepKey={clampedStep} />
         ) : resolvedTab === 'memory' ? (
           <MemoryStateView language={language} frames={currentStep.frames} heap={currentStep.heap} />
         ) : (
           <div className="cv-overview-stack">
-            <DataStructureView structures={currentStep.structures} />
+            <DataStructureView structures={currentStep.structures} prevStructures={prevStructures} stepKey={clampedStep} />
             <MemoryStateView language={language} frames={currentStep.frames} heap={currentStep.heap} />
           </div>
         )}

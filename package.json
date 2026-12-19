@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "bin": {
+    "agora-canvas-mcp": "./mcp/canvas-mcp-server.mjs"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",

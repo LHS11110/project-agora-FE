@@ -4,16 +4,24 @@ import { loadItemDoc } from '../host/hostOperations.js';
 import { textColorRanges } from '../content/textColors.js';
 import { CANVAS_ITEM_FIELDS, sameStable } from '../asCode/manifest.js';
 import { changeItems } from '../itemSnapshots.js';
-const ignored = new Set(['automerge_snapshot', 'automerge_changes', 'runtimeResults', 'containerState', 'imageState', 'networkState', 'kubeState']);
+const runtimeIgnored = new Set(['runtimeResults', 'containerState', 'imageState', 'networkState', 'kubeState']);
+const ignored = new Set(['automerge_snapshot', 'automerge_changes', ...runtimeIgnored]);
 const colors='__undoColors';
-const snapshot=item=>item?.kind==='text'?{...item,[colors]:textColorRanges(item)}:item;
+// Strip huge ephemeral runtime state blobs so 1000 undo entries stay compact.
+const snapshot=item=>{
+  if(!item)return item;
+  let copy=null;
+  for(const key of runtimeIgnored)if(key in item){if(!copy)copy={...item};delete copy[key];}
+  const base=copy||item;
+  return base.kind==='text'?{...base,[colors]:textColorRanges(item)}:base;
+};
 const clean=item=>{const result={...item};delete result[colors];return result;};
 const fieldsToCheck=[...CANVAS_ITEM_FIELDS].filter(k=>!ignored.has(k));
 const same = (a, b) => a === b ? true : (a == null || b == null || (typeof a !== 'object' && typeof b !== 'object' && !Number.isNaN(a) && !Number.isNaN(b))) ? false : sameStable(a, b);
 
-// History has no count limit, so stroke versions that are no longer on the canvas
-// (before a move, erase or redraw) would keep every point object alive. Older
-// entries store those points as exact Float64 triples and rebuild them on undo.
+// Retain up to 1000 undo entries; stroke versions that are no longer on the canvas
+// (before a move, erase or redraw) store points as exact Float64 triples and rebuild them on undo.
+export const MAX_UNDO_HISTORY = 1000;
 const PACKED = '__undoPackedPoints', KEEP_RECENT = 8, PACK_MIN_POINTS = 16;
 const packedCache = new WeakMap(), unpackedCache = new WeakMap();
 export function packStrokeSnapshot(item) {
@@ -107,7 +115,40 @@ export class CanvasUndoHistory {
       }
       entry.changes.set(c.id,{...c,before,fields:[...new Set([...old.fields,...c.fields])],textActions:[...old.textActions,...c.textActions]});
     }
+    while (this.entries.length > MAX_UNDO_HISTORY) {
+      const oldest = this.entries.shift();
+      this.unindex(oldest);
+      if (this.compacted > 0) this.compacted--;
+      if (this.group === oldest) this.group = null;
+    }
     this.compact(after,changes.map(c=>c.id));
+  }
+  /** Removes top-matching entries invalidated by a non-retryable server rejection so undo never deadlocks. */
+  pruneRejected(current, touchedIds = []) {
+    if (!touchedIds.length || !this.entries.length) return 0;
+    const touched = new Set(touchedIds.map(String));
+    let removed = 0;
+    for (let i = this.entries.length - 1; i >= 0; i--) {
+      const entry = this.entries[i];
+      const overlaps = [...entry.changes.keys()].some(id => touched.has(id));
+      if (!overlaps) continue;
+      let mismatched = false;
+      for (const { id, before: packedBefore, after: packedAfter, fields } of entry.changes.values()) {
+        const after = unpackStrokeSnapshot(packedAfter);
+        const item = snapshot(current?.[id]);
+        if (!after) { if (item) { mismatched = true; break; } }
+        else if (!item || fields.some(k => !same(item[k], after[k]))) { mismatched = true; break; }
+        // Creation entries whose object was rejected leave nothing on canvas.
+        if (!packedBefore && !item) { mismatched = true; break; }
+      }
+      if (!mismatched) continue;
+      this.entries.splice(i, 1);
+      this.unindex(entry);
+      if (i < this.compacted) this.compacted--;
+      if (this.group === entry) this.group = null;
+      removed++;
+    }
+    return removed;
   }
   restore(current,{itemId=null,textOnly=false}={}) {
     let index=this.entries.length-1;

@@ -36,8 +36,24 @@ export default function MentionComposer({
   }, [value]);
 
   const choose = person => {
-    const next = value.slice(0, suggestions.start) + mentionToken(person) + ' ' + value.slice(suggestions.end);
-    const position = suggestions.start + mentionToken(person).length + 1;
+    const token = `${mentionToken(person)} `;
+    const position = suggestions.start + token.length;
+    const el = input.current;
+    // Use execCommand('insertText') when supported so native textarea Ctrl+Z undo history survives mention insertion.
+    if (el && typeof document.execCommand === 'function') {
+      try {
+        el.focus();
+        el.setSelectionRange(suggestions.start, suggestions.end);
+        if (document.execCommand('insertText', false, token)) {
+          pendingPosition.current = position;
+          setCursor(position);
+          setDismissed(true);
+          setSelected(0);
+          return;
+        }
+      } catch { /* fall back to controlled update */ }
+    }
+    const next = value.slice(0, suggestions.start) + token + value.slice(suggestions.end);
     pendingPosition.current = position;
     onChange(next); setCursor(position); setDismissed(true); setSelected(0);
   };

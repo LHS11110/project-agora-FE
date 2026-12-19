@@ -6,7 +6,7 @@ Node.js 22 이상과 이 저장소의 npm 의존성이 필요합니다. 프런�
 
 1. 캔버스 설정에서 **에이전트 참여자 관리**를 열고 이름과 그룹을 선택합니다. 일반 참여자는 자신이 속한 그룹 중 읽기와 에이전트 생성이 허용된 그룹을 선택할 수 있습니다. 관리자는 읽기 가능한 일반 그룹을 선택할 수 있습니다.
 2. 발급 직후 토큰을 복사해 CLI의 비밀 변수로 저장합니다. 다운로드한 자격 증명 파일도 토큰과 동일하게 보호하세요. 봇은 관리자가 별도로 생성합니다.
-3. 관리 터미널의 MCP 설정에서 클라이언트 설정을 복사합니다. 실행 디렉터리가 다르면 스크립트 경로를 절대 경로로 바꾸세요. 환경 변수 치환 문법은 사용하는 클라이언트에 맞춰야 합니다.
+3. **관리 터미널의 `MCP 설정`**, 상단 **`MCP` 버튼 → `MCP 서버 등록`**, 또는 **캔버스 설정 → 에이전트/봇 토큰 발급 직후 카드**에서 클라이언트별(`Claude Code`, `Codex CLI`, `Cursor`, `VS Code`, `Claude Desktop`, `Gemini CLI`, `Antigravity`, `JSON`) CLI 명령과 설정 파일을 한 번에 복사·저장할 수 있습니다. 실행 디렉터리가 다르면 **경로 · 옵션**에서 저장소 절대 경로를 입력하세요.
 
 계정별로 캔버스 하나에만 연결됩니다. 일반 사용자는 자신이 만든 계정만 조회·교체·폐기할 수 있고 관리자는 해당 캔버스의 모든 에이전트를 관리합니다. 일반 사용자가 위임한 계정이 생성자에게 없는 그룹으로 이동하면 접속이 거부됩니다. 관리자 권한이 필요한 서비스 계정은 관리자가 만들고 그룹 관리에서 명시적으로 역할을 부여하세요. 서비스 계정은 다른 서비스 계정을 발급할 수 없습니다.
 
@@ -17,12 +17,14 @@ Node.js 22 이상과 이 저장소의 npm 의존성이 필요합니다. 프런�
 ```bash
 export AGORA_API_BASE_URL=https://localhost:8443
 export AGORA_CANVAS_ID=42
-read -rs -p 'Canvas token: ' AGORA_AGENT_TOKEN
+read -rs -p 'Agent/Bot token: ' AGORA_AGENT_TOKEN
 export AGORA_AGENT_TOKEN
+read -rs -p 'User access token: ' AGORA_USER_TOKEN
+export AGORA_USER_TOKEN
 node mcp/canvas-mcp-server.mjs
 ```
 
-봇 토큰은 AGORA_BOT_TOKEN으로도 전달할 수 있습니다. 비밀번호가 필요한 캔버스는 AGORA_CANVAS_PASSWORD도 지정하세요. 사설 CA를 사용하는 경우 NODE_EXTRA_CA_CERTS에 CA 파일 경로를 지정하세요.
+봇 토큰은 AGORA_BOT_TOKEN으로도 전달할 수 있습니다. 모든 요청에는 `AGORA_AGENT_TOKEN`(또는 `AGORA_BOT_TOKEN`)과 함께 `AGORA_USER_TOKEN`이 필요합니다. 비밀번호가 필요한 캔버스는 AGORA_CANVAS_PASSWORD도 지정하세요. 사설 CA를 사용하는 경우 NODE_EXTRA_CA_CERTS에 CA 파일 경로를 지정하세요.
 
 ## HTTP
 
@@ -35,10 +37,11 @@ AGORA_API_BASE_URL=https://localhost:8443 npm run mcp:http
 ```http
 Authorization: Bearer <canvas-agent-or-bot-token>
 X-Agora-Canvas-Id: 42
+X-Agora-User-Token: <user-access-token>
 Content-Type: application/json
 ```
 
-서버 프로세스의 계정이나 브라우저 로그인 세션은 HTTP 요청에 상속되지 않습니다. 기존 브리지 토큰과 사용자 JWT는 사용할 수 없습니다. HTTP에서는 캔버스 비밀번호를 별도로 전달하지 않습니다.
+개발 서버(`npm run dev`)에서는 `/__agora_mcp/mcp` 경로가 자동으로 활성화됩니다. 서버 프로세스의 계정이나 브라우저 로그인 세션은 HTTP 요청에 상속되지 않습니다. 기존 브리지 토큰과 사용자 JWT는 `Authorization`에 사용할 수 없습니다. HTTP에서는 캔버스 비밀번호를 별도로 전달하지 않습니다.
 
 ## 도구와 권한
 

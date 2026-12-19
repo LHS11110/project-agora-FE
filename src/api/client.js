@@ -50,9 +50,10 @@ export async function api(path, options = {}) {
   }
 }
 
-async function sendApi(path, { method = 'GET', body, token, headers = {}, signal, requireCanvasTransport, canContinue, onUploadProgress } = {}) {
+async function sendApi(path, { method = 'GET', body, token, headers = {}, signal, requireCanvasTransport, direct, canContinue, onUploadProgress } = {}) {
   if (signal?.aborted) throw new DOMException('The request was aborted', 'AbortError');
-  const routed=canvasApiRequest(apiUrl(path),{method,body,token,headers,signal,canContinue,onUploadProgress});
+  // Requests relayed by the canvas socket reach the server without this login's token.
+  const routed=direct?null:canvasApiRequest(apiUrl(path),{method,body,token,headers,signal,canContinue,onUploadProgress});
   if(routed){try{return await routed;}catch(error){
     if (error.name === 'AbortError') throw error;
     throw new ApiError(error.message,error.status,error.code,error.payload);

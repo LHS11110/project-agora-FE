@@ -11,16 +11,23 @@ import {CaptureHostContext} from '../gpuObjects/CaptureHostContext.js';
 import {contentSource} from './contentPresentation.js';
 import {GpuShellContext} from '../gpuObjects/GpuShellContext.js';
 const never=()=>()=>{};
-const HtmlObject=memo(function HtmlObject({id,value,editing,selected=false,onChange,onUndo,onSave,onStopEditing,onStartEditing}){
+const HtmlObject=memo(function HtmlObject({id,item,value,editing,selected=false,onChange,onUndo,onSave,onStopEditing,onStartEditing}){
  useUiLocale();
  const assets=useWebAssets(id);
+ const noAssets=hasNoAssets(assets);
  // A page that only shows something is captured for the GPU from a frame that can be read
  // (staticHtml.js). In use, or without a GPU, it is the live frame as ever.
  const capturing=useContext(CaptureHostContext),shell=useContext(GpuShellContext);
- const store=shell?.gpuStore,isRefused=()=>{const item=store?.failed.get(String(id));return Boolean(item)&&contentSource(item)===value;};
+ const store=shell?.gpuStore,isRefused=()=>{const failed=store?.failed.get(String(id));return Boolean(failed)&&(item?failed===item:contentSource(failed)===value);};
+ // Recover when external CSS/JS/value wires are disconnected after an earlier failed capture.
+ const hadAssets=useRef(!noAssets);
+ useEffect(()=>{
+  if(hadAssets.current&&noAssets&&isStaticHtml(value))store?.invalidate?.(id);
+  hadAssets.current=!noAssets;
+ },[id,noAssets,store,value]);
  // It could not be captured as it is (it scrolls): shown to be used.
  const refused=useSyncExternalStore(store?.subscribe||never,isRefused,isRefused);
- const still=(capturing||Boolean(store?.enabled)&&!selected&&!editing&&!refused)&&hasNoAssets(assets)&&isStaticHtml(value);
+ const still=(capturing||Boolean(store?.enabled)&&!selected&&!editing&&!refused)&&noAssets&&isStaticHtml(value);
  const codeRevision=JSON.stringify([assets.css,assets.js]);
  const frame=useRef(null),current=useRef(assets);current.current=assets;
  const preview=useMemo(()=>htmlPreviewDocument(value,assets),[value,codeRevision]);

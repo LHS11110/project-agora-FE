@@ -16,7 +16,7 @@ export function isUnexpiredJwt(token) {
 }
 
 // Only the signed, user/canvas-scoped grant is remembered, never the password.
-// Its original server expiration is preserved across tabs and reconnects.
+// The server replaces it on every entry, so always read the newest one just before use.
 export function readCanvasPasswordGrant(key) {
   for (const name of ['localStorage', 'sessionStorage']) {
     try {

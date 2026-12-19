@@ -74,3 +74,9 @@ test('a replaced or stopped socket never sends a refresh', async () => {
   h.refresh.handle({ type: 'auth_refreshed', expires_in_ms: 300000 });
   assert.deepEqual(h.pending(), []);
 });
+
+test('longer tokens are renewed further ahead because hidden tabs run timers late', () => {
+  const h = harness();
+  h.refresh.handle({ type: 'auth_refreshed', expires_in_ms: 3600000 });
+  assert.deepEqual(h.pending(), [3600000 - 300000]);
+});

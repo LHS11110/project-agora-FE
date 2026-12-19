@@ -1,161 +1,249 @@
+import { useId, useMemo } from 'react';
 import { ui } from '../../i18n/locale.js';
 import { useUiLocale } from '../../i18n/useUiLocale.js';
+import {
+  STRUCTURE_SHAPE_LABELS,
+  buildStructureGraph,
+  chamferPoints,
+  diamondPoints,
+  hexagonPoints,
+} from './structureGraphModel.js';
 
-function HeapTreeSvg({ items = [], isMin = true }) {
-  const capped = items.slice(0, 15);
-  if (!capped.length) {
-    return <div className="cv-empty-inline">{ui('비어 있음')}</div>;
+const EDGE_MARKER_ROLES = ['rail', 'next', 'prev', 'hash', 'tree', 'active', 'dashed', 'immutable', 'new'];
+
+/** Computes the midpoint of an SVG straight or quadratic bezier path for optional micro-labels (e.g. L/R). */
+function edgeLabelPos(d) {
+  const qMatch = /^M([-\d.]+),([-\d.]+)\s+Q([-\d.]+),([-\d.]+)\s+([-\d.]+),([-\d.]+)/.exec(d || '');
+  if (qMatch) {
+    const [, x1, y1, cx, cy, x2, y2] = qMatch.map(Number);
+    return { x: 0.25 * x1 + 0.5 * cx + 0.25 * x2, y: 0.25 * y1 + 0.5 * cy + 0.25 * y2 };
   }
-  const width = 320;
-  const levels = Math.floor(Math.log2(capped.length)) + 1;
-  const rowH = 44;
-  const height = Math.max(66, levels * rowH + 18);
+  const lMatch = /^M([-\d.]+),([-\d.]+)\s+L([-\d.]+),([-\d.]+)/.exec(d || '');
+  if (lMatch) {
+    const [, x1, y1, x2, y2] = lMatch.map(Number);
+    return { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
+  }
+  return null;
+}
 
-  const posOf = idx => {
-    const level = Math.floor(Math.log2(idx + 1));
-    const levelStart = (1 << level) - 1;
-    const offset = idx - levelStart;
-    const countInLevel = 1 << level;
-    const x = ((offset + 0.5) / countInLevel) * (width - 28) + 14;
-    const y = level * rowH + 22;
-    return { x, y };
-  };
+/** Renders the geometry of a single graph node based on its semantic shape. */
+function NodeShape({ node }) {
+  const w = node.w ?? 48;
+  const h = node.h ?? 30;
+  if (node.shape === 'hexagon') {
+    return <polygon points={hexagonPoints(node.rx ?? 20, node.ry ?? 16)} className="cv-gshape" />;
+  }
+  if (node.shape === 'diamond') {
+    return <polygon points={diamondPoints(node.rx ?? 22, node.ry ?? 14)} className="cv-gshape" />;
+  }
+  if (node.shape === 'chamfer') {
+    return <polygon points={chamferPoints(w / 2, h / 2, 6)} className="cv-gshape" />;
+  }
+  if (node.shape === 'circle') {
+    return <circle r={node.r ?? 15} className="cv-gshape" />;
+  }
+  if (node.shape === 'capsule') {
+    return <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={h / 2} ry={h / 2} className="cv-gshape" />;
+  }
+  if (node.shape === 'split-box') {
+    const ptrW = 14;
+    const hw = w / 2;
+    const hh = h / 2;
+    return (
+      <g>
+        <rect x={-hw} y={-hh} width={w} height={h} rx="6" className="cv-gshape" />
+        {node.doubly && (
+          <>
+            <line x1={-hw + ptrW} y1={-hh} x2={-hw + ptrW} y2={hh} className="cv-gshape-divider" />
+            {node.hasPrev ? (
+              <circle cx={-hw + ptrW / 2} cy={0} r="2.6" className="cv-gptr-dot" />
+            ) : (
+              <text x={-hw + ptrW / 2} y={0} textAnchor="middle" dominantBaseline="central" className="cv-gptr-null">×</text>
+            )}
+          </>
+        )}
+        <line x1={hw - ptrW} y1={-hh} x2={hw - ptrW} y2={hh} className="cv-gshape-divider" />
+        {node.hasNext ? (
+          <circle cx={hw - ptrW / 2} cy={0} r="2.6" className="cv-gptr-dot" />
+        ) : (
+          <text x={hw - ptrW / 2} y={0} textAnchor="middle" dominantBaseline="central" className="cv-gptr-null">×</text>
+        )}
+      </g>
+    );
+  }
+  return <rect x={-w / 2} y={-h / 2} width={w} height={h} rx="6" className="cv-gshape" />;
+}
+
+function StructureGraphSvg({ graph, kind, label, stepKey }) {
+  const rawUid = useId();
+  const uid = rawUid.replace(/[^a-zA-Z0-9_-]/g, '');
+
+  const isStack = kind === 'stack';
 
   return (
-    <div className="cv-heap-wrap">
-      <svg className="cv-svg-diagram" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={ui(isMin ? '최소 힙 트리' : '최대 힙 트리')}>
-        {capped.map((_, idx) => {
-          if (idx === 0) return null;
-          const parent = posOf((idx - 1) >> 1);
-          const child = posOf(idx);
-          return <line key={`e-${idx}`} x1={parent.x} y1={parent.y} x2={child.x} y2={child.y} className="cv-svg-edge" />;
-        })}
-        {capped.map((val, idx) => {
-          const { x, y } = posOf(idx);
+    <svg
+      className="cv-struct-graph-svg"
+      viewBox={`0 0 ${graph.width} ${graph.height}`}
+      role="img"
+      aria-label={label}
+    >
+      <defs>
+        {EDGE_MARKER_ROLES.map(role => (
+          <marker
+            key={role}
+            id={`cv-${uid}-arr-${role}`}
+            viewBox="0 0 8 8"
+            refX="7"
+            refY="4"
+            markerWidth="6.5"
+            markerHeight="6.5"
+            orient="auto"
+            markerUnits="userSpaceOnUse"
+          >
+            <path d="M0.6,1.1 L7.2,4 L0.6,6.9 L2.1,4 Z" className={`cv-garrow is-${role}`} />
+          </marker>
+        ))}
+      </defs>
+
+      {graph.guides.map(guide => (
+        <path key={guide.id} d={guide.d} className={`cv-gguide is-${guide.kind}`} />
+      ))}
+
+      <g className="cv-gedges">
+        {graph.edges.map(edge => {
+          const isNewEdge = stepKey > 0 && edge.state === 'new';
+          const markerRole = isNewEdge ? 'new' : (EDGE_MARKER_ROLES.includes(edge.style) ? edge.style : 'rail');
+          const lblPos = edge.label ? edgeLabelPos(edge.d) : null;
           return (
-            <g key={`n-${idx}`} transform={`translate(${x}, ${y})`}>
-              <circle r="14" className={`cv-svg-node${idx === 0 ? ' is-root' : ''}`} />
-              <text textAnchor="middle" dominantBaseline="central" className="cv-svg-node-text">
-                {String(val).slice(0, 5)}
-              </text>
+            <g
+              key={isNewEdge ? `${stepKey}:${edge.id}` : edge.id}
+              className={`cv-gedge-group${isNewEdge ? ' is-new' : ''}`}
+            >
+              <path
+                d={edge.d}
+                pathLength={isNewEdge ? 1 : undefined}
+                className={`cv-gedge is-${edge.style || 'rail'}${isNewEdge ? ' is-new' : ''}`}
+                markerEnd={edge.arrow ? `url(#cv-${uid}-arr-${markerRole})` : undefined}
+              />
+              {lblPos && (
+                <text
+                  x={lblPos.x}
+                  y={lblPos.y - 3}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  className="cv-gedge-label"
+                >
+                  {edge.label}
+                </text>
+              )}
             </g>
           );
         })}
-      </svg>
-      <div className="cv-heap-array-strip">
-        <span className="cv-strip-tag">{isMin ? 'MIN' : 'MAX'}</span>
-        {capped.map((val, idx) => (
-          <span key={idx} className={`cv-mini-cell${idx === 0 ? ' is-accent' : ''}`}>
-            <small>{idx}</small>
-            <b>{val}</b>
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
+      </g>
 
-function BinaryTreeSvg({ root }) {
-  if (!root) return <div className="cv-empty-inline">{ui('비어 있음')}</div>;
-  const nodes = [];
-  const edges = [];
-  const width = 320;
-  const walk = (node, depth, minX, maxX) => {
-    if (!node || depth > 4) return null;
-    const x = (minX + maxX) / 2;
-    const y = depth * 44 + 22;
-    const me = { x, y, value: node.value, addr: node.addr, isRoot: depth === 0 };
-    nodes.push(me);
-    if (node.left) {
-      const child = walk(node.left, depth + 1, minX, x);
-      if (child) edges.push({ x1: x, y1: y, x2: child.x, y2: child.y });
-    }
-    if (node.right) {
-      const child = walk(node.right, depth + 1, x, maxX);
-      if (child) edges.push({ x1: x, y1: y, x2: child.x, y2: child.y });
-    }
-    return me;
-  };
-  walk(root, 0, 14, width - 14);
-  const maxY = nodes.reduce((m, n) => Math.max(m, n.y), 22);
+      <g className="cv-gnodes">
+        {graph.nodes.map(node => {
+          const activeState = stepKey > 0 && node.state && node.state !== 'same' ? node.state : 'same';
+          const shouldReplay = activeState === 'new' || activeState === 'changed' || activeState === 'moved';
+          const halfH = node.shape === 'hexagon' || node.shape === 'diamond'
+            ? (node.ry ?? 16)
+            : node.shape === 'circle'
+              ? (node.r ?? 15)
+              : (node.h ?? 30) / 2;
+          const textX = node.shape === 'split-box' && !node.doubly ? -7 : 0;
+          const isCompactPointer = node.role === 'pointer' || node.role === 'pointer-alt' || node.role === 'null' || node.role === 'bucket';
+          const tooltipText = node.prevValue !== undefined
+            ? `${node.fullLabel ?? node.label} (${node.prevValue} → ${node.fullLabel ?? node.label})`
+            : (node.fullLabel ?? node.label);
 
-  return (
-    <svg className="cv-svg-diagram" viewBox={`0 0 ${width} ${maxY + 28}`} role="img" aria-label={ui('이진 트리 시각화')}>
-      {edges.map((e, i) => <line key={i} x1={e.x1} y1={e.y1} x2={e.x2} y2={e.y2} className="cv-svg-edge" />)}
-      {nodes.map((n, i) => (
-        <g key={i} transform={`translate(${n.x}, ${n.y})`}>
-          <circle r="14" className={`cv-svg-node${n.isRoot ? ' is-root' : ''}`} />
-          <text textAnchor="middle" dominantBaseline="central" className="cv-svg-node-text">
-            {String(n.value).slice(0, 5)}
-          </text>
-        </g>
-      ))}
+          return (
+            <g
+              key={node.id}
+              className={`cv-gnode is-role-${node.role || 'cell'} is-state-${activeState}${node.isCapacity ? ' is-capacity' : ''}`}
+              style={{ transform: `translate(${node.x}px, ${node.y}px)` }}
+            >
+              <title>{tooltipText}</title>
+              <g
+                key={shouldReplay ? `${stepKey}:${activeState}` : 'static'}
+                className={`cv-gnode-inner${shouldReplay ? ` is-anim-${activeState}` : ''}`}
+              >
+                <NodeShape node={node} />
+                <text
+                  x={textX}
+                  y={0}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  className={`cv-gnode-text${isCompactPointer ? ' is-compact' : ''}`}
+                >
+                  {node.label}
+                </text>
+              </g>
+              {node.subLabel && (
+                isStack ? (
+                  <text
+                    x={(node.w ?? 112) / 2 + 18}
+                    y={0}
+                    textAnchor="start"
+                    dominantBaseline="central"
+                    className="cv-gnode-sub"
+                  >
+                    {node.subLabel}
+                  </text>
+                ) : (
+                  <text
+                    x={0}
+                    y={halfH + 9.5}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    className="cv-gnode-sub"
+                  >
+                    {node.subLabel}
+                  </text>
+                )
+              )}
+            </g>
+          );
+        })}
+      </g>
     </svg>
   );
 }
 
-function GraphSvg({ graph }) {
-  const nodes = (graph?.nodes || []).slice(0, 12);
-  const edges = graph?.edges || [];
-  if (!nodes.length) return <div className="cv-empty-inline">{ui('비어 있음')}</div>;
-  const width = 320;
-  const height = 148;
-  const cx = width / 2;
-  const cy = height / 2;
-  const rx = 114;
-  const ry = 48;
-  const coords = new Map();
-  nodes.forEach((label, idx) => {
-    const angle = (idx / nodes.length) * Math.PI * 2 - Math.PI / 2;
-    coords.set(label, { x: cx + Math.cos(angle) * rx, y: cy + Math.sin(angle) * ry });
-  });
-
-  return (
-    <svg className="cv-svg-diagram" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={ui('그래프 시각화')}>
-      {edges.map((edge, idx) => {
-        const a = coords.get(edge.from);
-        const b = coords.get(edge.to);
-        if (!a || !b) return null;
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const dist = Math.hypot(dx, dy) || 1;
-        const x1 = a.x + (dx / dist) * 14;
-        const y1 = a.y + (dy / dist) * 14;
-        const x2 = b.x - (dx / dist) * 16;
-        const y2 = b.y - (dy / dist) * 16;
-        return (
-          <g key={idx}>
-            <line x1={x1} y1={y1} x2={x2} y2={y2} className="cv-svg-edge" />
-            <circle cx={x2} cy={y2} r="2.6" className="cv-svg-arrow-dot" />
-          </g>
-        );
-      })}
-      {nodes.map((label, idx) => {
-        const { x, y } = coords.get(label);
-        return (
-          <g key={label} transform={`translate(${x}, ${y})`}>
-            <circle r="13" className={`cv-svg-node${idx === 0 ? ' is-root' : ''}`} />
-            <text textAnchor="middle" dominantBaseline="central" className="cv-svg-node-text">
-              {String(label).slice(0, 4)}
-            </text>
-          </g>
-        );
-      })}
-    </svg>
+function StructureCard({ structure, prevStructures, stepKey }) {
+  const { name, addr, kind, typeLabel, items = [], size, capacity } = structure;
+  const graph = useMemo(
+    () => buildStructureGraph(structure, prevStructures),
+    [structure, prevStructures],
   );
-}
-
-function StructureCard({ structure }) {
-  const { name, addr, kind, typeLabel, items = [], entries = [], nodes = [], size, capacity, doubly, graph, tree } = structure;
+  const { diff } = graph;
+  const shapeLabel = STRUCTURE_SHAPE_LABELS[kind] || kind;
+  const showDiff = stepKey > 0;
+  const isHeap = kind === 'min-heap' || kind === 'max-heap';
 
   return (
-    <article className="cv-struct-card" data-struct-kind={kind}>
+    <article
+      className={`cv-struct-card${showDiff && diff.isNewStructure ? ' is-fresh-struct' : ''}`}
+      data-struct-kind={kind}
+    >
       <header className="cv-struct-head">
         <div className="cv-struct-title-row">
           <strong className="cv-struct-name">{name}</strong>
           <span className="cv-type-pill">{typeLabel || kind}</span>
+          <span className="cv-shape-badge">{ui(shapeLabel)}</span>
         </div>
         <div className="cv-struct-meta">
+          {showDiff && diff.isNewStructure && (
+            <span className="cv-diff-chip is-add">{ui('새 구조')}</span>
+          )}
+          {showDiff && !diff.isNewStructure && diff.addedCount > 0 && (
+            <span className="cv-diff-chip is-add">+{diff.addedCount}</span>
+          )}
+          {showDiff && !diff.isNewStructure && diff.changedCount > 0 && (
+            <span className="cv-diff-chip is-change">~{diff.changedCount}</span>
+          )}
+          {showDiff && !diff.isNewStructure && diff.removedCount > 0 && (
+            <span className="cv-diff-chip is-remove">−{diff.removedCount}</span>
+          )}
           {size !== undefined && (
             <span className="cv-meta-pill">
               {capacity !== undefined ? `len ${size} / cap ${capacity}` : `size ${size}`}
@@ -166,109 +254,43 @@ function StructureCard({ structure }) {
       </header>
 
       <div className="cv-struct-body">
-        {(kind === 'list' || kind === 'vector' || kind === 'array' || kind === 'tuple') && (
-          <div className="cv-array-strip">
-            {items.length === 0 && <div className="cv-empty-inline">{ui('비어 있음')}</div>}
-            {items.slice(0, 20).map((val, idx) => (
-              <div key={idx} className="cv-array-cell">
-                <span className="cv-cell-idx">[{idx}]</span>
-                <span className="cv-cell-val">{val}</span>
-              </div>
+        {graph.empty ? (
+          <div className="cv-empty-inline">{ui('비어 있음')}</div>
+        ) : (
+          <div className="cv-struct-graph-wrap">
+            <StructureGraphSvg
+              graph={graph}
+              kind={kind}
+              label={`${name} · ${ui(shapeLabel)}`}
+              stepKey={stepKey}
+            />
+          </div>
+        )}
+
+        {isHeap && items.length > 0 && (
+          <div className="cv-heap-array-strip">
+            <span className="cv-strip-tag">{kind === 'min-heap' ? 'MIN' : 'MAX'}</span>
+            {items.slice(0, 15).map((val, idx) => {
+              const st = showDiff ? (diff.itemStates[idx]?.state || 'same') : 'same';
+              return (
+                <span
+                  key={idx}
+                  className={`cv-mini-cell${idx === 0 ? ' is-accent' : ''}${st !== 'same' ? ` is-state-${st}` : ''}`}
+                >
+                  <small>{idx}</small>
+                  <b>{val}</b>
+                </span>
+              );
+            })}
+          </div>
+        )}
+
+        {showDiff && !diff.isNewStructure && diff.removedValues.length > 0 && (
+          <div className="cv-removed-strip" key={`${stepKey}:removed`}>
+            <span className="cv-removed-label">{ui('제거됨')}</span>
+            {diff.removedValues.map((val, idx) => (
+              <code key={idx} className="cv-removed-pill">− {val}</code>
             ))}
-            {capacity !== undefined && capacity > items.length && Array.from({ length: Math.min(4, capacity - items.length) }).map((_, i) => (
-              <div key={`cap-${i}`} className="cv-array-cell is-capacity">
-                <span className="cv-cell-idx">[{items.length + i}]</span>
-                <span className="cv-cell-val">·</span>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {kind === 'stack' && (
-          <div className="cv-stack-col">
-            {items.length === 0 ? (
-              <div className="cv-empty-inline">{ui('빈 스택')}</div>
-            ) : (
-              [...items].reverse().slice(0, 12).map((val, idx) => (
-                <div key={idx} className={`cv-stack-slot${idx === 0 ? ' is-top' : ''}`}>
-                  {idx === 0 && <span className="cv-ptr-badge">TOP</span>}
-                  <span>{val}</span>
-                </div>
-              ))
-            )}
-          </div>
-        )}
-
-        {(kind === 'queue' || kind === 'deque') && (
-          <div className="cv-queue-strip">
-            <span className="cv-ptr-badge">FRONT</span>
-            {items.length === 0 ? (
-              <div className="cv-empty-inline">{ui('비어 있음')}</div>
-            ) : (
-              items.slice(0, 14).map((val, idx) => (
-                <div key={idx} className="cv-queue-node">
-                  <span>{val}</span>
-                  {idx < items.length - 1 && <span className="cv-arrow-glyph">{kind === 'deque' ? '⇄' : '→'}</span>}
-                </div>
-              ))
-            )}
-            <span className="cv-ptr-badge is-back">BACK</span>
-          </div>
-        )}
-
-        {(kind === 'min-heap' || kind === 'max-heap') && (
-          <HeapTreeSvg items={items} isMin={kind === 'min-heap'} />
-        )}
-
-        {kind === 'linked-list' && (
-          <div className="cv-linked-strip">
-            <span className="cv-ptr-badge">HEAD</span>
-            {nodes.length === 0 ? (
-              <span className="cv-null-pill">NULL</span>
-            ) : (
-              nodes.slice(0, 10).map((node, idx) => (
-                <div key={node.addr || idx} className="cv-ll-segment">
-                  <div className="cv-ll-node">
-                    {doubly && <span className="cv-ll-ptr">{node.hasPrev ? '◀' : '∅'}</span>}
-                    <span className="cv-ll-val">{node.value}</span>
-                    <span className="cv-ll-ptr">{node.nextAddr ? '▶' : '∅'}</span>
-                  </div>
-                  <span className="cv-arrow-glyph">{doubly && idx < nodes.length - 1 ? '⇄' : '→'}</span>
-                </div>
-              ))
-            )}
-            {nodes.length > 0 && <span className="cv-null-pill">NULL</span>}
-          </div>
-        )}
-
-        {kind === 'tree' && <BinaryTreeSvg root={tree} />}
-
-        {kind === 'graph' && <GraphSvg graph={graph} />}
-
-        {kind === 'set' && (
-          <div className="cv-set-chips">
-            {items.length === 0 ? (
-              <div className="cv-empty-inline">{ui('빈 집합')}</div>
-            ) : (
-              items.slice(0, 24).map((val, idx) => <span key={idx} className="cv-set-chip">{val}</span>)
-            )}
-          </div>
-        )}
-
-        {(kind === 'dict' || kind === 'hash-map' || kind === 'tree-map') && (
-          <div className="cv-map-list">
-            {entries.length === 0 ? (
-              <div className="cv-empty-inline">{ui('빈 맵')}</div>
-            ) : (
-              entries.slice(0, 16).map((entry, idx) => (
-                <div key={idx} className="cv-map-row">
-                  {entry.bucket !== undefined && <span className="cv-bucket-tag">B{entry.bucket}</span>}
-                  <span className="cv-map-key">{entry.key}</span>
-                  <span className="cv-arrow-glyph">→</span>
-                  <span className="cv-map-val">{entry.value}</span>
-                </div>
-              ))
-            )}
           </div>
         )}
       </div>
@@ -276,20 +298,33 @@ function StructureCard({ structure }) {
   );
 }
 
-export default function DataStructureView({ structures = [] }) {
+export default function DataStructureView({ structures = [], prevStructures = [], stepKey = 0 }) {
   useUiLocale();
   if (!structures.length) {
     return (
       <div className="cv-empty-panel">
         <p>{ui('이 실행 단계에서 인식된 표준 라이브러리 자료구조가 아직 없습니다.')}</p>
-        <small>{ui('Python(list·deque·heapq·dict·set), C++ STL(vector·stack·queue·priority_queue·map·list), Java JCF(ArrayList·LinkedList·PriorityQueue·HashMap·TreeMap)를 자동 인식합니다.')}</small>
+        <small>{ui('Python(list·deque·heapq·dict·set), C++ STL(vector·stack·queue·priority_queue·map·list), Rust(Vec·VecDeque·BinaryHeap·HashMap·BTreeMap·HashSet·BTreeSet), Java JCF(ArrayList·LinkedList·PriorityQueue·HashMap·TreeMap)를 자동 인식합니다.')}</small>
       </div>
     );
   }
   return (
     <div className="cv-structures-grid">
+      {stepKey > 0 && (
+        <div className="cv-graph-legend" aria-label={ui('단계 변화 범례')}>
+          <span className="cv-legend-item is-add"><i />{ui('값 추가')}</span>
+          <span className="cv-legend-item is-change"><i />{ui('값 변경')}</span>
+          <span className="cv-legend-item is-move"><i />{ui('위치 이동')}</span>
+          <span className="cv-legend-item is-remove"><i />{ui('값 제거')}</span>
+        </div>
+      )}
       {structures.map((structure, idx) => (
-        <StructureCard key={`${structure.name}-${structure.addr || idx}`} structure={structure} />
+        <StructureCard
+          key={`${structure.name}-${structure.kind}-${structure.addr || idx}`}
+          structure={structure}
+          prevStructures={prevStructures}
+          stepKey={stepKey}
+        />
       ))}
     </div>
   );

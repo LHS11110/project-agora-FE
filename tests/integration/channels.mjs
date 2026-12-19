@@ -9,7 +9,7 @@ assert.match(await p.getByRole('textbox',{name:'채팅 메시지 입력'}).getAt
 await channelButton(chat,'디자인 팀').hover();await chat.getByRole('button',{name:'이름 변경: 디자인 팀'}).click();await chat.getByRole('textbox').fill('디자인');await chat.getByRole('textbox').press('Enter');
 await channelButton(chat,'디자인').waitFor();
 await channelButton(chat,'일반').click();assert.equal(await p.evaluate(()=>window.channelFixture.active),'general');
-await p.getByRole('tab',{name:'통화'}).click();const vc=p.getByRole('navigation',{name:'채팅 · 통화'});
+const vc=chat;
 await vc.getByText('Kim#1').waitFor();
 await vc.getByRole('button',{name:'채널 추가',exact:true}).click();await vc.getByRole('radio',{name:'음성 채널'}).click();await vc.getByRole('textbox').fill('회의');await vc.getByRole('button',{name:'추가',exact:true}).click();
 await channelButton(vc,'회의').click();

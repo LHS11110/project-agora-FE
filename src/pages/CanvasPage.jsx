@@ -937,7 +937,6 @@ function CanvasWorkspace() {
   }, []);
   const passwordPrompt = useCanvasPasswordPrompt();
   const voice = useCanvasVoiceCall(canvasId, sendRtcRaw, user?.email || user?.user_id || `${user?.nickname}#${user?.tag_number}`);
-  const [communicationTab, setCommunicationTab] = useState('chat');
   const requestChatHistory = useCallback((toSequence, aroundSequence) => {
     if (chatHistoryRequestRef.current) return false;
     const requestId = createId();
@@ -1138,8 +1137,7 @@ function CanvasWorkspace() {
     if (!hostSessionRef.current.editable) return false;
     const changes = {}, removed = [];
     for (const { id, payload } of frame) if (payload.type === 'item_delete') removed.push(id); else if (payload.type === 'item_update') changes[id] = payload.item;
-    patchItems(changes, removed);
-    return true;
+    return patchItems(changes, removed) !== false;
   }, [patchItems]);
   const updateTableItem = useCallback((id, update) => {
     const key = String(id);
@@ -2408,9 +2406,13 @@ function CanvasWorkspace() {
     const stopUndoGestureRef = useRef(cancelStageGesture);
     stopUndoGestureRef.current = cancelStageGesture;
     const undoCanvas = useCallback((options) => {
-      if (watchingRef.current) return false;
+      if (watchingRef.current || dragRef.current) return false;
       // Finish and flush live ink first; otherwise the next pointer frame can
       // recreate a stroke that Ctrl+Z has just removed.
+      if (drawingSessionRef.current?.pendingTouchStart) {
+        stopUndoGestureRef.current({});
+        return false;
+      }
       if (drawingRef.current || eraserRef.current) stopUndoGestureRef.current({});
       strokeSaveFlushRef.current?.({ force: true });
       return undo(options);
@@ -2726,10 +2728,10 @@ function CanvasWorkspace() {
       };
       const onUndo = event => {
         if (activeServiceRef.current !== 'canvas') return;
-        if (event.isComposing || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'z') return;
+        if (event.isComposing || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || (event.code !== 'KeyZ' && event.key.toLowerCase() !== 'z')) return;
         const id = editingTarget(event);
         if (id !== null) { event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) undo({ itemId: id, textOnly: true }); return; }
-        if (editingIdRef.current != null || dragRef.current || event.target.closest?.('input,textarea,select,[contenteditable="true"],.monaco-editor,.canvas-ide-object,.canvas-agent-rules-object,.canvas-code-viz-object,.graph-editor-dock,[role="dialog"],.canvas-management-dialog,.canvas-as-code-overlay')) return;
+        if (editingIdRef.current != null || dragRef.current || event.target.closest?.('input,textarea,select,[contenteditable="true"],.monaco-editor,.canvas-ide-object,.canvas-agent-rules-object,.canvas-code-viz-object,.graph-editor-dock,#canvas-communication-panel,.canvas-chat-panel,.object-comments-panel,[role="dialog"],.canvas-management-dialog,.canvas-as-code-overlay')) return;
         event.preventDefault(); if (!event.repeat) undoCanvas();
       };
       const onNativeUndo = event => {
@@ -3206,7 +3208,6 @@ function CanvasWorkspace() {
       if (note.objectId && chatChannelRef.current.isChannel(note.objectId)) {
         const chat = panelLayout.handle('chat');
         if (chat.collapsed) chat.onToggle();
-        setCommunicationTab('chat');
         selectChatChannel(note.objectId);
         setChatHighlight(note.id);
         requestedChatMention.current = null;
@@ -3215,7 +3216,6 @@ function CanvasWorkspace() {
       else {
         const chat = panelLayout.handle('chat');
         if (chat.collapsed) chat.onToggle();
-        setCommunicationTab('chat');
         setChatHighlight(note.id);
         requestedChatMention.current = null;
         setChatJumpNote(note);
@@ -3375,7 +3375,6 @@ function CanvasWorkspace() {
       updateNewConnectorHead: (...args) => updateNewConnectorHead(...args),
       updateNewShapeArrowHead: (...args) => updateNewShapeArrowHead(...args),
       updateShapeArrowBend: (...args) => updateShapeArrowBend(...args),
-      onChatTabChange: (...args) => setCommunicationTab(...args),
       loadOlderMessages: (...args) => loadOlderMessages(...args),
       setMessage: (...args) => setMessage(...args),
       submitMessage: (...args) => submitMessage(...args),
@@ -3473,10 +3472,11 @@ function CanvasWorkspace() {
             <div className="canvas-title-group"><div className="canvas-title-copy"><h1 title={canvas?.canvas_name}>{canvas?.canvas_name || ui('캔버스 {id}', { id: canvasId })}</h1></div><WorkspaceServiceSwitcher activeService={activeService} onSelect={switchService} badges={serviceBadges} compact /></div>
             <div className="canvas-header-right"><div className="canvas-top-right"><LanguageSwitcher />
             {activeService === 'canvas' && connection === 'connected' && !error && <CanvasContextShare key={canvasId + '-' + user?.user_id}
-              {...{boardRef,itemsRef,selectedItemIds,selectionRef,pointerPosition,sendRaw}}
+              {...{canvasId,boardRef,itemsRef,selectedItemIds,selectionRef,pointerPosition,sendRaw}}
+              onOpenSettings={() => { setShowParticipants(false); setShowSettings(true); }}
               scale={camera.scale} hit={point => hitTestVector(spatialIndex, point, boardSize, camera.scale, vectorHitOrder, representationScale, drawnByGpu)?.id} />}
-            {!chrome.collapsed.info && <button type="button" className={`canvas-monitor-trigger${showMonitoring ? ' is-active' : ''}`} title={ui(showMonitoring ? '모니터링 닫기' : '모니터링')} aria-label={ui(showMonitoring ? '모니터링 닫기' : '모니터링')} aria-pressed={showMonitoring} onClick={toggleMonitoring}><Icon name="chart" size={16} /><span>{ui('모니터링')}</span></button>}{!chrome.collapsed.info && <button type="button" className={`canvas-voice-trigger${voice.state.active ? ' is-active' : ''}`} title={ui(voice.state.active ? '통화 중' : '음성 통화')} aria-label={ui(voice.state.active ? '통화 중' : '음성 통화')} aria-expanded={!panelLayout.handle('chat').collapsed && communicationTab === 'voice'} aria-controls="canvas-communication-panel" onClick={() => { const panel = panelLayout.handle('chat'); if (!panel.collapsed && communicationTab === 'voice') panel.onToggle(); else { setCommunicationTab('voice'); if (panel.collapsed) panel.onToggle(); } }}><Icon name="microphone" size={16} /><span>{ui(voice.state.active ? '통화 중' : '음성 통화')}</span>{voice.state.active && <i aria-hidden="true" />}</button>}<span className={`connection-pill ${connection}`} role="status" aria-live="polite" title={connection === 'connecting' ? ui("다시 연결하는 중입니다. 캔버스 편집은 계속할 수 있고 변경 사항은 연결 후 저장됩니다.") : connection === 'connected' ? ui("서버에 연결되어 변경 사항을 동기화하고 있습니다.") : ui("서버 연결이 해제되었습니다.")}><i />{connection === 'connected' ? ui("연결됨") : connection === 'connecting' ? ui("연결 중") : ui("연결 해제")}</span><CanvasPresenceStack watch={watch} participants={onlineParticipants} token={token} onManage={() => { setShowSettings(false); setShowParticipants(true); }} /><button className="button button-outline canvas-settings-button" onClick={() => { setShowParticipants(false); setShowSettings(true); }}><Icon name="settings" size={17} /><span>{ui("설정")}</span></button></div></div>
-          </div>{chrome.collapsed.info && <div className="canvas-folded-language"><LanguageSwitcher /><button type="button" className={`canvas-monitor-trigger${showMonitoring ? ' is-active' : ''}`} title={ui(showMonitoring ? '모니터링 닫기' : '모니터링')} aria-label={ui(showMonitoring ? '모니터링 닫기' : '모니터링')} aria-pressed={showMonitoring} onClick={toggleMonitoring}><Icon name="chart" size={16} /><span>{ui('모니터링')}</span></button><button type="button" className={`canvas-voice-trigger${voice.state.active ? ' is-active' : ''}`} aria-label={ui(voice.state.active ? '통화 중' : '음성 통화')} aria-expanded={!panelLayout.handle('chat').collapsed && communicationTab === 'voice'} aria-controls="canvas-communication-panel" onClick={() => { const panel = panelLayout.handle('chat'); if (!panel.collapsed && communicationTab === 'voice') panel.onToggle(); else { setCommunicationTab('voice'); if (panel.collapsed) panel.onToggle(); } }}><Icon name="microphone" size={16} />{voice.state.active && <i aria-hidden="true" />}</button></div>}
+            {!chrome.collapsed.info && <button type="button" className={`canvas-monitor-trigger${showMonitoring ? ' is-active' : ''}`} title={ui(showMonitoring ? '모니터링 닫기' : '모니터링')} aria-label={ui(showMonitoring ? '모니터링 닫기' : '모니터링')} aria-pressed={showMonitoring} onClick={toggleMonitoring}><Icon name="chart" size={16} /><span>{ui('모니터링')}</span></button>}{!chrome.collapsed.info && <button type="button" className={`canvas-voice-trigger${voice.state.active ? ' is-active' : ''}`} title={ui(voice.state.active ? '통화 중' : '음성 통화')} aria-label={ui(voice.state.active ? '통화 중' : '음성 통화')} aria-expanded={!panelLayout.handle('chat').collapsed} aria-controls="canvas-communication-panel" onClick={() => panelLayout.handle('chat').onToggle()}><Icon name="microphone" size={16} /><span>{ui(voice.state.active ? '통화 중' : '음성 통화')}</span>{voice.state.active && <i aria-hidden="true" />}</button>}<span className={`connection-pill ${connection}`} role="status" aria-live="polite" title={connection === 'connecting' ? ui("다시 연결하는 중입니다. 캔버스 편집은 계속할 수 있고 변경 사항은 연결 후 저장됩니다.") : connection === 'connected' ? ui("서버에 연결되어 변경 사항을 동기화하고 있습니다.") : ui("서버 연결이 해제되었습니다.")}><i />{connection === 'connected' ? ui("연결됨") : connection === 'connecting' ? ui("연결 중") : ui("연결 해제")}</span><CanvasPresenceStack watch={watch} participants={onlineParticipants} token={token} onManage={() => { setShowSettings(false); setShowParticipants(true); }} /><button className="button button-outline canvas-settings-button" onClick={() => { setShowParticipants(false); setShowSettings(true); }}><Icon name="settings" size={17} /><span>{ui("설정")}</span></button></div></div>
+          </div>{chrome.collapsed.info && <div className="canvas-folded-language"><LanguageSwitcher /><button type="button" className={`canvas-monitor-trigger${showMonitoring ? ' is-active' : ''}`} title={ui(showMonitoring ? '모니터링 닫기' : '모니터링')} aria-label={ui(showMonitoring ? '모니터링 닫기' : '모니터링')} aria-pressed={showMonitoring} onClick={toggleMonitoring}><Icon name="chart" size={16} /><span>{ui('모니터링')}</span></button><button type="button" className={`canvas-voice-trigger${voice.state.active ? ' is-active' : ''}`} aria-label={ui(voice.state.active ? '통화 중' : '음성 통화')} aria-expanded={!panelLayout.handle('chat').collapsed} aria-controls="canvas-communication-panel" onClick={() => panelLayout.handle('chat').onToggle()}><Icon name="microphone" size={16} />{voice.state.active && <i aria-hidden="true" />}</button></div>}
         </header>
         {error ? <div className="canvas-error-state"><div className="error-art"><Icon name="grid" size={30} /></div><span className="section-kicker">CANVAS CONNECTION</span><h1>{ui("캔버스를 열 수 없어요.")}</h1><p>{error}</p><div><button className="button button-dark" onClick={() => window.location.reload()}>{ui("다시 연결하기")}</button><Link className="button button-outline" to="/search">{ui("캔버스 목록")}</Link></div></div> : <div className="canvas-workspace resizable-workspace" inert={activeService !== 'canvas' ? '' : undefined} ref={panelLayout.ref} style={panelLayout.style}>
           <ResizablePanel {...toolsHandle}><CanvasToolPanel onOpenAnchors={uiActions.onOpenAnchors} activeTool={activeTool} onSelectTool={uiActions.onSelectTool} color={color} onColorChange={uiActions.onColorChange} onUploadPdf={uiActions.onUploadPdf} onUploadSheet={uiActions.onUploadSheet} onUploadImage={uiActions.onUploadImage} onUploadMedia={uiActions.onUploadMedia} favoriteColors={favoriteColors} onSaveFavorite={uiActions.onSaveFavorite} /></ResizablePanel>
@@ -3674,7 +3674,7 @@ function CanvasWorkspace() {
             updateShapeArrowBend: uiActions.updateShapeArrowBend,
             zoomSensitivity
           }} /></Suspense></ResizablePanel>
-          <ResizablePanel {...panelLayout.handle('chat')} title={ui('채팅 · 통화')} callActive={voice.state.active}><CanvasChatPanel user={user} token={token} voice={voice} tab={communicationTab} onTabChange={uiActions.onChatTabChange} canWrite={canUseCanvas(capabilities, 'write')} chatHistoryLoading={chatHistoryLoading} connection={connection} hasOlderMessages={hasOlderMessages} loadOlderMessages={uiActions.loadOlderMessages} message={message} messages={messages} setMessage={uiActions.setMessage} submitMessage={uiActions.submitMessage} chatMessageTotal={chatMessageTotal} participants={mentionParticipants} highlight={chatHighlight} onHighlightExpired={uiActions.onChatHighlightExpired} onHighlightVisible={uiActions.onChatHighlightVisible} channels={channelControls} onUploadChatMedia={uiActions.onUploadChatMedia} onOpenChannelService={() => switchService('channels')} /></ResizablePanel>
+          <ResizablePanel {...panelLayout.handle('chat')} title={ui('채팅 · 통화')} callActive={voice.state.active}><CanvasChatPanel user={user} token={token} voice={voice} canWrite={canUseCanvas(capabilities, 'write')} chatHistoryLoading={chatHistoryLoading} connection={connection} hasOlderMessages={hasOlderMessages} loadOlderMessages={uiActions.loadOlderMessages} message={message} messages={messages} setMessage={uiActions.setMessage} submitMessage={uiActions.submitMessage} chatMessageTotal={chatMessageTotal} participants={mentionParticipants} highlight={chatHighlight} onHighlightExpired={uiActions.onChatHighlightExpired} onHighlightVisible={uiActions.onChatHighlightVisible} channels={channelControls} onUploadChatMedia={uiActions.onUploadChatMedia} onOpenChannelService={() => switchService('channels')} /></ResizablePanel>
           {terminalOpenedRef.current && <Suspense fallback={null}><CanvasManagementTerminal
             open={showManagementTerminal}
             onClose={() => setShowManagementTerminal(false)}

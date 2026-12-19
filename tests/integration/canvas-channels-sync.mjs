@@ -31,7 +31,7 @@ const byName=name=>channelItems().find(([,v])=>v.name===name);
 const channelButton=(scope,name)=>scope.locator('.channel-select',{has:page.locator('.channel-name',{hasText:new RegExp('^'+name+'$')})});
 const until=async(check,label)=>{for(let i=0;i<100;i++){try{if(check())return;}catch{}await page.waitForTimeout(50);}assert.fail('server state: '+label);};
 const chat=page.getByRole('navigation',{name:'채팅 · 통화'});
-if(!await chat.isVisible().catch(()=>false)){await page.getByRole('button',{name:'음성 통화'}).first().click();await page.getByRole('tab',{name:'채팅'}).click();}
+if(!await chat.isVisible().catch(()=>false)){await page.getByRole('button',{name:'음성 통화'}).first().click();}
 await chat.waitFor();
 // Row actions appear on hover, as for a pointer user.
 const rowAction=async(scope,name,label)=>{await scope.locator('.channel-row',{has:page.locator('.channel-name',{hasText:new RegExp('^'+name+'$')})}).hover();await scope.getByRole('button',{name:label+': '+name}).click();};
@@ -79,7 +79,7 @@ if(process.env.AGORA_E2E_SCREENSHOT)await page.locator('#canvas-communication-pa
 
 // 5. Channels survive a reload (the server stored complete channel items).
 await page.reload();await page.waitForFunction(()=>window.frelogCanvas);
-if(!await chat.isVisible().catch(()=>false)){await page.getByRole('button',{name:'음성 통화'}).first().click();await page.getByRole('tab',{name:'채팅'}).click();}
+if(!await chat.isVisible().catch(()=>false)){await page.getByRole('button',{name:'음성 통화'}).first().click();}
 await channelButton(chat.locator(`[data-category-id="${categoryId}"]`),'디자인').waitFor();
 
 await channelButton(team,'팀 미팅').waitFor();
@@ -91,11 +91,11 @@ await rowAction(chat,'디자인','채널 삭제');
 await channelButton(chat,'디자인').waitFor({state:'detached'});await until(()=>!byName('디자인'),'channel removed');
 
 // 7. Voice channel: created, listed, and selectable.
-await page.getByRole('tab',{name:'통화',exact:true}).click();const voiceNav=page.getByRole('navigation',{name:'채팅 · 통화'});
+const voiceNav=page.getByRole('navigation',{name:'채팅 · 통화'});
 await voiceNav.getByRole('button',{name:'채널 추가',exact:true}).click();await voiceNav.getByRole('radio',{name:'음성 채널'}).click();await submit(voiceNav,'회의');
 await channelButton(voiceNav,'회의').waitFor();await until(()=>byName('회의')[1].channelType==='voice','voice channel');
 await channelButton(voiceNav,'회의').click();
-await page.waitForFunction(()=>[...document.querySelectorAll('.channel-list-voice .channel-row.is-active .channel-name')].some(n=>n.textContent==='회의'));
+await page.waitForFunction(()=>[...document.querySelectorAll('.channel-row.is-active .channel-name')].some(n=>n.textContent==='회의'));
 
 assert.deepEqual(errors,[]);console.log('PASS channels sync: text/category/voice create, rename, move, chat target, reload, delete');
 await context.close();}}finally{await browser.close();}

@@ -21,7 +21,7 @@ const authEndpoints = [
   ['GET', '/api/auth/oauth2/authorize/{provider}', '없음', 'Google·Naver·Kakao OAuth2 인증 시작 리디렉션. 완료 후 GET /api/auth/oauth2/session으로 로그인 또는 가입 이메일 확인 상태를 조회합니다.'],
   ['GET', '/api/auth/oauth2/session', '세션 쿠키', '소셜 로그인 리디렉션 완료 후 결과를 한 번만 꺼냅니다. 로그인 응답(accessToken, user) 또는 최초 가입 이메일 확인용 enrollmentToken을 반환하며, 세션이 없으면 401입니다.'],
   ['POST', '/api/auth/oauth2/email/request · /enrollment', '없음', '최초 소셜 가입 시 이메일 소유 확인 코드 발송 및 enrollmentToken 바인딩 가입 완료 처리.'],
-  ['GET · POST', '/api/irade/auth/orcid/status · /start · /callback · /link · /api/irade/auth/session · /me', '선택 Bearer', 'ORCID 사용 가능 여부 조회, 인증 시작·콜백, 일회성 세션 교환(POST /api/irade/auth/session), 로그인 사용자 계정 연동(/link)과 현재 ORCID 사용자 조회(/me).'],
+  ['GET · POST', '/api/auth/orcid/status · /start · /callback · /link · /session · /me', '선택 Bearer', 'ORCID 사용 가능 여부 조회, 인증 시작·콜백, 일회성 세션 교환(POST /api/auth/orcid/session), 로그인 사용자 계정 연동(/link)과 현재 ORCID 사용자 조회(/me).'],
 ];
 
 const securityAuthEndpoints = [
@@ -54,7 +54,7 @@ const canvasEndpoints = [
   ['PATCH', '/api/canvases/{canvasId}/description', 'Bearer JWT', '비활성 캔버스 설명 변경. JSON { description }; 성공 시 204.'],
   ['PATCH', '/api/canvases/{canvasId}/password', 'Bearer JWT', '비활성 캔버스 비밀번호 설정·해제. JSON { canvas_password }; 빈 값은 해제, 저장 전 해시화, 성공 시 204.'],
   ['POST · DELETE', '/api/canvases/{canvasId}/people', 'Bearer JWT', '참여자 추가(POST)·제외(DELETE). JSON { nickname, tag_number }; 성공 시 204. 활성 캔버스에는 WebSocket 설정을 사용합니다.'],
-  ['POST', '/api/canvases/{canvasId}/access', 'Bearer JWT', '접속 권한 확인. 보호된 캔버스는 JSON { password } 또는 최초 비밀번호 인증 후 4시간 동안 유효한 { canvas_password_token }을 받습니다. 토큰 재사용은 유효 기간을 연장하지 않습니다. { server_id, ws_port, canvas_access_token, canvas_password_token } 반환. 다른 캔버스에 활성 접속 중이면 409 CANVAS_003.'],
+  ['POST', '/api/canvases/{canvasId}/access', 'Bearer JWT', '접속 권한 확인. 보호된 캔버스는 JSON { password } 또는 이전 응답의 { canvas_password_token }을 받습니다. 접속할 때마다 새 토큰을 재발급하며 4시간 동안 사용하지 않으면 만료됩니다. { server_id, ws_port, canvas_access_token, canvas_password_token } 반환. 다른 캔버스에 활성 접속 중이면 409 CANVAS_003.'],
   ['DELETE', '/api/canvases/{canvasId}', 'Bearer JWT', '소유자 또는 관리자만 삭제할 수 있습니다. 활성 세션이 있으면 409, 성공은 204입니다.'],
 ];
 
@@ -71,13 +71,6 @@ const githubEndpoints = [
   ['POST', '/api/canvases/{canvasId}/github/bind', '캔버스 관리자', '원본 저장소·경로·기본 브랜치를 캔버스에 연결합니다.'],
   ['POST', '/api/canvases/{canvasId}/github/branches · /initialized', 'Bearer JWT', '브랜치별 전용 캔버스를 생성·조회하거나(/branches) 초기 객체 저장 완료 상태를 기록합니다(/initialized).'],
   ['POST', '/api/canvases/{canvasId}/github/permissions · /authorize', '관리자 · 참여자', '그룹별 GitHub 작업 권한(commit·push·pr·create_branch·switch_branch) 설정 및 실행 전 서버 권한 재검사.'],
-];
-
-const iradeWorkspaceEndpoints = [
-  ['GET · POST', '/api/irade/workspaces · /{id} · /{id}/preview', 'Bearer JWT', 'IRADE 워크스페이스 검색(쿼리 q, 최대 255자)·단건·프리뷰 조회와 생성(POST JSON { name, description? }, 201). 응답은 { workspaceId, name, description, visibility, imageUrl }입니다.'],
-  ['POST', '/api/irade/workspaces/{id}/access', 'Bearer JWT', '워크스페이스 접속 정보 발급. 캔버스 /access와 같은 비밀번호·토큰 규칙과 응답 형식을 사용합니다.'],
-  ['GET · PATCH · POST · DELETE', '/api/irade/workspaces/{id}/settings · /name · /description · /people · /image', 'Bearer JWT', '설정·참여자 조회, 이름·설명 변경, 참여자 추가·제외, 대표 이미지 업로드·조회. 캔버스 관리 API와 같은 권한 규칙을 따릅니다.'],
-  ['DELETE', '/api/irade/workspaces/{id}', 'Bearer JWT', '워크스페이스를 삭제합니다. 소유자 또는 관리자만 가능합니다.'],
 ];
 
 const internalEndpoints = [
@@ -102,7 +95,6 @@ const publicApiGroups = [
   { id: 'api-canvases', title: '캔버스 · 미디어 · PDF · 링크 미리보기', rows: canvasEndpoints },
   { id: 'api-runtime', title: '실행 환경 · 터미널 · 노트북', rows: runtimeEndpoints },
   { id: 'api-github', title: 'GitHub 브랜치 연동', rows: githubEndpoints },
-  { id: 'api-irade', title: 'IRADE 워크스페이스', rows: iradeWorkspaceEndpoints },
   { id: 'api-bots', title: '봇 참여자', rows: botEndpoints },
 ];
 
@@ -116,7 +108,7 @@ const internalApiGroups = [
 const sqlTables = [
   ['users', 'user_id · INT IDENTITY PK', 'email NVARCHAR(255) NOT NULL; password_hash NVARCHAR(255) NULL; nickname NVARCHAR(100) NOT NULL; tag_number INT NOT NULL DEFAULT 0; role NVARCHAR(20) NOT NULL DEFAULT ROLE_USER; status NVARCHAR(20) NOT NULL DEFAULT ACTIVE; oauth_provider NVARCHAR(50) NULL; oauth_id NVARCHAR(255) NULL; orcid NVARCHAR(32) NULL; password_changed_at DATETIME2 NULL; created_at/updated_at DATETIME2 NOT NULL', '사용자 계정·프로필. email과 (nickname, tag_number)는 고유하며 OAuth2/ORCID 연동을 지원합니다.'],
   ['user_sessions', 'user_id · INT PK/FK', 'user_id → users.user_id; cpp_server_id INT NULL; canvas_id INT NULL; is_accessed BIT NOT NULL DEFAULT 0; last_login_at/updated_at DATETIME2', '사용자별 현재 접속 상태. (canvas_id, is_accessed)와 cpp_server_id 인덱스를 가집니다.'],
-  ['canvas_info · workspace_info', 'canvas_id · INT IDENTITY PK', 'redis_id INT NULL → redis_server; cpp_server_id INT NULL → cpp_server; is_cached BIT NOT NULL DEFAULT 0; created_at/updated_at DATETIME2', '캔버스(및 워크스페이스)의 Redis/C++ 서버 배정과 캐시 상태를 관리합니다.'],
+  ['canvas_info', 'canvas_id · INT IDENTITY PK', 'redis_id INT NULL → redis_server; cpp_server_id INT NULL → cpp_server; is_cached BIT NOT NULL DEFAULT 0; created_at/updated_at DATETIME2', '캔버스의 Redis/C++ 서버 배정과 캐시 상태를 관리합니다.'],
   ['cpp_server · redis_server', 'server_id · redis_id PK', 'ip/port/ws_port VARCHAR NOT NULL; is_activated BIT NOT NULL DEFAULT 0; last_heartbeat_at DATETIME2', '활성 C++ 실시간 서버와 Redis Stack 서버 등록·상태를 관리합니다.'],
   ['user_mfa · auth_mfa_challenges', 'user_id · challenge_id PK', 'secret_encrypted; recovery_codes_hash; challenge_token_hash; expires_at DATETIME2', 'TOTP 2단계 인증 활성 정보와 일회성 로그인 챌린지 상태를 저장합니다.'],
   ['user_passkeys · auth_passkey_challenges', 'credential_id · challenge_id PK', 'user_id → users; public_key_cose VARBINARY; sign_count BIGINT; challenge_hash', 'WebAuthn FIDO2 패스키 공개키 자격 증명과 등록·로그인 챌린지를 저장합니다.'],
@@ -345,7 +337,7 @@ export default function DocsPage() {
           <div className="docs-role-grid docs-safety-grid"><div><span>IDENTITY</span><h3>{ui('공개 식별자는 닉네임 + 태그')}</h3><p>{ui('채팅·멘션·RTC 피어 이벤트에는 공개 닉네임과 태그 번호, 임시 peer 토큰을 사용하며 내부 user_id를 클라이언트에 노출하지 않습니다.')}</p></div><div><span>TERMINAL · MCP</span><h3>{ui('캔버스 내 실행과 MCP 관리')}</h3><p>{ui('코드·노트북·VM 제어와 MCP 기반 캔버스 관리는 모두 사용자의 캔버스 ACL과 실행 권한을 검증한 뒤 실행합니다.')}</p></div></div>
         </section>
         <section className="docs-section" id="database">
-          <SectionTitle eyebrow="05 / DATA REFERENCE" title={ui('데이터베이스 명세')}>{ui('계정·인증·세션·활동 통계는 SQL Server, 영구 캔버스·워크스페이스 문서는 Elasticsearch, 활성 작업본·채팅·멘션 캐시는 Redis Stack에 저장합니다.')}</SectionTitle>
+          <SectionTitle eyebrow="05 / DATA REFERENCE" title={ui('데이터베이스 명세')}>{ui('계정·인증·세션·활동 통계는 SQL Server, 영구 캔버스 문서는 Elasticsearch, 활성 작업본·채팅·멘션 캐시는 Redis Stack에 저장합니다.')}</SectionTitle>
           <div className="docs-callout"><Icon name="database" size={18} /><p><strong>{ui('스키마 출처와 적용')}</strong> {ui('실제 DDL은')} <code>project-agora-DB/mssql/init-mssql.sql</code>{ui('입니다. 런타임 계정은 DDL 권한 없이')} <code>agora_runtime</code>{ui('으로 읽기·쓰기만 수행하며 Spring Hibernate는')} <code>ddl-auto=validate</code>{ui('로 스키마를 검증합니다.')}</p></div>
           <div className="docs-storage-roles">
             <a href="#db-sql"><span>01 · RELATIONAL</span><strong>SQL Server 2022</strong><small>{ui('계정 · 인증 · 활동 통계')}</small></a>

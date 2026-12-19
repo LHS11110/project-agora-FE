@@ -1,4 +1,4 @@
-import {canvasPasswordGrantKey,readCanvasPasswordGrant} from '../canvasAccess.js';
+import {canvasPasswordGrantKey,readCanvasPasswordGrant,saveCanvasPasswordGrant} from '../canvasAccess.js';
 import {api,canvasSocketUrl} from '../../api/client.js';
 import {ServerCanvasSession} from '../sync/ServerCanvasSession.js';
 import {exportManifest,stable} from '../asCode/manifest.js';
@@ -9,6 +9,7 @@ import {restoreOperations} from './branchRestore.js';
 export async function syncBranchCanvas({canvasId,token,user,source,expected,signal}){
  const grant=user?readCanvasPasswordGrant(canvasPasswordGrantKey(canvasId,user)):null;
  const access=await api(`/api/canvases/${canvasId}/access`,{method:'POST',body:grant?{canvas_password_token:grant}:{},token});
+ if(grant&&access.canvas_password_token)saveCanvasPasswordGrant(canvasPasswordGrantKey(canvasId,user),access.canvas_password_token);
  if(signal?.aborted)throw new DOMException('Aborted','AbortError');
  return new Promise((resolve,reject)=>{
   let settled=false,timer,timeout,started=false,socket;

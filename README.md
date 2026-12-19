@@ -195,9 +195,9 @@ GPU 렌더링은 Rust·wgpu 인스턴스를 1,024px 텍스처 아틀라스(깊�
 
 ## ORCID 로그인
 
-Agora 로그인 페이지(`/login`)의 **ORCID로 계속하기**는 IRADE와 같은 ORCID 연구자 계정을 사용합니다. ORCID에서 인증 후 Agora의 로그인 상태로 돌아오며, 처음 방문한 연구자는 ORCID 계정이 등록됩니다. 이메일 비공개 계정도 사용할 수 있고, 계정의 MFA가 설정되어 있으면 인증을 완료해야 로그인됩니다.
+Agora 로그인 페이지(`/login`)의 **ORCID로 계속하기**는 ORCID 연구자 계정으로 로그인합니다. ORCID에서 인증 후 Agora의 로그인 상태로 돌아오며, 처음 방문한 연구자는 ORCID 계정이 등록됩니다. 이메일 비공개 계정도 사용할 수 있고, 계정의 MFA가 설정되어 있으면 인증을 완료해야 로그인됩니다.
 
-`GET /api/auth/providers`의 `orcid`가 `true`일 때 버튼을 표시합니다. `/api/irade/auth/orcid/start?app=agora`에서 인증을 시작하고, 기존 등록 URI `https://frelog.p-e.kr/api/irade/auth/orcid/callback`을 사용합니다. 서버는 Agora로 복귀할 때 `/login?orcid=...`만 허용하며, 브라우저가 `POST /api/irade/auth/session`으로 일회성 로그인 결과를 받아 기존 `AuthContext`에 반영합니다. JWT를 URL에 넣지 않고, 로그인 전의 로컬 경로만 복원합니다. IRADE에서 시작한 로그인은 기존대로 IRADE로 돌아갑니다.
+`GET /api/auth/providers`의 `orcid`가 `true`일 때 버튼을 표시합니다. `/api/auth/orcid/start`에서 인증을 시작하고, 기존 등록 URI `https://frelog.p-e.kr/api/irade/auth/orcid/callback`을 사용합니다. 서버는 Agora로 복귀할 때 `/login?orcid=...`만 허용하며, 브라우저가 `POST /api/auth/orcid/session`으로 일회성 로그인 결과를 받아 기존 `AuthContext`에 반영합니다. JWT를 URL에 넣지 않고, 로그인 전의 로컬 경로만 복원합니다.
 
 ORCID 비밀키는 FE에 추가하지 않습니다. 설정은 BE의 보호된 환경 파일을 사용하며, 추가 Redirect URI 등록이나 DB 마이그레이션은 필요하지 않습니다. ORCID iD 아이콘은 ORCID의 공식 원본이며 [브랜드 지침](https://info.orcid.org/brand-guidelines/)에 따라 사용합니다.
 

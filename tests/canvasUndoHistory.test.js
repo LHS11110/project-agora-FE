@@ -66,3 +66,38 @@ test('old stroke versions are stored packed, restore exactly, and still undo aft
   history.pop(restored);
   assert.equal(history.entries.length, 0);
 });
+
+test('history caps at 1000 entries, strips ephemeral runtime blobs, and prunes rejected server ops', async () => {
+  const { MAX_UNDO_HISTORY } = await import('../src/canvas/sync/CanvasUndoHistory.js');
+  const { pointsAppend } = await import('../src/canvas/sync/itemDelta.js');
+  assert.equal(MAX_UNDO_HISTORY, 1000);
+
+  const history = new CanvasUndoHistory();
+  let current = {};
+  for (let i = 0; i < 1005; i++) {
+    const id = `s${i}`;
+    const next = { ...current, [id]: { ...box, x: i / 2000, runtimeResults: { huge: 'x'.repeat(32) }, containerState: { status: 'running' } } };
+    history.record(current, next, [id], i);
+    history.seal();
+    current = next;
+  }
+  assert.equal(history.entries.length, 1000);
+  const newest = history.entries.at(-1).changes.get('s1004');
+  assert.equal('runtimeResults' in newest.after, false);
+  assert.equal('containerState' in newest.after, false);
+  assert.equal(history.entries[0].changes.has('s5'), true, 'oldest 5 entries (s0..s4) were trimmed');
+
+  // Prune rejected creation op so subsequent undo never deadlocks.
+  const withoutLast = { ...current };
+  delete withoutLast.s1004;
+  assert.equal(history.pruneRejected(withoutLast, ['s1004']), 1);
+  assert.equal(history.entries.length, 999);
+  const prevUndo = history.restore(withoutLast);
+  assert.equal(prevUndo.ids[0], 's1003');
+
+  // pointsAppend keeps existing contract: value-equal copies append 0 points; shorter erases return null.
+  const pts = [{ x: 0, y: 0 }, { x: 1, y: 1 }];
+  assert.deepEqual(pointsAppend(pts, [...pts]).points, []);
+  assert.equal(pointsAppend(pts, [pts[0]]), null);
+  assert.equal(pointsAppend(pts, [...pts, { x: 2, y: 2 }]).points.length, 1);
+});

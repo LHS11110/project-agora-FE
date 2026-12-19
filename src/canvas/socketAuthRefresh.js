@@ -1,10 +1,12 @@
-// The broker caps every socket at five minutes and then re-checks access with a fresh token.
-// Renewing that token in place keeps the canvas and the call connected through the check;
+// A socket lasts as long as its token. Renewing the token in place keeps the canvas and the call
+// connected, and on a password canvas it also replaces the password grant;
 // if renewal is impossible or rejected, the broker's expiry still forces a normal reconnect.
 export const AUTH_REFRESH_FIRST_MS = 240000;
 export const AUTH_REFRESH_LEAD_MS = 60000;
 export const AUTH_REFRESH_RETRY_MS = 20000;
 const AUTH_REFRESH_MIN_MS = 30000;
+// Hidden tabs run timers late, so longer tokens are renewed further ahead.
+const AUTH_REFRESH_MAX_LEAD_MS = 300000;
 
 export function createSocketAuthRefresh({ fetchToken, sendAll, isCurrent, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = id => clearTimeout(id) }) {
   let timer = null;
@@ -35,7 +37,8 @@ export function createSocketAuthRefresh({ fetchToken, sendAll, isCurrent, setTim
       if (data?.type === 'auth_refreshed') {
         const remaining = Number(data.expires_in_ms);
         const lifetime = Number.isFinite(remaining) ? remaining : AUTH_REFRESH_FIRST_MS + AUTH_REFRESH_LEAD_MS;
-        schedule(Math.max(AUTH_REFRESH_MIN_MS, lifetime - AUTH_REFRESH_LEAD_MS));
+        const lead = Math.max(AUTH_REFRESH_LEAD_MS, Math.min(AUTH_REFRESH_MAX_LEAD_MS, lifetime / 10));
+        schedule(Math.max(AUTH_REFRESH_MIN_MS, lifetime - lead));
         return true;
       }
       return data?.type === 'auth_refresh_rejected';

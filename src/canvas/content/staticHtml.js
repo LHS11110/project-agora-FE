@@ -11,7 +11,7 @@ import { HTML_PREVIEW_STYLE, stripSandboxedExternalTags } from './htmlPreviewDoc
 const MAX_SOURCE = 200_000;
 const ACTIVE = new RegExp([
   // Runs, loads, plays, or takes input.
-  '<\\s*(?:script|iframe|frame|frameset|object|embed|applet|portal|video|audio|source|track|canvas|meta|link|base|form|input|button|select|textarea|option|details|dialog|marquee|animate\\w*|set|use|image|foreignobject|template|slot|a)\\b',
+  '<\\s*(?:script|iframe|frame|frameset|object|embed|applet|portal|video|audio|source|track|canvas|link|base|form|input|button|select|textarea|option|details|dialog|marquee|animate\\w*|set|use|image|foreignobject|template|slot|a)\\b',
   '[\\s"\'/]on[a-z]+\\s*=', 'javascript:', '\\bcontenteditable\\b', '\\b(?:srcset|poster|autofocus|popover|tabindex|usemap|ping)\\b',
   // Any address that is not data.
   '\\b(?:src|href|background|data|action)\\s*=\\s*["\']?\\s*(?!["\']?\\s*data:)[^\\s"\'>]', 'url\\(\\s*["\']?\\s*(?!data:)[^\\s)"\']', '@import', '@font-face', 'image-set\\(',
@@ -21,6 +21,16 @@ const ACTIVE = new RegExp([
   '\\\\[0-9a-f]',
 ].join('|'), 'i');
 
+const SAFE_META_TAG = /^<\s*meta(?:\s+(?:charset\s*=\s*(?:["'][^"']*["']|[^\s>]+)|name\s*=\s*["']?(?:viewport|description|author|color-scheme)["']?|content\s*=\s*["'][^"']*["']))+\s*\/?>$/i;
+const hasUnsafeMeta = text => {
+  const tags = text.match(/<\s*meta\b[^>]*>/gi);
+  return Boolean(tags && tags.some(tag => !SAFE_META_TAG.test(tag)));
+};
+
+const stripComments = text => text
+  .replace(/<!--[\s\S]*?-->/g, ' ')
+  .replace(/<style\b([^>]*)>([\s\S]*?)<\/style>/gi, (_, attrs, css) => `<style${attrs}>${css.replace(/\/\*[\s\S]*?\*\//g, ' ')}</style>`);
+
 const cache = new Map();
 /** Whether `source` is a page that only shows something. */
 export function isStaticHtml(source) {
@@ -28,7 +38,8 @@ export function isStaticHtml(source) {
   if (!text.trim() || text.length > MAX_SOURCE) return false;
   let value = cache.get(text);
   if (value === undefined) {
-    value = !ACTIVE.test(text);
+    const cleaned = stripComments(text);
+    value = !ACTIVE.test(cleaned) && !hasUnsafeMeta(cleaned);
     cache.set(text, value);
     if (cache.size > 200) cache.delete(cache.keys().next().value);
   }

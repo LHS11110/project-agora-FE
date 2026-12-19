@@ -81,7 +81,7 @@ export default function LoginPage() {
   const startOAuth = (provider) => {
     sessionStorage.setItem('frelog_oauth_return', oauthReturnPath(location.state?.from));
     setBusy(true);
-    window.location.assign(apiUrl(provider === 'orcid' ? '/api/irade/auth/orcid/start?app=agora' : '/api/auth/oauth2/authorize/'+provider));
+    window.location.assign(apiUrl(provider === 'orcid' ? '/api/auth/orcid/start' : '/api/auth/oauth2/authorize/'+provider));
   };
   if (isAuthenticated && !oauth && !busy) return <Navigate to={location.state?.from || '/search'} replace />;
   const change = (event) => {
