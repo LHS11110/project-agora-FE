@@ -87,6 +87,7 @@ const paths = {
   placer: <><rect x="3" y="3" width="18" height="18" rx="2.5" strokeDasharray="3 2.4"/><rect x="6.5" y="7" width="4.5" height="4" rx=".8"/><rect x="13" y="7" width="4.5" height="4" rx=".8"/><rect x="6.5" y="13.5" width="4.5" height="4" rx=".8"/></>,
   mcp: <><circle cx="6.5" cy="7" r="2.5"/><circle cx="17.5" cy="7" r="2.5"/><circle cx="12" cy="17.5" r="2.5"/><path d="M8.5 8.8 11 15M15.5 8.8 13 15M9 7h6"/></>,
   cube3d: <><path d="M12 2.8 20 7.2v9.6L12 21.2 4 16.8V7.2Z"/><path d="M4 7.2 12 11.6l8-4.4M12 11.6v9.6"/></>,
+  monitor: <><rect x="2.5" y="3.5" width="19" height="13" rx="2"/><path d="M8.5 20.5h7M12 16.5v4"/></>,
 };
 
 export default function Icon({ name, size = 20, strokeWidth = 1.8, className = '' }) {

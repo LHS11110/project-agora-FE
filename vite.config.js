@@ -80,6 +80,21 @@ function localMathJaxAssets() {
   };
 }
 
+function novncNoTopLevelAwait() {
+  return {
+    name: 'novnc-no-top-level-await',
+    transform(code, id) {
+      if (!id.includes('@novnc/novnc/core/util/browser.js')) return null;
+      const target = 'supportsWebCodecsH264Decode = await _checkWebCodecsH264DecodeSupport();';
+      if (!code.includes(target)) return null;
+      return {
+        code: code.replace(target, '_checkWebCodecsH264DecodeSupport().then(supported => { supportsWebCodecsH264Decode = supported; });'),
+        map: null,
+      };
+    },
+  };
+}
+
 export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const apiTarget = env.VITE_API_PROXY_TARGET || 'https://localhost:8443';
@@ -101,7 +116,7 @@ export default defineConfig(({ mode, command }) => {
     define: { __AGORA_BUILD__: JSON.stringify(command === 'build' ? String(Date.now()) : 'dev') },
     // Dynamic language modules must share the editor registry during development.
     optimizeDeps: { exclude: ['monaco-editor'] },
-    plugins: [react(), localMathJaxAssets(), localPdfAssets(), thirdPartyNotices(), canvasMcpBridgePlugin()],
+    plugins: [react(), novncNoTopLevelAwait(), localMathJaxAssets(), localPdfAssets(), thirdPartyNotices(), canvasMcpBridgePlugin()],
     // Vite checks pre-compression bytes; the remaining 553 kB Monaco service
     // chunk is lazy-loaded with the editor and compresses to about 145 kB.
     // Keep the warning tight so materially larger chunks still trigger it.

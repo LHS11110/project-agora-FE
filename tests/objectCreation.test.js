@@ -142,10 +142,11 @@ test('all created objects emit only broker-whitelisted wire fields and runtime r
     'points','rows','columns','simulatePressure','complete','strokeEnabled','shadowEnabled','locked','imageFrameEnabled','bendPoints','waypoints',
     'cadShapes','cadView','members','channelType','name','order','categoryId',
     'ideTitle','ideRootPath','ideOpenPath','ideOpenTabs',
+    'desktopMode','desktopSession','desktopResolution',
     'graphMode','graphExpressions','graphView','automerge_snapshot','automerge_changes',
   ]);
   const BROKER_RUNTIME_ROLES = new Set([
-    'executor','output','terminal','notebook','notebook-cell','timer','ide','logic-lab','graph','cad-3d',
+    'executor','output','terminal','desktop','notebook','notebook-cell','timer','ide','logic-lab','graph','cad-3d',
     'paas-app','container','container-image','network-switch','network-router','network-lb','network-acl',
     'kube-deployment','kube-service','kube-pod','assembler','storage-bin','conveyor','placer',
   ]);

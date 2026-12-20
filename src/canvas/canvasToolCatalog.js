@@ -43,6 +43,7 @@ export const canvasToolCategories = [
     { id: 'code-viz', label: '코드 시각화', description: 'Python·C++·Rust·Java·Lean 4 증명·메모리·표준 라이브러리 자료구조 단계별 시각화', icon: 'layers' },
     { id: 'notebook', label: '주피터 노트북', description: '셀 편집과 표·그래프·이미지 출력', icon: 'document' },
     { id: 'terminal', label: '터미널', description: '배치·학습용 캔버스 VM 셸', icon: 'terminal' },
+    { id: 'desktop', label: '원격 데스크톱', description: '초경량 X11 원격 데스크톱 · 개인/공유 다중 커서 · 옵션 Chromium (WebGPU)', icon: 'monitor' },
     { id: 'code', label: '코드 객체', description: '블루프린트 코드 편집', icon: 'code' },
     { id: 'executor', label: '실행 객체', description: '연결된 코드 실행', icon: 'code' },
     { id: 'env-frame', label: '환경 변수 프레임', description: '안에 놓은 코드 객체가 읽을 환경 변수 설정', icon: 'variables' },

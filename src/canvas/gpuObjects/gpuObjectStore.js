@@ -21,7 +21,7 @@ const EMPTY = new Map();
 // Runtime objects that hold still between runs. A connected terminal and a belt carrying
 // something do not: the page keeps those in DOM while they run (LiveContentContext.js,
 // transitPlayer.js) and they are drawn here at rest.
-const STILL_ROLES = new Set(['terminal', 'conveyor', 'timer', 'notebook', 'notebook-cell', 'executor', 'output', 'container', 'container-image', 'paas-app', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'kube-deployment', 'kube-service', 'kube-pod', 'assembler', 'storage-bin', 'placer', 'ide', 'agent-rules', 'code-viz', 'graph', 'cad-3d', 'logic-lab']);
+const STILL_ROLES = new Set(['terminal', 'desktop', 'conveyor', 'timer', 'notebook', 'notebook-cell', 'executor', 'output', 'container', 'container-image', 'paas-app', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'kube-deployment', 'kube-service', 'kube-pod', 'assembler', 'storage-bin', 'placer', 'ide', 'agent-rules', 'code-viz', 'graph', 'cad-3d', 'logic-lab']);
 let nextKey = 1;
 
 /** Captured images by key, for the rasterizer. Descriptors carry only the key. */

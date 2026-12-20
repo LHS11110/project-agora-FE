@@ -11,28 +11,32 @@ import { canUseGpuObject, isPressable } from '../src/canvas/gpuObjects/gpuObject
 import { planManifest } from '../src/canvas/asCode/manifest.js';
 import { isIdeObject } from '../src/canvas/ide/ideModel.js';
 
-test('workspace service routing resolves all four services and keeps canvas as default', () => {
+test('workspace service routing resolves all five services and keeps canvas as default', () => {
   assert.deepEqual(
     WORKSPACE_SERVICES.map(s => s.id),
-    ['canvas', 'channels', 'projects', 'ide'],
+    ['canvas', 'channels', 'projects', 'ide', 'desktop'],
   );
 
   assert.equal(normalizeService('channels'), 'channels');
   assert.equal(normalizeService('projects'), 'projects');
   assert.equal(normalizeService('ide'), 'ide');
+  assert.equal(normalizeService('desktop'), 'desktop');
   assert.equal(normalizeService('unknown'), 'canvas');
 
   assert.equal(serviceFromLocation('/canvases/42'), 'canvas');
   assert.equal(serviceFromLocation('/canvases/42/channels'), 'channels');
   assert.equal(serviceFromLocation('/canvases/42/projects'), 'projects');
   assert.equal(serviceFromLocation('/canvases/42/ide'), 'ide');
+  assert.equal(serviceFromLocation('/canvases/42/desktop'), 'desktop');
   assert.equal(serviceFromLocation('/canvases/42/invalid'), 'canvas');
   assert.equal(serviceFromLocation('/canvases/42', '?view=ide'), 'ide');
+  assert.equal(serviceFromLocation('/canvases/42', '?view=desktop'), 'desktop');
 
   assert.equal(serviceUrl(42, 'canvas'), '/canvases/42');
   assert.equal(serviceUrl(42, 'channels'), '/canvases/42/channels');
   assert.equal(serviceUrl(42, 'projects'), '/canvases/42/projects');
   assert.equal(serviceUrl(42, 'ide'), '/canvases/42/ide');
+  assert.equal(serviceUrl(42, 'desktop'), '/canvases/42/desktop');
 });
 
 test('Canvas IDE object creation, WebGPU eligibility, and manifest validation', () => {

@@ -12,13 +12,15 @@ export default function RuntimeSettingsDialog({canvasId,token,user,request,initi
   const [snapshot,setSnapshot]=useState(null),[drafts,setDrafts]=useState({}),[language,setLanguage]=useState(initialLanguage);
   const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
   const [resource,setResource]=useState('');
+  const [backend,setBackend]=useState('cloud-hypervisor');
+  const [gpuStatus,setGpuStatus]=useState(null),[gpuBusy,setGpuBusy]=useState(false);
   const [disk,setDisk]=useState(6);
   const [lifetime,setLifetime]=useState(null);
   const alive=useRef(true),generation=useRef(0),closeRef=useRef(null);
   const api=runtimeSettingsApi({request});
   const load=async()=>{
     const id=++generation.current;setLoading(true);setError('');setMessage('');
-    try {const response=await api.load();if(alive.current&&generation.current===id){setSnapshot(response);setDrafts(response.languages);setResource(response.resourceTemplate);setDisk(response.diskGiB??6);setLifetime(response.lifetime||null);if(!response.catalog[language])setLanguage('cpp');}}
+    try {const response=await api.load();if(alive.current&&generation.current===id){setSnapshot(response);setDrafts(response.languages);setResource(response.resourceTemplate);setBackend(response.vmBackend||'cloud-hypervisor');setDisk(response.diskGiB??6);setLifetime(response.lifetime||null);if(!response.catalog[language])setLanguage('cpp');}}
     catch(failure){if(alive.current&&generation.current===id)setError(failure.message);}
     finally{if(alive.current&&generation.current===id)setLoading(false);}
   };
@@ -49,6 +51,24 @@ export default function RuntimeSettingsDialog({canvasId,token,user,request,initi
       else if(alive.current)setMessage('실행 환경을 적용했습니다. 다음 실행부터 사용합니다.');
     } catch(failure){if(alive.current){setMessage('');setError(failure.message);}}
     finally{if(alive.current)setSaving(false);}
+  };
+  const applyBackend=async()=>{
+    if(isRunning?.()){setError('코드 실행이 끝난 후 설정을 적용하세요.');return;}
+    setSaving(true);setError('');setMessage('');
+    try {
+      const response=await api.backend(backend,snapshot.revision);
+      if(response?.error){if(alive.current)setError(response.message||response.error);return;}
+      if(alive.current){setSnapshot(response);setBackend(response.vmBackend||'cloud-hypervisor');setMessage('VM 백엔드를 적용했습니다. 다음 실행부터 새 프로파일로 시작합니다.');}
+    }catch(failure){if(alive.current)setError(failure.message);}
+    finally{if(alive.current)setSaving(false);}
+  };
+  const checkGpu=async(operation='status')=>{
+    setGpuBusy(true);setError('');
+    try {
+      const response=await api.gpu({operation});
+      if(alive.current)setGpuStatus(response);
+    }catch(failure){if(alive.current)setGpuStatus({ok:false,workerOnline:false,error:failure.code||'GPU_WORKER_OFFLINE',message:failure.message});}
+    finally{if(alive.current)setGpuBusy(false);}
   };
   const applyResources=async()=>{
     if(isRunning?.()){setError('코드 실행이 끝난 후 설정을 적용하세요.');return;}
@@ -91,6 +111,42 @@ export default function RuntimeSettingsDialog({canvasId,token,user,request,initi
     <p>{ui('언어별 설정은 이 캔버스의 참가자들이 공유합니다.')}</p>
     {!canManage&&<p>{ui('실행 환경을 변경하려면 쓰기와 실행 권한이 모두 필요합니다.')}</p>}
     {loading?<p role="status">{ui('실행 환경을 불러오는 중입니다.')}</p>:catalog&&draft&&<>
+      {snapshot.vmBackends&&<section className="runtime-resource-settings runtime-backend-settings" aria-label={ui('VM 백엔드')}>
+        <h3>{ui('VM 백엔드')}</h3>
+        <div className="runtime-backend-grid">{Object.entries(snapshot.vmBackends).map(([key,info])=>{
+          const missingQemu=key==='qemu'&&snapshot.qemuInstalled===false;
+          return <label key={key} className={`runtime-backend-card${backend===key?' selected':''}${missingQemu?' is-unavailable':''}`}>
+            <input id={`${fieldId}-backend-${key}`} type="radio" name="runtime-vm-backend" value={key} checked={backend===key} disabled={saving||!canManage} onChange={()=>{setBackend(key);setMessage('');setError('');}} />
+            <div className="runtime-backend-head">
+              <strong>{ui(info.label)}</strong>
+              <span className="runtime-backend-badges">
+                {info.aiCuda&&<em className="is-good">{ui('AI/CUDA')}</em>}
+                {info.desktop?<em className="is-good">{ui('데스크톱 + GPU')}</em>:<em>{ui('데스크톱 불가')}</em>}
+              </span>
+            </div>
+            <span className="runtime-backend-summary">{ui(info.summary)}</span>
+            {missingQemu&&<small className="runtime-backend-warn">{ui('호스트에 qemu-system-x86_64 미설치 (sudo apt install -y qemu-system-x86)')}</small>}
+          </label>;
+        })}</div>
+        <p>{ui('백엔드를 전환하면 실행 중인 VM이 종료되며 파일은 그대로 유지됩니다. 기존 VM은 초경량(Cloud Hypervisor)으로 유지됩니다.')}</p>
+        <button type="button" disabled={!canManage||saving||backend===(snapshot.vmBackend||'cloud-hypervisor')||(backend==='qemu'&&snapshot.qemuInstalled===false)} onClick={applyBackend}>{ui('VM 백엔드 적용')}</button>
+        <div className="runtime-gpu-box">
+          <div className="runtime-gpu-head">
+            <strong>{ui('공유 GPU / CUDA 워커')}</strong>
+            <span className={snapshot.gpuWorkerOnline?'is-online':'is-offline'}>{ui(snapshot.gpuWorkerOnline?'워커 연결됨':'워커 대기')}</span>
+          </div>
+          <p>{ui('Cloud Hypervisor와 QEMU 모두 호스트 GPU 큐를 통해 단일 GPU를 안전하게 나눠 씁니다.')}</p>
+          <div className="runtime-gpu-actions">
+            <button type="button" disabled={gpuBusy||saving} onClick={()=>void checkGpu('status')}>{ui('GPU 상태 확인')}</button>
+            <button type="button" disabled={gpuBusy||saving} onClick={()=>void checkGpu('cuda_check')}>{ui('CUDA 환경 점검')}</button>
+          </div>
+          {gpuStatus&&<div className={`runtime-gpu-status${gpuStatus.ok?' is-ok':' is-warn'}`} role="status">
+            {gpuStatus.gpu?.available&&<div><strong>{gpuStatus.gpu.name}</strong> · VRAM {gpuStatus.gpu.memoryUsedMiB}/{gpuStatus.gpu.memoryTotalMiB} MiB · CUDA {gpuStatus.gpu.cudaVersion||'-'} · {gpuStatus.gpu.temperatureC}°C</div>}
+            {gpuStatus.queue&&<small>{ui('대기열: 실행 {active}/{max} · 대기 {waiting}',{active:gpuStatus.queue.active,max:gpuStatus.queue.maxConcurrent,waiting:gpuStatus.queue.waiting})}</small>}
+            {gpuStatus.message&&<div>{ui(gpuStatus.message)}</div>}
+          </div>}
+        </div>
+      </section>}
       {snapshot.resourceTemplates&&<section className="runtime-resource-settings" aria-label={ui('VM 리소스')}>
         <h3>{ui('VM 리소스')}</h3>
         <div className="runtime-resource-templates">{Object.entries(snapshot.resourceTemplates).map(([key,template])=><label key={key} className={resource===key?'selected':''}>

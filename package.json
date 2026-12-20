@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@automerge/automerge": "^3.5.0",
+    "@novnc/novnc": "^1.7.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "gifuct-js": "2.1.2",

@@ -193,6 +193,19 @@ export default {
       tips: ['Everyone has their own shell, but the /workspace folder is shared.', 'Stop a running command with Ctrl+C.', 'Only canvas admins can use sudo.'],
     },
   },
+  desktop: {
+    needs: 'execute', related: ['terminal', 'ide'],
+    ko: {
+      intro: '초경량 X11 원격 데스크톱(Openbox + xterm)을 캔버스와 전용 상단 탭에서 써요. 기본은 개인별 독립 세션이고, 공유 모드에서 다중 커서를 함께 볼 수 있어요.',
+      steps: ['원격 데스크톱 도구를 고르거나 상단 [[데스크톱]] 탭을 열어요.', '[[개인]] 또는 [[공유]] 모드를 고르고 해상도를 정한 뒤 [[연결]]을 눌러요.', '필요하면 상단 도구 모음에서 xterm이나 옵션 [[브라우저 설치]]로 Chromium을 열어요.', '다 썼으면 [[연결 종료]]를 눌러 0-DOM WebGPU 상태로 돌려놓아요.'],
+      tips: ['공유 모드에서는 참여자마다 커서와 이름이 실시간으로 표시되고, X11 OS 입력 포커스는 하나로 공유돼요.', '연결하지 않은 상태에서는 WebGPU로만 그려져 화면이 가벼워요.'],
+    },
+    en: {
+      intro: 'Use a lightweight X11 remote desktop (Openbox + xterm) inside the canvas or in the dedicated top tab. Sessions default to private per user, with shared multi-cursor collaboration available.',
+      steps: ['Choose the remote desktop tool or open the top [[데스크톱]] tab.', 'Pick [[개인]] or [[공유]] mode, choose a resolution, and press [[연결]].', 'Launch xterm from the toolbar, or use optional [[브라우저 설치]] for Chromium when needed.', 'Press [[연결 종료]] when done to return the canvas object to 0-DOM WebGPU.'],
+      tips: ['In shared mode, each collaborator cursor and name is shown live while X11 OS input focus remains shared.', 'At rest, the object renders on WebGPU with zero visible DOM.'],
+    },
+  },
   code: {
     needs: 'execute', related: ['executor', 'execution-output', 'notebook'],
     ko: {

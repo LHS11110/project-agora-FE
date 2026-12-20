@@ -28,6 +28,7 @@ import { ProjectContext, createProjectStore } from '../canvas/projects/projectSt
 import { validProject, validateProjectLinks, newIssue, newProject, removeProject } from '../canvas/projects/projectModel.js';
 import { createIdeStagingStore } from '../canvas/ide/ideStagingStore.js';
 import { newIdeObject } from '../canvas/ide/ideModel.js';
+import { newDesktopObject } from '../canvas/desktop/desktopModel.js';
 import { isAgentRulesObject, newAgentRulesObject } from '../canvas/agentRules/agentRulesModel.js';
 import { isCodeVizObject, newCodeVizObject } from '../canvas/codeViz/codeVizModel.js';
 import { serviceFromLocation, serviceUrl } from '../canvas/services/workspaceServices.js';
@@ -35,6 +36,7 @@ import WorkspaceServiceSwitcher from '../canvas/services/WorkspaceServiceSwitche
 const ChannelServiceView = lazy(() => import('../canvas/services/ChannelServiceView.jsx'));
 const ProjectServiceView = lazy(() => import('../canvas/services/ProjectServiceView.jsx'));
 const IdeServiceView = lazy(() => import('../canvas/services/IdeServiceView.jsx'));
+const DesktopServiceView = lazy(() => import('../canvas/services/DesktopServiceView.jsx'));
 import { useCanvasPasswordPrompt } from '../canvas/useCanvasPasswordPrompt.js';
 import CanvasPasswordDialog from '../components/canvas/CanvasPasswordDialog.jsx';
 import { useCanvasVoiceCall } from '../canvas/voice/CanvasVoicePanel.jsx';
@@ -338,6 +340,9 @@ function CanvasWorkspace() {
   }), []);
   runtimeStore.logicItems ??= () => itemsRef.current;
   runtimeStore.canvasId = canvasId;
+  runtimeStore.token = token;
+  runtimeStore.user = user;
+  runtimeStore.openRuntimeSettings = () => setShowRuntimeSettings(true);
   runtimeStore.paas ??= body => containerRequestRef.current(body);
   runtimeStore.kube = kubeController;
   const [kubeId, setKubeId] = useState(null);
@@ -1143,7 +1148,7 @@ function CanvasWorkspace() {
     const key = String(id);
     const previous = itemsRef.current[key];
     const mediaOnly = (portfolioViewingRef.current && ['pdf', 'link'].includes(previous?.kind) && update && typeof update === 'object' && Object.keys(update).length > 0 && Object.keys(update).every(key => ['mediaState', 'mediaLoop', 'pdfPage'].includes(key)) || portfolioViewingRef.current && previous?.kind === 'value' && update && typeof update === 'object' && Object.keys(update).length > 0 && Object.keys(update).every(key => ['valueNumber', 'valueText'].includes(key))) && canUseItem(previous, accessRef.current, 'write');
-    if (!(['table', 'chart', 'question', 'value', 'pdf', 'link'].includes(previous?.kind) || ['notebook', 'notebook-cell', 'terminal', 'timer', 'container', 'container-image', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'logic-lab', 'paas-app','kube-deployment', 'kube-service', 'kube-pod', 'assembler', 'storage-bin', 'conveyor', 'placer', 'ide', 'agent-rules', 'code-viz', 'graph', 'cad-3d'].includes(previous?.runtimeRole) || isFlow(previous) || isAgentRulesObject(previous) || isCodeVizObject(previous)) || !hostSessionRef.current.editable || isObjectLocked(previous) || (!canWriteItem(previous) && !mediaOnly)) return false;
+    if (!(['table', 'chart', 'question', 'value', 'pdf', 'link'].includes(previous?.kind) || ['notebook', 'notebook-cell', 'terminal', 'desktop', 'timer', 'container', 'container-image', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'logic-lab', 'paas-app','kube-deployment', 'kube-service', 'kube-pod', 'assembler', 'storage-bin', 'conveyor', 'placer', 'ide', 'agent-rules', 'code-viz', 'graph', 'cad-3d'].includes(previous?.runtimeRole) || isFlow(previous) || isAgentRulesObject(previous) || isCodeVizObject(previous)) || !hostSessionRef.current.editable || isObjectLocked(previous) || (!canWriteItem(previous) && !mediaOnly)) return false;
     const nextItem = typeof update === 'function' ? update(previous) : { ...previous, ...update };
     if (!nextItem || nextItem === previous) return false;
     itemsRef.current = changeItems(itemsRef.current, { [key]: nextItem });
@@ -2578,6 +2583,30 @@ function CanvasWorkspace() {
       setToast(ui('연결이 복구되면 코드 시각화 객체를 다시 배치해주세요.'));
       return null;
     }, [canWriteCanvas, centeredItemPosition, permission, addItem, switchService, setActiveTool, selectItems, setToast]);
+    const placeDesktopOnCanvas = useCallback((options = {}) => {
+      if (!canWriteCanvas) return null;
+      const id = createId();
+      const width = 0.54;
+      const height = 0.36;
+      const pos = centeredItemPosition(width, height);
+      const item = {
+        ...newDesktopObject(options),
+        x: pos.x,
+        y: pos.y,
+        width,
+        height,
+        permission,
+      };
+      if (addItem(id, item)) {
+        switchService('canvas');
+        setActiveTool('select');
+        selectItems([id]);
+        requestAnimationFrame(() => focusCanvasObject(id));
+        return id;
+      }
+      setToast(ui('연결이 복구되면 원격 데스크톱 객체를 다시 배치해주세요.'));
+      return null;
+    }, [canWriteCanvas, centeredItemPosition, permission, addItem, switchService, setActiveTool, selectItems, setToast]);
     const focusObjectInCanvas = useCallback((itemId) => {
       switchService('canvas');
       if (itemId) requestAnimationFrame(() => focusCanvasObject(itemId));
@@ -3439,7 +3468,7 @@ function CanvasWorkspace() {
     useEffect(() => {
       const onServiceShortcut = (event) => {
         if (event.isComposing || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-        const map = { Digit1: 'canvas', Digit2: 'channels', Digit3: 'projects', Digit4: 'ide', '1': 'canvas', '2': 'channels', '3': 'projects', '4': 'ide' };
+        const map = { Digit1: 'canvas', Digit2: 'channels', Digit3: 'projects', Digit4: 'ide', Digit5: 'desktop', '1': 'canvas', '2': 'channels', '3': 'projects', '4': 'ide', '5': 'desktop' };
         const next = map[event.code] || map[event.key];
         if (!next) return;
         if (event.target?.closest?.('.modal-backdrop, [role="dialog"]')) return;
@@ -3810,6 +3839,17 @@ function CanvasWorkspace() {
                     onPlaceCodeVizOnCanvas={placeCodeVizOnCanvas}
                     onUpdateAgentRulesObject={updateTableItem}
                     onFocusCanvasObject={focusObjectInCanvas}
+                  />
+                )}
+                {activeService === 'desktop' && (
+                  <DesktopServiceView
+                    canvasId={canvasId}
+                    token={token}
+                    user={user}
+                    canWrite={canWriteCanvas}
+                    canExecute={!watchState.watching_id && canUseCanvas(capabilities, 'execute')}
+                    onPlaceDesktopOnCanvas={placeDesktopOnCanvas}
+                    onOpenRuntimeSettings={() => setShowRuntimeSettings(true)}
                   />
                 )}
               </Suspense>

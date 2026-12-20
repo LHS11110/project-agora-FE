@@ -4,6 +4,8 @@ export function runtimeSettingsApi({request}) {
   return {
     load:()=>invoke({action:'settings_get'}),
     resources:(template,revision)=>invoke({action:'resources_set',template,revision}),
+    backend:(backend,revision)=>invoke({action:'backend_set',backend,revision}),
+    gpu:request=>invoke({action:'gpu',request}),
     disk:(sizeGiB,revision)=>invoke({action:'disk_set',sizeGiB,revision}),
     lifetime:(lifetime,revision)=>invoke({action:'lifetime_set',lifetime,revision}),
     installJava:()=>invoke({action:'java_dependencies'}),

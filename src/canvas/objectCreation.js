@@ -20,6 +20,7 @@ import { newCodeVizObject } from './codeViz/codeVizModel.js';
 import { newCircuit } from './logic/simulator.js';
 import { newGraphObject } from './graph/graphModel.js';
 import { newCadObject } from './cad/cadModel.js';
+import { newDesktopObject } from './desktop/desktopModel.js';
 import { createTableData } from '../components/tableModel.js';
 import { DEFAULT_SHAPE_ARROW_BEND } from '../components/shapeArrowGeometry.js';
 
@@ -27,7 +28,7 @@ export const DRAG_CREATE_THRESHOLD_PX = 6;
 
 export const BOX_CREATION_TOOLS = new Set([
   'link', 'user-group', 'table', 'frame', 'env-frame', 'project', 'question', 'chart',
-  'timer', 'continuous-value', 'discrete-value', 'notebook', 'terminal', 'executor', 'container', 'container-image', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'logic-lab', 'paas-app','kube-deployment', 'kube-service', 'kube-pod', 'assembler', 'storage-bin', 'conveyor', 'placer', 'ide', 'agent-flow', 'agent-rules', 'code-viz', 'graph', 'cad-3d',
+  'timer', 'continuous-value', 'discrete-value', 'notebook', 'terminal', 'desktop', 'executor', 'container', 'container-image', 'network-switch', 'network-router', 'network-lb', 'network-acl', 'logic-lab', 'paas-app','kube-deployment', 'kube-service', 'kube-pod', 'assembler', 'storage-bin', 'conveyor', 'placer', 'ide', 'agent-flow', 'agent-rules', 'code-viz', 'graph', 'cad-3d',
   'execution-output', 'html', 'css', 'js', 'shape', 'text', 'markdown',
   'math', 'code', 'note',
 ]);
@@ -178,6 +179,16 @@ export function buildCreatedObject(tool, placement, context = {}) {
       runtimeRole: 'cad-3d',
       ...newCadObject(context.cadPreset || 'keychain'),
       ...box(0.48, 0.38),
+      permission,
+    };
+  } else if (tool === 'desktop') {
+    item = {
+      ...newDesktopObject({
+        mode: context.desktopMode,
+        sessionId: context.desktopSession,
+        resolution: context.desktopResolution,
+      }),
+      ...box(0.54, 0.36),
       permission,
     };
   } else if (tool === 'ide') {

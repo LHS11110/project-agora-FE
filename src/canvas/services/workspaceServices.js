@@ -3,6 +3,7 @@ export const WORKSPACE_SERVICES = [
   { id: 'channels', label: '채널 · 통화', shortLabel: 'Channels', icon: 'chat', shortcut: 'Alt+2' },
   { id: 'projects', label: '프로젝트', shortLabel: 'Projects', icon: 'table', shortcut: 'Alt+3' },
   { id: 'ide', label: 'IDE', shortLabel: 'IDE', icon: 'code', shortcut: 'Alt+4' },
+  { id: 'desktop', label: '데스크톱', shortLabel: 'Desktop', icon: 'monitor', shortcut: 'Alt+5' },
 ];
 
 const VALID_SERVICES = new Set(WORKSPACE_SERVICES.map(s => s.id));
