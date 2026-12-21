@@ -289,7 +289,7 @@
       "shadowEnabled": false,
       "kind": "text",
       "renderMode": "markdown",
-      "text": "공개 HTTPS :443\n112.168.71.147\n외부 TLS 종료 · WSS 전달\n127.0.0.1:8444로 프록시",
+      "text": "공개 HTTPS :443\nfrelog.p-e.kr\n외부 TLS 종료 · WSS 전달\n127.0.0.1:8444로 프록시",
       "x": 346,
       "y": 313,
       "width": 222,

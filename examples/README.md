@@ -4,7 +4,7 @@ Figma 작업 파일을 참고한 1,500개 객체의 편집 가능한 예시입�
 
 - [객체 데이터](northstar-product-studio-1500.json)
 - [영역별 위치와 객체 수](northstar-product-studio-1500-layout.json)
-- [배포된 예시 캔버스](https://112.168.71.147/canvases/2021)
+- [배포된 예시 캔버스](https://frelog.p-e.kr/canvases/2021)
 
 저장소 루트에서 다음 명령으로 데이터를 다시 생성하고 객체 수와 manifest 유효성을 확인합니다.
 
