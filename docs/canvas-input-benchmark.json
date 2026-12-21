@@ -1,12 +1,12 @@
 {
   "input-baseline-text": {
     "startedAt": "2026-10-14T07:01:45.784Z",
-    "baseUrl": "https://frelog.p-e.kr",
+    "baseUrl": "https://<PUBLIC_HOST>",
     "viewport": {
       "width": 1800,
       "height": 1100
     },
-    "assetOrigin": "https://frelog.p-e.kr",
+    "assetOrigin": "https://<PUBLIC_HOST>",
     "deviceScaleFactor": 1,
     "chrome": "155.0.8059.39",
     "preparationTimeoutMs": 120000,
@@ -413,12 +413,12 @@
   },
   "input-baseline-draw": {
     "startedAt": "2026-10-14T07:51:05.510Z",
-    "baseUrl": "https://frelog.p-e.kr",
+    "baseUrl": "https://<PUBLIC_HOST>",
     "viewport": {
       "width": 1800,
       "height": 1100
     },
-    "assetOrigin": "https://frelog.p-e.kr",
+    "assetOrigin": "https://<PUBLIC_HOST>",
     "deviceScaleFactor": 1,
     "chrome": "155.0.8059.39",
     "preparationTimeoutMs": 120000,
@@ -707,7 +707,7 @@
   },
   "input-final-text": {
     "startedAt": "2026-10-14T07:58:39.065Z",
-    "baseUrl": "https://frelog.p-e.kr",
+    "baseUrl": "https://<PUBLIC_HOST>",
     "viewport": {
       "width": 1800,
       "height": 1100
@@ -1089,7 +1089,7 @@
   },
   "input-after-draw": {
     "startedAt": "2026-10-14T07:52:37.401Z",
-    "baseUrl": "https://frelog.p-e.kr",
+    "baseUrl": "https://<PUBLIC_HOST>",
     "viewport": {
       "width": 1800,
       "height": 1100
@@ -1274,7 +1274,7 @@
   },
   "input-final-100k-text": {
     "startedAt": "2026-10-14T07:59:05.249Z",
-    "baseUrl": "https://frelog.p-e.kr",
+    "baseUrl": "https://<PUBLIC_HOST>",
     "viewport": {
       "width": 1800,
       "height": 1100
@@ -1646,7 +1646,7 @@
   },
   "input-100k-draw": {
     "startedAt": "2026-10-14T07:53:32.078Z",
-    "baseUrl": "https://frelog.p-e.kr",
+    "baseUrl": "https://<PUBLIC_HOST>",
     "viewport": {
       "width": 1800,
       "height": 1100
@@ -2010,12 +2010,12 @@
   },
   "input-public-text": {
     "startedAt": "2026-10-14T08:01:52.683Z",
-    "baseUrl": "https://frelog.p-e.kr",
+    "baseUrl": "https://<PUBLIC_HOST>",
     "viewport": {
       "width": 1800,
       "height": 1100
     },
-    "assetOrigin": "https://frelog.p-e.kr",
+    "assetOrigin": "https://<PUBLIC_HOST>",
     "deviceScaleFactor": 1,
     "chrome": "155.0.8059.39",
     "preparationTimeoutMs": 120000,
@@ -2384,12 +2384,12 @@
   },
   "input-public-draw": {
     "startedAt": "2026-10-14T08:02:19.365Z",
-    "baseUrl": "https://frelog.p-e.kr",
+    "baseUrl": "https://<PUBLIC_HOST>",
     "viewport": {
       "width": 1800,
       "height": 1100
     },
-    "assetOrigin": "https://frelog.p-e.kr",
+    "assetOrigin": "https://<PUBLIC_HOST>",
     "deviceScaleFactor": 1,
     "chrome": "155.0.8059.39",
     "preparationTimeoutMs": 120000,

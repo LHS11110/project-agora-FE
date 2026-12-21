@@ -2,7 +2,7 @@
 
 # Project Agora 아키텍처 캔버스
 
-현재 다이어그램: [캔버스 #2037](https://frelog.p-e.kr/canvases/2037)
+현재 다이어그램: [캔버스 #2037](https://<PUBLIC_HOST>/canvases/2037)
 
 2026-10-15 실행 중인 컨테이너, 호스트/Docker Nginx 설정과 FE·BE·Wall·DB 코드를 대조해 작성했습니다. 116개의 편집 가능한 도형·텍스트·화살표로 구성합니다. 각 서비스 카드의 도형과 글자는 그룹으로 묶었습니다.
 

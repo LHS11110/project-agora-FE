@@ -11,7 +11,7 @@
   "local": [
     {
       "startedAt": "2026-10-14T06:02:19.392Z",
-      "baseUrl": "https://frelog.p-e.kr",
+      "baseUrl": "https://<PUBLIC_HOST>",
       "viewport": {
         "width": 1800,
         "height": 1100
@@ -186,7 +186,7 @@
     },
     {
       "startedAt": "2026-10-14T06:03:28.519Z",
-      "baseUrl": "https://frelog.p-e.kr",
+      "baseUrl": "https://<PUBLIC_HOST>",
       "viewport": {
         "width": 1800,
         "height": 1100
@@ -565,12 +565,12 @@
   },
   "deployed": {
     "startedAt": "2026-10-14T06:13:00.697Z",
-    "baseUrl": "https://frelog.p-e.kr",
+    "baseUrl": "https://<PUBLIC_HOST>",
     "viewport": {
       "width": 1800,
       "height": 1100
     },
-    "assetOrigin": "https://frelog.p-e.kr",
+    "assetOrigin": "https://<PUBLIC_HOST>",
     "deviceScaleFactor": 1,
     "chrome": "155.0.8059.39",
     "preparationTimeoutMs": 120000,

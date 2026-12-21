@@ -1,6 +1,6 @@
 # 논리 회로 예시
 
-배포된 캔버스: https://frelog.p-e.kr/canvases/2039
+배포된 캔버스: https://<PUBLIC_HOST>/canvases/2039
 
 도형 도구의 **논리 회로**에서 AND, OR, NOT, XOR, NAND, NOR, XNOR,
 BUFFER, 전가산기 블록을 선택할 수 있습니다. 기존 도형처럼 이동, 크기 변경,

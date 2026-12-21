@@ -3,7 +3,7 @@
 2026년 10월 15일의 소스 코드와 실행 중인 Docker 구성을 기준으로 작성했습니다.
 설명·제목·화살표 라벨·주석은 한국어이며, 제품명과 API 식별자는 원문을 유지합니다.
 
-편집 가능한 캔버스: https://frelog.p-e.kr/canvases/2042
+편집 가능한 캔버스: https://<PUBLIC_HOST>/canvases/2042
 
 - `01-system-architecture.svg`: 클라이언트, 외부 진입 계층, 애플리케이션,
   저장소, Project Orchestra 제어 계층을 나타낸 구성도입니다.

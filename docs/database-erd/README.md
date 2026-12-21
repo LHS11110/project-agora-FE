@@ -1,6 +1,6 @@
 # 데이터베이스 ERD — 2026-10-19
 
-[편집 가능한 ERD 캔버스 #2048](https://frelog.p-e.kr/canvases/2048)
+[편집 가능한 ERD 캔버스 #2048](https://<PUBLIC_HOST>/canvases/2048)
 
 현재 실행 중인 SQL Server `agora_db`의 시스템 카탈로그를 조회했습니다.
 테이블 5개·컬럼 36개·외래 키 5개를 원래 이름과 타입으로 표시합니다.

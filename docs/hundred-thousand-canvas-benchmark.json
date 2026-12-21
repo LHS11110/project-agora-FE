@@ -412,7 +412,7 @@
   ],
   "fastDistributed": {
     "startedAt": "2026-10-14T05:43:47.103Z",
-    "baseUrl": "https://frelog.p-e.kr",
+    "baseUrl": "https://<PUBLIC_HOST>",
     "viewport": {
       "width": 1800,
       "height": 1100
@@ -570,7 +570,7 @@
   },
   "dense": {
     "startedAt": "2026-10-14T05:39:28.338Z",
-    "baseUrl": "https://frelog.p-e.kr",
+    "baseUrl": "https://<PUBLIC_HOST>",
     "viewport": {
       "width": 1800,
       "height": 1100
