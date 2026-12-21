@@ -88,18 +88,18 @@ export default function DesktopObject({
   return (
     <div className="desktop-rest-card" data-desktop-state="disconnected" data-desktop-mode={config.mode}>
       <header className="desktop-rest-header">
-        <Icon name="monitor" size={14} />
+        <img className="desktop-brand-logo" src="/favicon.svg" alt="" width="14" height="14" />
         <strong>{config.title || ui('원격 데스크톱')}</strong>
         <span className="desktop-rest-badge">
           {config.mode === 'shared' ? ui('공유 · {room}', { room: config.sessionId }) : ui('개인 세션')}
         </span>
       </header>
       <div className="desktop-rest-body">
-        <div className="desktop-stage-icon">
-          <Icon name="monitor" size={24} />
+        <div className="desktop-stage-icon desktop-brand-icon">
+          <img src="/favicon.svg" alt="" width="24" height="24" />
         </div>
         <div className="desktop-stage-meta">
-          <span className="desktop-meta-chip">Openbox + xterm</span>
+          <span className="desktop-meta-chip">XFCE4 / Openbox</span>
           <span className="desktop-meta-chip">{resInfo.label}</span>
         </div>
         <small>

@@ -1,19 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DESKTOP_QUALITY_PRESETS,
   DESKTOP_ROLE,
+  DESKTOP_SCALE_MODES,
+  clampVncLevel,
   filterPeerCursors,
+  formatBytesCompact,
+  formatNetRate,
+  getQualityPreset,
+  getScaleMode,
   isDesktopObject,
+  matchQualityPresetId,
+  metricTone,
   newDesktopObject,
   normalizeCursorPoint,
   normalizeDesktopMode,
   normalizeDesktopSessionId,
   parseDesktopResolution,
+  readDesktopPreferences,
+  saveDesktopPreferences,
   validDesktopItem,
 } from '../src/canvas/desktop/desktopModel.js';
 import { buildCreatedObject, isBoxCreationTool } from '../src/canvas/objectCreation.js';
 import { canUseGpuObject, editsOnSingleSelect, isPressable } from '../src/canvas/gpuObjects/gpuObjectStore.js';
 import { exportManifest, planManifest } from '../src/canvas/asCode/manifest.js';
+import {
+  keysymFromKeyboardEvent,
+  parseH264Frame,
+} from '../src/canvas/desktop/H264Player.js';
 
 test('desktop model defaults to private lightweight session and normalizes inputs', () => {
   const item = newDesktopObject();
@@ -103,4 +118,77 @@ test('multi-cursor coordinate normalization and self/out-of-bounds filtering', (
     { id: 'p4', nickname: 'Out', x: 1.5, y: 0.1 },
   ], 'self');
   assert.deepEqual(peers.map(p => p.id), ['p1', 'p3']);
+});
+
+test('desktop quality presets, clamping, scale modes, and local preference persistence', () => {
+  assert.equal(DESKTOP_QUALITY_PRESETS.length, 4);
+  assert.equal(DESKTOP_SCALE_MODES.length, 3);
+  assert.equal(clampVncLevel(-3), 0);
+  assert.equal(clampVncLevel(14), 9);
+  assert.equal(clampVncLevel('7.4'), 7);
+  assert.equal(clampVncLevel(NaN, 5), 5);
+  assert.equal(matchQualityPresetId(8, 1), 'high');
+  assert.equal(matchQualityPresetId(7, 3), 'custom');
+  assert.equal(getQualityPreset('lossless').qualityLevel, 9);
+  assert.equal(getScaleMode('auto').resizeSession, true);
+
+  const mem = new Map();
+  const storage = {
+    getItem: k => mem.get(k) ?? null,
+    setItem: (k, v) => mem.set(k, String(v)),
+  };
+  assert.deepEqual(readDesktopPreferences(storage), {
+    qualityPreset: 'balanced',
+    qualityLevel: 6,
+    compressionLevel: 1,
+    scaleMode: 'fit',
+    transport: 'auto',
+    bitrateKbps: 5000,
+  });
+  const saved = saveDesktopPreferences({ qualityLevel: 9, compressionLevel: 0, scaleMode: 'actual' }, storage);
+  assert.equal(saved.qualityPreset, 'lossless');
+  assert.deepEqual(readDesktopPreferences(storage), saved);
+
+  const custom = saveDesktopPreferences({ qualityLevel: 5, compressionLevel: 4, scaleMode: 'invalid' }, storage);
+  assert.equal(custom.qualityPreset, 'custom');
+  assert.equal(custom.scaleMode, 'fit');
+});
+
+test('H.264 WebCodecs frame parser and X11 keysym mapping', () => {
+  const payload = new Uint8Array([0, 0, 0, 1, 0x65, 0x88, 0x84]);
+  const buf = new ArrayBuffer(13 + payload.length);
+  const view = new DataView(buf);
+  view.setUint8(0, 1); // keyframe
+  view.setUint32(1, 1280, false);
+  view.setUint32(5, 720, false);
+  view.setUint32(9, 12345, false);
+  new Uint8Array(buf, 13).set(payload);
+
+  const parsed = parseH264Frame(buf);
+  assert.ok(parsed);
+  assert.equal(parsed.isKeyframe, true);
+  assert.equal(parsed.width, 1280);
+  assert.equal(parsed.height, 720);
+  assert.equal(parsed.timestampMs, 12345);
+  assert.deepEqual(Array.from(parsed.data), Array.from(payload));
+  assert.equal(parseH264Frame(new ArrayBuffer(8)), null);
+
+  assert.equal(keysymFromKeyboardEvent({ key: 'a' }), 0x61);
+  assert.equal(keysymFromKeyboardEvent({ key: 'Enter' }), 0xff0d);
+  assert.equal(keysymFromKeyboardEvent({ key: 'ArrowUp' }), 0xff52);
+  assert.equal(keysymFromKeyboardEvent({ key: '한' }), 0x01000000 | '한'.codePointAt(0));
+  assert.equal(keysymFromKeyboardEvent({ key: 'Unidentified' }), 0);
+});
+
+test('desktop telemetry formatting and threshold tone helpers', () => {
+  assert.equal(formatBytesCompact(512), '512B');
+  assert.equal(formatBytesCompact(2048), '2K');
+  assert.equal(formatBytesCompact(5 * 1024 ** 2), '5M');
+  assert.equal(formatBytesCompact(2.5 * 1024 ** 3), '2.5G');
+  assert.equal(formatNetRate(0), '0B/s');
+  assert.equal(formatNetRate(15360), '15KB/s');
+  assert.equal(formatNetRate(2.25 * 1024 ** 2), '2.3MB/s');
+  assert.equal(metricTone(20), 'ok');
+  assert.equal(metricTone(70), 'warn');
+  assert.equal(metricTone(91), 'hot');
 });

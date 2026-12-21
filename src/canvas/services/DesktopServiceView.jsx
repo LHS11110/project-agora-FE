@@ -7,7 +7,11 @@ import DesktopViewport from '../desktop/DesktopViewport.jsx';
 import {
   DESKTOP_DEFAULT_RESOLUTION,
   DESKTOP_PRESET_ROOMS,
+  DESKTOP_QUALITY_PRESETS,
+  DESKTOP_SCALE_MODES,
   normalizeDesktopSessionId,
+  readDesktopPreferences,
+  saveDesktopPreferences,
 } from '../desktop/desktopModel.js';
 import { desktopControl } from '../desktop/desktopApi.js';
 import '../desktop/desktop.css';
@@ -40,6 +44,16 @@ export default function DesktopServiceView({
   const [customRoom, setCustomRoom] = useState('');
   const [resolution, setResolution] = useState(DESKTOP_DEFAULT_RESOLUTION);
   const [viewOnly, setViewOnly] = useState(false);
+  const [prefs, setPrefs] = useState(() => readDesktopPreferences());
+  const [desktopEnv, setDesktopEnv] = useState({
+    profile: 'openbox',
+    xfceInstalled: false,
+    xfceInstalling: false,
+    xfceError: '',
+    apps: {},
+  });
+  const [installingDesktop, setInstallingDesktop] = useState(false);
+  const [desktopMsg, setDesktopMsg] = useState('');
   const [connState, setConnState] = useState('disconnected');
   const [peers, setPeers] = useState([]);
   const [selfId, setSelfId] = useState('');
@@ -58,6 +72,38 @@ export default function DesktopServiceView({
     setPeers(Array.isArray(list) ? list : []);
     if (myId) setSelfId(myId);
   }, []);
+
+  const handlePrefsChange = useCallback(next => {
+    setPrefs(saveDesktopPreferences(next));
+  }, []);
+
+  const handleInstallDesktop = useCallback(async () => {
+    if (!canExecute || installingDesktop) return;
+    setInstallingDesktop(true);
+    setDesktopMsg('');
+    try {
+      const res = await desktopControl({
+        canvasId,
+        token,
+        user,
+        objectId,
+        request: { operation: 'install_desktop' },
+      });
+      if (res?.ok === false || res?.error) {
+        setDesktopMsg(res.message || ui('XFCE4 데스크톱 설치를 시작하지 못했습니다.'));
+      } else if (res?.xfceInstalled) {
+        setDesktopEnv(prev => ({ ...prev, xfceInstalled: true, xfceInstalling: false }));
+        setDesktopMsg(ui('XFCE4 데스크톱이 이미 설치되어 있습니다. 세션을 재시작해 적용하세요.'));
+      } else {
+        setDesktopEnv(prev => ({ ...prev, xfceInstalling: true }));
+        setDesktopMsg(ui('XFCE4 데스크톱 설치를 시작했습니다. 완료되면 세션을 재시작해 전환하세요.'));
+      }
+    } catch (err) {
+      setDesktopMsg(err?.message || ui('XFCE4 데스크톱 설치 요청에 실패했습니다.'));
+    } finally {
+      setInstallingDesktop(false);
+    }
+  }, [canExecute, installingDesktop, canvasId, token, user, objectId]);
 
   const handleInstallBrowser = useCallback(async () => {
     if (!canExecute || installingBrowser) return;
@@ -184,6 +230,82 @@ export default function DesktopServiceView({
         )}
 
         <section className="desktop-service-card">
+          <h3><Icon name="settings" size={14} />{ui('화질 및 디스플레이')}</h3>
+          <div className="desktop-preset-grid" role="group" aria-label={ui('화질 프리셋')}>
+            {DESKTOP_QUALITY_PRESETS.map(preset => (
+              <button
+                key={preset.id}
+                type="button"
+                className={`desktop-preset-btn${prefs.qualityPreset === preset.id ? ' is-active' : ''}`}
+                title={ui(preset.summary)}
+                onClick={() => handlePrefsChange({ ...prefs, qualityLevel: preset.qualityLevel, compressionLevel: preset.compressionLevel })}
+              >
+                {ui(preset.label)}
+              </button>
+            ))}
+          </div>
+          <label className="desktop-slider-row">
+            <div><span>{ui('JPEG 화질')}</span><strong>{prefs.qualityLevel}/9</strong></div>
+            <input
+              id={`${fieldId}-quality`}
+              type="range"
+              min={0}
+              max={9}
+              step={1}
+              value={prefs.qualityLevel}
+              onChange={e => handlePrefsChange({ ...prefs, qualityLevel: Number(e.target.value) })}
+            />
+          </label>
+          <label className="desktop-slider-row">
+            <div><span>{ui('압축 레벨')}</span><strong>{prefs.compressionLevel}/9</strong></div>
+            <input
+              id={`${fieldId}-compression`}
+              type="range"
+              min={0}
+              max={9}
+              step={1}
+              value={prefs.compressionLevel}
+              onChange={e => handlePrefsChange({ ...prefs, compressionLevel: Number(e.target.value) })}
+            />
+          </label>
+          <label className="desktop-slider-row">
+            <div><span>{ui('화면 스케일')}</span></div>
+            <select
+              id={`${fieldId}-scale`}
+              className="desktop-select"
+              value={prefs.scaleMode}
+              onChange={e => handlePrefsChange({ ...prefs, scaleMode: e.target.value })}
+            >
+              {DESKTOP_SCALE_MODES.map(opt => (
+                <option key={opt.id} value={opt.id}>{ui(opt.label)}</option>
+              ))}
+            </select>
+          </label>
+          <div className="desktop-browser-status">{ui('이 브라우저에만 저장되며 협업 참여자의 화질에는 영향을 주지 않습니다.')}</div>
+        </section>
+
+        <section className="desktop-service-card">
+          <h3><Icon name="layers" size={14} />{ui('데스크톱 환경')}</h3>
+          <p>{ui('실제 운영체제 수준의 패널·앱 메뉴·파일 관리자(Thunar)·편집기(Mousepad)·작업 관리자를 제공합니다.')}</p>
+          <div className="desktop-browser-status">
+            {desktopEnv.xfceInstalling
+              ? ui('XFCE4 설치 진행 중…')
+              : desktopEnv.xfceInstalled
+              ? (desktopEnv.profile === 'xfce4' ? ui('XFCE4 실행 중') : ui('XFCE4 설치됨 (재시작 시 적용)'))
+              : ui('현재 Openbox 경량 모드')}
+          </div>
+          {desktopMsg && <div className="desktop-browser-status">{desktopMsg}</div>}
+          <button
+            type="button"
+            className="desktop-btn"
+            disabled={!canExecute || installingDesktop || desktopEnv.xfceInstalling || desktopEnv.xfceInstalled}
+            onClick={() => void handleInstallDesktop()}
+          >
+            {desktopEnv.xfceInstalled ? ui('XFCE4 설치 완료') : ui('XFCE4 데스크톱 설치')}
+          </button>
+        </section>
+
+        <section className="desktop-service-card">
           <h3><Icon name="arrow" size={14} />{ui('옵션 웹 브라우저')}</h3>
           <p>{ui('초경량 기본 이미지에는 Chromium을 포함하지 않습니다. 필요할 때만 설치해 실행할 수 있습니다.')}</p>
           <div className="desktop-browser-status">
@@ -227,6 +349,7 @@ export default function DesktopServiceView({
           sessionId={sessionId}
           resolution={resolution}
           viewOnly={viewOnly}
+          prefs={prefs}
           canExecute={canExecute}
           fullPage
           selected
@@ -234,9 +357,11 @@ export default function DesktopServiceView({
           onSessionChange={setSessionId}
           onResolutionChange={setResolution}
           onViewOnlyChange={setViewOnly}
+          onPrefsChange={handlePrefsChange}
           onStateChange={setConnState}
           onPeersChange={handlePeersChange}
           onBrowserStatusChange={setBrowserStatus}
+          onDesktopEnvChange={setDesktopEnv}
           onOpenRuntimeSettings={onOpenRuntimeSettings}
         />
         <button

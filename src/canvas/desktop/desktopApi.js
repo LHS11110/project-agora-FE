@@ -49,7 +49,17 @@ export function desktopWebSocketUrl(path = '/api/desktop/ws') {
  * Create a @novnc/novnc compatible rawChannel over the shared /api/desktop/ws socket.
  * Text JSON frames carry handshake/ready/error/cursor messages while binary frames carry raw RFB bytes.
  */
-export function openDesktopSocket({ issued, width, height, onControl, onClosed }) {
+export function openDesktopSocket({
+  issued,
+  width,
+  height,
+  webCodecs = false,
+  transport = 'auto',
+  bitrateKbps = 5000,
+  fps = 60,
+  onControl,
+  onClosed,
+}) {
   const url = desktopWebSocketUrl(issued.path);
   const ws = new WebSocket(url);
   ws.binaryType = 'arraybuffer';
@@ -132,7 +142,15 @@ export function openDesktopSocket({ issued, width, height, onControl, onClosed }
   }, 15000);
 
   ws.onopen = () => {
-    ws.send(JSON.stringify({ ticket: issued.ticket, width, height }));
+    ws.send(JSON.stringify({
+      ticket: issued.ticket,
+      width,
+      height,
+      webCodecs: Boolean(webCodecs),
+      transport: transport === 'rfb' ? 'rfb' : 'auto',
+      bitrateKbps,
+      fps,
+    }));
   };
 
   ws.onmessage = event => {
@@ -195,6 +213,10 @@ export function openDesktopSocket({ issued, width, height, onControl, onClosed }
     sendCursor(x, y, clicking = false) {
       if (closed || ws.readyState !== WebSocket.OPEN) return;
       ws.send(JSON.stringify({ type: 'cursor', x, y, clicking: Boolean(clicking) }));
+    },
+    sendControl(payload) {
+      if (closed || ws.readyState !== WebSocket.OPEN || !payload) return;
+      ws.send(JSON.stringify(payload));
     },
     close() {
       channel.close();

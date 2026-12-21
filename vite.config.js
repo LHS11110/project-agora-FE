@@ -84,13 +84,24 @@ function novncNoTopLevelAwait() {
   return {
     name: 'novnc-no-top-level-await',
     transform(code, id) {
-      if (!id.includes('@novnc/novnc/core/util/browser.js')) return null;
-      const target = 'supportsWebCodecsH264Decode = await _checkWebCodecsH264DecodeSupport();';
-      if (!code.includes(target)) return null;
-      return {
-        code: code.replace(target, '_checkWebCodecsH264DecodeSupport().then(supported => { supportsWebCodecsH264Decode = supported; });'),
-        map: null,
-      };
+      if (id.includes('@novnc/novnc/core/util/browser.js')) {
+        const target = 'supportsWebCodecsH264Decode = await _checkWebCodecsH264DecodeSupport();';
+        if (!code.includes(target)) return null;
+        return {
+          code: code.replace(target, '_checkWebCodecsH264DecodeSupport().then(supported => { supportsWebCodecsH264Decode = supported; });'),
+          map: null,
+        };
+      }
+      if (id.includes('@novnc/novnc/core/rfb.js')) {
+        const target = 'const WHEEL_STEP = 50;';
+        if (!code.includes(target)) return null;
+        // Cut trackpad / smooth-wheel deadzone by 2.5x on RFB fallback.
+        return {
+          code: code.replace(target, 'const WHEEL_STEP = 20;'),
+          map: null,
+        };
+      }
+      return null;
     },
   };
 }

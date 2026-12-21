@@ -710,3 +710,398 @@
   border-color: rgba(177, 156, 244, 0.22);
   color: #ddd8f2;
 }
+
+/* Popover controls (quality, clipboard, hotkeys) */
+.desktop-tool-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.desktop-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  width: 268px;
+  padding: 11px;
+  border: 1px solid var(--line, #dcd9e8);
+  border-radius: 10px;
+  background: var(--surface, #fff);
+  color: var(--ink-strong, #23202d);
+  box-shadow: 0 12px 32px rgba(15, 14, 28, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  box-sizing: border-box;
+}
+
+.canvas-app-page[data-theme="dark"] .desktop-popover,
+[data-theme="dark"] .desktop-popover {
+  background: #1c1b29;
+  border-color: #34324a;
+  color: #ece9f5;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+}
+
+.desktop-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.desktop-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.desktop-preset-btn {
+  padding: 5px 4px;
+  border: 1px solid var(--line, #dcd9e8);
+  border-radius: 6px;
+  background: var(--surface-soft, #f7f6fb);
+  color: inherit;
+  font: 600 10.5px/1.2 var(--display, inherit);
+  cursor: pointer;
+  text-align: center;
+}
+
+.desktop-preset-btn.is-active {
+  background: var(--studio-accent, #6852d6);
+  border-color: var(--studio-accent, #6852d6);
+  color: #fff;
+}
+
+.canvas-app-page[data-theme="dark"] .desktop-preset-btn,
+[data-theme="dark"] .desktop-preset-btn {
+  background: #252436;
+  border-color: #3a3752;
+}
+
+.canvas-app-page[data-theme="dark"] .desktop-preset-btn.is-active,
+[data-theme="dark"] .desktop-preset-btn.is-active {
+  background: var(--studio-accent, #7c67e8);
+  border-color: var(--studio-accent, #7c67e8);
+}
+
+.desktop-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+}
+
+.desktop-slider-row > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ink-muted, #6f6a7d);
+}
+
+.canvas-app-page[data-theme="dark"] .desktop-slider-row > div,
+[data-theme="dark"] .desktop-slider-row > div {
+  color: #b4afd0;
+}
+
+.desktop-slider-row input[type="range"] {
+  width: 100%;
+  accent-color: var(--studio-accent, #6852d6);
+  cursor: pointer;
+}
+
+.desktop-hotkey-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.desktop-clip-box {
+  width: 100%;
+  min-height: 76px;
+  resize: vertical;
+  padding: 6px 8px;
+  border: 1px solid var(--line, #dcd9e8);
+  border-radius: 6px;
+  background: var(--surface-soft, #f7f6fb);
+  color: inherit;
+  font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  box-sizing: border-box;
+  outline: none;
+}
+
+.canvas-app-page[data-theme="dark"] .desktop-clip-box,
+[data-theme="dark"] .desktop-clip-box {
+  background: #12121a;
+  border-color: #34324a;
+  color: #ece9f5;
+}
+
+.desktop-clip-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+/* Floating OS-style app dock while connected */
+.desktop-os-dock {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  z-index: 9;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 12px;
+  background: rgba(18, 19, 32, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
+  opacity: 0.42;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.desktop-os-dock:hover,
+.desktop-os-dock:focus-within {
+  opacity: 1;
+  transform: translateX(-50%) translateY(-1px);
+}
+
+.desktop-dock-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #ece9f5;
+  font: 600 11px/1 var(--display, inherit);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.12s ease;
+}
+
+.desktop-dock-btn:hover:not(:disabled) {
+  background: rgba(164, 146, 255, 0.24);
+}
+
+.desktop-dock-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.desktop-dock-sep {
+  width: 1px;
+  height: 16px;
+  background: rgba(255, 255, 255, 0.18);
+  margin: 0 2px;
+}
+
+.desktop-btn.is-accent-outline {
+  border-color: var(--studio-accent, #6852d6);
+  color: var(--studio-accent, #6852d6);
+}
+
+[data-theme="dark"] .desktop-btn.is-accent-outline {
+  border-color: #9c86f5;
+  color: #cbbcff;
+}
+
+.canvas-stage .canvas-object .desktop-clip-box,
+.canvas-stage .canvas-object .desktop-popover {
+  scrollbar-width: none !important;
+  resize: none !important;
+}
+
+.canvas-stage .canvas-object .desktop-clip-box::-webkit-scrollbar,
+.canvas-stage .canvas-object .desktop-popover::-webkit-scrollbar {
+  display: none !important;
+}
+
+/* FreLog brand mark & OS telemetry strip (CPU / MEM / NET / DISK) */
+.desktop-brand-logo {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  display: block;
+}
+
+.desktop-brand-icon {
+  background: rgba(18, 22, 42, 0.72);
+  border-color: rgba(130, 160, 255, 0.35);
+}
+
+.desktop-telemetry-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--line, #e5e3ec);
+  background: var(--surface, #fff);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  font-size: 10.5px;
+}
+
+.canvas-app-page[data-theme="dark"] .desktop-telemetry-strip,
+[data-theme="dark"] .desktop-telemetry-strip {
+  background: #161622;
+  border-bottom-color: #2c2a3e;
+}
+
+.desktop-metric {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.desktop-metric-label {
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--ink-muted, #6f6a7d);
+}
+
+.canvas-app-page[data-theme="dark"] .desktop-metric-label,
+[data-theme="dark"] .desktop-metric-label {
+  color: #9e99b8;
+}
+
+.desktop-metric-bar {
+  width: 44px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(111, 106, 125, 0.2);
+  overflow: hidden;
+  display: inline-block;
+}
+
+.desktop-metric-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #54b586;
+  transition: width 0.25s ease;
+}
+
+.desktop-metric.is-warn .desktop-metric-bar > i {
+  background: #d9822b;
+}
+
+.desktop-metric.is-hot .desktop-metric-bar > i {
+  background: #dc2626;
+}
+
+/* Full-width bottom OS taskbar with open foreground programs */
+.desktop-os-dock.is-taskbar {
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  transform: none;
+  max-width: calc(100% - 16px);
+  justify-content: flex-start;
+  opacity: 0.88;
+}
+
+.desktop-os-dock.is-taskbar:hover,
+.desktop-os-dock.is-taskbar:focus-within {
+  transform: none;
+  opacity: 1;
+}
+
+.desktop-dock-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.desktop-dock-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+}
+
+.desktop-dock-brand:hover {
+  background: rgba(69, 150, 247, 0.28);
+}
+
+.desktop-taskbar-windows {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.desktop-taskbar-windows::-webkit-scrollbar {
+  display: none;
+}
+
+.desktop-taskbar-empty {
+  color: rgba(226, 223, 240, 0.56);
+  font-size: 10.5px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+.desktop-window-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 170px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.07);
+  color: #e6e3f4;
+  font: 600 11px/1 var(--display, inherit);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.desktop-window-chip > i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(226, 223, 240, 0.45);
+  flex-shrink: 0;
+}
+
+.desktop-window-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.desktop-window-chip.is-active {
+  background: rgba(69, 150, 247, 0.28);
+  border-color: rgba(114, 179, 255, 0.65);
+  color: #ffffff;
+}
+
+.desktop-window-chip.is-active > i {
+  background: #5ce1a0;
+}
+
+.desktop-window-chip:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
