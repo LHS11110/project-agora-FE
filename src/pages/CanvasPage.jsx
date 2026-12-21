@@ -3095,7 +3095,22 @@ function CanvasWorkspace() {
       }
     };
     const closeMonitoring = useCallback(() => setShowMonitoring(false), []);
-    const watch = useCanvasWatch({ canvasId, connection, sendRaw, camera, setCamera: applyCanvasCamera, boardRef, state: watchState, setState: setWatchState, onFollow: () => { setPortfolioViewing(false); setPortfolioLocked(false); finishEditing(editingIdRef.current); cancelStageGesture(); cancelPanInertia(); setShowManagementTerminal(false); setShowRuntimeSettings(false); setShowCanvasCode(false); setShowVersions(false); } });
+    const watch = useCanvasWatch({ canvasId, connection, sendRaw, camera, setCamera: applyCanvasCamera, boardRef, state: watchState, setState: setWatchState,
+      onLocate: ({ cx, cy }) => {
+        cancelStageGesture();
+        cancelPanInertia();
+        if (activeService !== 'canvas') switchService('canvas');
+        requestAnimationFrame(() => {
+          const stage = boardRef.current;
+          if (!stage?.clientWidth || !stage.clientHeight) return;
+          setCamera(current => ({
+            ...current,
+            x: stage.clientWidth / 2 - cx * current.scale,
+            y: stage.clientHeight / 2 - cy * current.scale,
+          }));
+        });
+      },
+      onFollow: () => { setPortfolioViewing(false); setPortfolioLocked(false); finishEditing(editingIdRef.current); cancelStageGesture(); cancelPanInertia(); setShowManagementTerminal(false); setShowRuntimeSettings(false); setShowCanvasCode(false); setShowVersions(false); } });
     useEffect(() => { if (!watchState.watching_id) return; const block = event => { if (event.target.closest?.('input,textarea,[contenteditable="true"]') || event.key === 'Escape' || event.key === 'Tab') return; event.preventDefault(); event.stopImmediatePropagation(); }; window.addEventListener('keydown', block, true); return () => window.removeEventListener('keydown', block, true); }, [watchState.watching_id]);
     const canvasParticipants = useParticipantProfiles(settings?.participants, token, user);
     const { backgroundColor, setBackgroundColor, backgroundStyle } = useCanvasBackground(canvasId);
