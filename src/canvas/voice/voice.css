@@ -700,6 +700,40 @@
   white-space: nowrap;
 }
 
+.screen-share-viewer.is-expanded .screen-share-system-volume {
+  flex-direction: row;
+  gap: 8px;
+  width: auto;
+  padding: 0 4px;
+  background: transparent;
+}
+
+.screen-share-viewer.is-expanded .screen-share-system-volume input {
+  writing-mode: horizontal-tb;
+  direction: ltr;
+  flex: none;
+  width: clamp(96px, 16vw, 160px);
+  height: 18px;
+  min-height: 0;
+  max-height: none;
+}
+
+.screen-share-viewer.is-expanded .screen-share-system-volume output {
+  min-width: 34px;
+  font-size: 11px;
+  text-align: right;
+}
+
+.screen-share-viewer.is-expanded .screen-share-volume-label {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  font-size: 11px;
+  color: #d5dce8;
+}
+
 .canvas-app-page[data-theme="dark"] .voice-avatar.voice-meter {
   --voice-ring-color: #3dd598;
   --voice-halo-rgb: 61, 213, 152;
